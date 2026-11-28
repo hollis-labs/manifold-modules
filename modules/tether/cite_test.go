@@ -17,6 +17,7 @@ import (
 type gateway struct {
 	mu      sync.Mutex
 	answers map[string]string // "<tool> <id>" -> JSON
+	errors  map[string]error
 	calls   []string
 	down    bool
 }
@@ -40,6 +41,9 @@ func (g *gateway) Call(_ context.Context, tool string, args map[string]any) (str
 	}
 	if a, ok := g.answers[tool+" "+id]; ok {
 		return a, nil
+	}
+	if err := g.errors[tool+" "+id]; err != nil {
+		return "", err
 	}
 	return "", &tetherlink.RefusedError{Detail: "not_found: no such record"}
 }
@@ -131,6 +135,40 @@ func TestCiteIsNotReadyWithoutAGateway(t *testing.T) {
 	r := refKind(t, h, "torque.task")
 	if r.Ready(context.Background(), h) {
 		t.Fatal("ready with no gateway configured")
+	}
+}
+
+func TestWorkspaceCitations(t *testing.T) {
+	const id = "01M8HSMCVGQRNAYJV6JCEXH8KH"
+	const key = "project/example/workspace/handoffs#pipeline"
+	const item = `{"item_id":"01M8HSMCVGQRNAYJV6JCEXH8KH","domain":"workspace","namespace":"project/example/workspace/handoffs","key":"pipeline","version_token":"v1","updated_at":"2026-11-28T21:00:00Z","payload":{"summary":"Pipeline handoff.","body":"# Pipeline\n\nFull handoff."}}`
+	g := &gateway{answers: map[string]string{"tesseract_get " + id: item, "tesseract_get pipeline": item}, errors: map[string]error{
+		"tesseract_history " + id: &tetherlink.RefusedError{Detail: "history_unavailable: workspace has no history"},
+	}}
+	h := moduletest.Start(t, &mod{link: g})
+	for _, tc := range []struct{ kind, ref string }{{"tesseract.item", id}, {"tesseract.key", key}, {"tesseract.key", "workspace@" + key}} {
+		t.Run(tc.ref, func(t *testing.T) {
+			r := refKind(t, h, tc.kind)
+			got, err := r.Resolve(context.Background(), h, []string{tc.ref})
+			e := got[tc.ref]
+			if err != nil || e.Title != "Pipeline" || e.Description != "Pipeline handoff." || e.Body != "" || e.UpdatedAt != "2026-11-28T21:00:00Z" || e.Status != nil {
+				t.Fatalf("preview: %+v, %v", e, err)
+			}
+			full, err := r.Record(context.Background(), h, tc.ref)
+			if err != nil || full.Body != "# Pipeline\n\nFull handoff." {
+				t.Fatalf("full: %+v, %v", full, err)
+			}
+		})
+	}
+	for _, ref := range []string{"workspace@project/example/workspace/handoffs#missing", "project/example/workspace/handoffs#missing"} {
+		if _, err := refKind(t, h, "tesseract.key").Record(context.Background(), h, ref); !errors.Is(err, module.ErrRefNotFound) {
+			t.Fatalf("missing workspace: %v", err)
+		}
+	}
+	// Transport and authority errors must not become an empty/missing preview.
+	g.errors["tesseract_history "+id] = errors.New("gateway unavailable")
+	if _, err := tesseractItem(context.Background(), g, id, false); err == nil || notFound(err) {
+		t.Fatalf("transport error: %v", err)
 	}
 }
 

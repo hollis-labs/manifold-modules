@@ -14,9 +14,9 @@ import (
 )
 
 // Cite: the references this module resolves, through the gateway. Each is a read, and only a
-// read: the client cite uses may call the tools in citeAllowed and nothing else, and each of
-// those changes nothing. Tesseract items are read with tesseract_history (newest revision),
-// not tesseract_get, which counts the read as a use of the item.
+// read: the client cite uses may call the tools in citeAllowed and nothing else.
+// Revisioned Tesseract items use history; workspace items have no history and use
+// tesseract_get. That owner preview deliberately counts as a use of the workspace item.
 //
 // Ported from Basalisk's resolver (internal/api/cite.go).
 
@@ -25,6 +25,7 @@ var citeAllowed = tetherlink.Allowed{
 	"torque_task_get": true, "torque_epic_get": true, "torque_project_get": true,
 	"torque_sprint_get": true, "torque_plan_get": true,
 	"tesseract_history":      true,
+	"tesseract_get":          true,
 	"tether_registry_lookup": true, "tether_message_trace": true,
 	"caster_get": true,
 }
@@ -331,17 +332,18 @@ func torqueContainer(tool, label string) func(context.Context, tetherlink.Caller
 
 // tesseractRevision is one revision as tesseract_history answers it.
 type tesseractRevision struct {
-	ItemID    string   `json:"item_id"`
-	MemoryID  string   `json:"memory_id"`
-	Domain    string   `json:"domain"`
-	Namespace string   `json:"namespace"`
-	Key       string   `json:"key"`
-	MemoryKey string   `json:"memory_key"`
-	Status    string   `json:"status"`
-	UpdatedAt string   `json:"updated_at"`
-	CreatedAt string   `json:"created_at"`
-	Tags      []string `json:"tags"`
-	Author    struct {
+	ItemID       string   `json:"item_id"`
+	MemoryID     string   `json:"memory_id"`
+	Domain       string   `json:"domain"`
+	Namespace    string   `json:"namespace"`
+	Key          string   `json:"key"`
+	MemoryKey    string   `json:"memory_key"`
+	VersionToken string   `json:"version_token"`
+	Status       string   `json:"status"`
+	UpdatedAt    string   `json:"updated_at"`
+	CreatedAt    string   `json:"created_at"`
+	Tags         []string `json:"tags"`
+	Author       struct {
 		AgentID string `json:"agent_id"`
 	} `json:"author"`
 	Payload struct {
@@ -409,6 +411,7 @@ func tesseractEntity(r tesseractRevision, full bool) module.RefEntity {
 	e.Fields = addField(e.Fields, "Key", key, true)
 	e.Fields = addField(e.Fields, "Tags", strings.Join(r.Tags, ", "), false)
 	e.Fields = addField(e.Fields, "Author", r.Author.AgentID, true)
+	e.Fields = addField(e.Fields, "Version", r.VersionToken, true)
 	if full {
 		e.Body = r.Payload.Body
 		if e.Body == "" {
@@ -420,6 +423,9 @@ func tesseractEntity(r tesseractRevision, full bool) module.RefEntity {
 
 func tesseractItem(ctx context.Context, c tetherlink.Caller, id string, full bool) (module.RefEntity, error) {
 	raw, err := c.Call(ctx, "tesseract_history", map[string]any{"item_id": id, "limit": 1})
+	if historyUnavailable(err) {
+		return tesseractCurrent(ctx, c, map[string]any{"item_id": id}, full)
+	}
 	if err != nil {
 		return module.RefEntity{}, err
 	}
@@ -430,17 +436,41 @@ func tesseractItem(ctx context.Context, c tetherlink.Caller, id string, full boo
 	return tesseractEntity(r, full), nil
 }
 
-// tesseractKey resolves "[domain@]namespace#key". Without a domain the revisioned ones are tried
-// in turn (workspace drafts have no history, and reading them counts as a use).
+func historyUnavailable(err error) bool {
+	var refused *tetherlink.RefusedError
+	return errors.As(err, &refused) && strings.Contains(refused.Detail, "history_unavailable")
+}
+
+// Workspace has a mutable current value, not a revision. Fetching it reinforces
+// activation; that is intentional when the owner previews a citation.
+func tesseractCurrent(ctx context.Context, c tetherlink.Caller, selector map[string]any, full bool) (module.RefEntity, error) {
+	raw, err := c.Call(ctx, "tesseract_get", selector)
+	if err != nil {
+		return module.RefEntity{}, err
+	}
+	var item tesseractRevision
+	if err := json.Unmarshal([]byte(raw), &item); err != nil || item.ItemID == "" || item.Domain != "workspace" {
+		return module.RefEntity{}, errors.New("unreadable Tesseract workspace item")
+	}
+	return tesseractEntity(item, full), nil
+}
+
+// tesseractKey resolves "[domain@]namespace#key", including workspace drafts.
 func tesseractKey(ctx context.Context, c tetherlink.Caller, ref string, full bool) (module.RefEntity, error) {
-	domains := []string{"knowledge", "memory"}
+	domains := []string{"knowledge", "memory", "workspace"}
 	if at := strings.IndexByte(ref, '@'); at > 0 && at < strings.IndexByte(ref, '#') {
 		domains, ref = []string{ref[:at]}, ref[at+1:]
 	}
 	namespace, key, _ := strings.Cut(ref, "#")
 	last := errMissing
 	for _, domain := range domains {
+		if domain == "workspace" {
+			return tesseractCurrent(ctx, c, map[string]any{"domain": domain, "namespace": namespace, "key": key}, full)
+		}
 		raw, err := c.Call(ctx, "tesseract_history", map[string]any{"domain": domain, "namespace": namespace, "key": key, "limit": 1})
+		if historyUnavailable(err) {
+			return tesseractCurrent(ctx, c, map[string]any{"domain": "workspace", "namespace": namespace, "key": key}, full)
+		}
 		if err == nil {
 			r, rerr := newestRevision(raw)
 			if rerr == nil {
