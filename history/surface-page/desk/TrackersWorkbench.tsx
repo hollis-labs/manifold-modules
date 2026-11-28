@@ -18,19 +18,24 @@ import {
   ListChecksIcon,
   PauseCircleIcon,
   PlusIcon,
+  RefreshCwIcon,
   SearchIcon,
   TagIcon,
   Trash2Icon,
+  XIcon,
 } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { MessageNotice } from "@/components/ui/message"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { CiteText } from "../cite/ui"
-import type { ViewProps } from "../sdk"
+import { ObjectActionsMenu, useEvent, type ViewProps } from "../sdk"
+import { call } from "../sdk/runtime"
 
 export type TrackerLifecycle = "active" | "paused" | "completed" | "archived"
 export type TrackerItemStatus = "todo" | "in_progress" | "blocked" | "review" | "done" | "parked"
@@ -62,9 +67,6 @@ export interface TrackerList {
   extras: Record<string, unknown>
   updated_at: string
 }
-
-const STORAGE_TRACKERS_KEY = "surface.trackers.lists.v1"
-const STORAGE_TRACKER_ITEMS_KEY = "surface.trackers.items.v1"
 
 const SEED_TRACKERS: TrackerList[] = [
   {
@@ -225,38 +227,20 @@ const SEED_ITEMS: TrackerItem[] = [
   },
 ]
 
-function loadTrackerLists(): TrackerList[] {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_TRACKERS_KEY)
-    if (!raw) return SEED_TRACKERS
-    const parsed = JSON.parse(raw) as TrackerList[]
-    return parsed.length > 0 ? parsed : SEED_TRACKERS
-  } catch {
-    return SEED_TRACKERS
-  }
+function cleanTrackerArg(raw: unknown): string {
+  if (typeof raw !== "string") return ""
+  return raw
+    .trim()
+    .replace(/^tracker\.list:/, "")
+    .replace(/^tracker:/, "")
 }
 
-function saveTrackerLists(lists: TrackerList[]) {
-  try {
-    window.localStorage.setItem(STORAGE_TRACKERS_KEY, JSON.stringify(lists))
-  } catch {}
-}
-
-function loadTrackerItems(): TrackerItem[] {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_TRACKER_ITEMS_KEY)
-    if (!raw) return SEED_ITEMS
-    const parsed = JSON.parse(raw) as TrackerItem[]
-    return parsed.length > 0 ? parsed : SEED_ITEMS
-  } catch {
-    return SEED_ITEMS
-  }
-}
-
-function saveTrackerItems(items: TrackerItem[]) {
-  try {
-    window.localStorage.setItem(STORAGE_TRACKER_ITEMS_KEY, JSON.stringify(items))
-  } catch {}
+function cleanItemArg(raw: unknown): string {
+  if (typeof raw !== "string") return ""
+  return raw
+    .trim()
+    .replace(/^tracker\.item:/, "")
+    .replace(/^tracker:/, "")
 }
 
 const ITEM_STATUSES: TrackerItemStatus[] = ["todo", "in_progress", "blocked", "review", "done", "parked"]
@@ -302,10 +286,15 @@ function statusMeta(s: TrackerItemStatus) {
   }
 }
 
-export function TrackersWorkbench(_props: Partial<ViewProps> = {}) {
-  const [lists, setLists] = useState<TrackerList[]>(() => loadTrackerLists())
-  const [items, setItems] = useState<TrackerItem[]>(() => loadTrackerItems())
-  const [selectedTrackerId, setSelectedTrackerId] = useState<string>(() => SEED_TRACKERS[0].id)
+export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
+  const isLive = Boolean(props.win || props.api)
+  const [lists, setLists] = useState<TrackerList[]>(() => (isLive ? [] : SEED_TRACKERS))
+  const [items, setItems] = useState<TrackerItem[]>(() => (isLive ? [] : SEED_ITEMS))
+  const [loading, setLoading] = useState<boolean>(isLive)
+  const [error, setError] = useState<string>("")
+  const [selectedTrackerId, setSelectedTrackerId] = useState<string>(
+    () => cleanTrackerArg(props.win?.args?.tracker ?? props.win?.args?.id) || (isLive ? "" : SEED_TRACKERS[0].id),
+  )
   const [groupBy, setGroupBy] = useState<"category" | "lifecycle" | "tag">("category")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [tagFilter, setTagFilter] = useState<string>("all")
@@ -318,28 +307,82 @@ export function TrackersWorkbench(_props: Partial<ViewProps> = {}) {
   const [newItemCat, setNewItemCat] = useState("General")
   const [newItemTags, setNewItemTags] = useState("")
 
-  // JSON metadata & extras modal inspector
+  // Aside inspector for item details, JSON metadata & extras
   const [inspectedItem, setInspectedItem] = useState<TrackerItem | null>(null)
   const [metaDraft, setMetaDraft] = useState("")
   const [extrasDraft, setExtrasDraft] = useState("")
   const [jsonError, setJsonError] = useState("")
 
-  // Opportunistically sync with /api/m/trackers/lists when backend module is mounted
-  useEffect(() => {
-    fetch("/api/m/trackers/lists")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setLists(data as TrackerList[])
-        }
-      })
-      .catch(() => {})
+  const openInspector = useCallback((it: TrackerItem) => {
+    setInspectedItem(it)
+    setMetaDraft(JSON.stringify(it.metadata ?? {}, null, 2))
+    setExtrasDraft(JSON.stringify(it.extras ?? {}, null, 2))
+    setJsonError("")
   }, [])
 
+  const loadData = useCallback(async () => {
+    if (!isLive) return
+    setError("")
+    try {
+      const [fetchedLists, fetchedItems] = await Promise.all([
+        props.api ? props.api.get<TrackerList[]>("lists") : call<TrackerList[]>("GET", "/api/m/trackers/lists"),
+        props.api ? props.api.get<TrackerItem[]>("items") : call<TrackerItem[]>("GET", "/api/m/trackers/items"),
+      ])
+      const nextLists = Array.isArray(fetchedLists) ? fetchedLists : []
+      const nextItems = Array.isArray(fetchedItems) ? fetchedItems : []
+      setLists(nextLists)
+      setItems(nextItems)
+      setSelectedTrackerId((prev) => {
+        if (prev && nextLists.some((l) => l.id === prev || l.slug === prev)) {
+          return nextLists.find((l) => l.id === prev || l.slug === prev)?.id ?? prev
+        }
+        return nextLists[0]?.id ?? ""
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load trackers from server.")
+    } finally {
+      setLoading(false)
+    }
+  }, [isLive, props.api])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  useEvent("trackers.changed", () => {
+    if (isLive) void loadData()
+  })
+
+  // Honour window args (tracker/id and item/item_id) when opened or updated.
+  const argTracker = cleanTrackerArg(props.win?.args?.tracker ?? props.win?.args?.id)
+  const argItem = cleanItemArg(props.win?.args?.item ?? props.win?.args?.item_id)
+  useEffect(() => {
+    if (argTracker && lists.length > 0) {
+      const found = lists.find((l) => l.id === argTracker || l.slug === argTracker)
+      if (found) setSelectedTrackerId(found.id)
+    }
+    if (argItem && items.length > 0) {
+      const foundItem = items.find((i) => i.id === argItem)
+      if (foundItem) {
+        setSelectedTrackerId(foundItem.tracker_id)
+        openInspector(foundItem)
+      }
+    }
+  }, [argTracker, argItem, lists, items, openInspector])
+
   const activeTracker = useMemo(
-    () => lists.find((l) => l.id === selectedTrackerId) ?? lists[0],
+    () => lists.find((l) => l.id === selectedTrackerId || l.slug === selectedTrackerId) ?? lists[0],
     [lists, selectedTrackerId],
   )
+
+  useEffect(() => {
+    if (props.win && props.desk) {
+      props.desk.report(props.win.id, {
+        kind: "data",
+        ref: activeTracker ? `tracker:${activeTracker.id}` : "trackers",
+      })
+    }
+  }, [props.win, props.desk, activeTracker])
 
   const trackerItems = useMemo(
     () => items.filter((i) => i.tracker_id === activeTracker?.id).sort((a, b) => a.position - b.position),
@@ -388,10 +431,145 @@ export function TrackersWorkbench(_props: Partial<ViewProps> = {}) {
   }, [filteredItems, groupBy])
 
   const updateItem = (id: string, fn: (it: TrackerItem) => TrackerItem) => {
-    setItems((prev) => {
-      const next = prev.map((it) => (it.id === id ? fn(it) : it))
-      saveTrackerItems(next)
-      return next
+    let patched: TrackerItem | undefined
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== id) return it
+        patched = fn(it)
+        return patched
+      }),
+    )
+    if (inspectedItem?.id === id && patched) {
+      setInspectedItem(patched)
+    }
+    if (isLive && patched) {
+      const body = {
+        tracker_id: patched.tracker_id,
+        title: patched.title,
+        summary: patched.summary ?? "",
+        lifecycle: patched.lifecycle,
+        category: patched.category,
+        tags: patched.tags,
+        position: patched.position,
+        assignee: patched.assignee ?? "",
+        metadata: patched.metadata,
+        extras: patched.extras,
+      }
+      void (
+        props.api
+          ? props.api.put<TrackerItem>(`items/${encodeURIComponent(id)}`, body)
+          : call<TrackerItem>("PUT", `/api/m/trackers/items/${encodeURIComponent(id)}`, body)
+      ).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to update tracker item."))
+    }
+  }
+
+  const createTracker = async () => {
+    const title = newTrackerTitle.trim()
+    if (!title) return
+    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+    const category = newTrackerCat.trim() || "General"
+    setNewTrackerTitle("")
+    if (!isLive) {
+      const trk: TrackerList = {
+        id: `trk-${Date.now()}`,
+        slug,
+        title,
+        summary: "Categorized tracker list for user & agent collaboration.",
+        category,
+        tags: [slug],
+        lifecycle: "active",
+        metadata: {},
+        extras: {},
+        updated_at: new Date().toISOString(),
+      }
+      setLists((prev) => [trk, ...prev])
+      setSelectedTrackerId(trk.id)
+      return
+    }
+    try {
+      const payload = {
+        slug,
+        title,
+        summary: "Categorized tracker list for user & agent collaboration.",
+        category,
+        tags: [slug],
+        lifecycle: "active",
+      }
+      const created = props.api
+        ? await props.api.post<TrackerList>("lists", payload)
+        : await call<TrackerList>("POST", "/api/m/trackers/lists", payload)
+      setLists((prev) => [created, ...prev.filter((l) => l.id !== created.id)])
+      setSelectedTrackerId(created.id)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create tracker.")
+    }
+  }
+
+  const createItem = async () => {
+    if (!activeTracker) return
+    const title = newItemTitle.trim()
+    if (!title) return
+    const tags = newItemTags
+      .split(",")
+      .map((s) => s.trim().replace(/^#/, ""))
+      .filter(Boolean)
+    const category = newItemCat.trim() || "General"
+    setNewItemTitle("")
+    setNewItemTags("")
+    if (!isLive) {
+      const it: TrackerItem = {
+        id: `ti-${Date.now()}`,
+        tracker_id: activeTracker.id,
+        title,
+        lifecycle: "todo",
+        category,
+        tags,
+        position: trackerItems.length + 1,
+        assignee: "owner",
+        metadata: {},
+        extras: {},
+        updated_at: new Date().toISOString(),
+      }
+      setItems((prev) => [...prev, it])
+      return
+    }
+    try {
+      const payload = {
+        tracker_id: activeTracker.id,
+        title,
+        lifecycle: "todo",
+        category,
+        tags,
+        position: trackerItems.length + 1,
+      }
+      const created = props.api
+        ? await props.api.post<TrackerItem>("items", payload)
+        : await call<TrackerItem>("POST", "/api/m/trackers/items", payload)
+      setItems((prev) => [...prev.filter((x) => x.id !== created.id), created])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add tracker item.")
+    }
+  }
+
+  const removeItem = (item: TrackerItem) => {
+    void (
+      props.desk?.confirm({
+        title: `Delete “${item.title}”?`,
+        message: "This tracker item will be permanently removed.",
+        confirmLabel: "Delete",
+        danger: true,
+      }) ?? Promise.resolve(true)
+    ).then((yes) => {
+      if (!yes) return
+      setItems((prev) => prev.filter((x) => x.id !== item.id))
+      if (inspectedItem?.id === item.id) setInspectedItem(null)
+      if (isLive) {
+        void (
+          props.api
+            ? props.api.del(`items/${encodeURIComponent(item.id)}`)
+            : call("DELETE", `/api/m/trackers/items/${encodeURIComponent(item.id)}`)
+        ).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to delete tracker item."))
+      }
     })
   }
 
@@ -399,13 +577,6 @@ export function TrackersWorkbench(_props: Partial<ViewProps> = {}) {
     const nextStatus: TrackerItemStatus =
       it.lifecycle === "todo" ? "in_progress" : it.lifecycle === "in_progress" ? "done" : "todo"
     updateItem(it.id, (curr) => ({ ...curr, lifecycle: nextStatus, updated_at: new Date().toISOString() }))
-  }
-
-  const openInspector = (it: TrackerItem) => {
-    setInspectedItem(it)
-    setMetaDraft(JSON.stringify(it.metadata ?? {}, null, 2))
-    setExtrasDraft(JSON.stringify(it.extras ?? {}, null, 2))
-    setJsonError("")
   }
 
   return (
@@ -517,33 +688,7 @@ export function TrackersWorkbench(_props: Partial<ViewProps> = {}) {
                 placeholder="Category"
                 className="h-7 flex-1 text-xs"
               />
-              <Button
-                size="xs"
-                disabled={!newTrackerTitle.trim()}
-                onClick={() => {
-                  const slug = newTrackerTitle
-                    .trim()
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, "-")
-                  const trk: TrackerList = {
-                    id: `trk-${Date.now()}`,
-                    slug,
-                    title: newTrackerTitle.trim(),
-                    summary: "Categorized tracker list for user & agent collaboration.",
-                    category: newTrackerCat.trim() || "General",
-                    tags: [slug],
-                    lifecycle: "active",
-                    metadata: {},
-                    extras: {},
-                    updated_at: new Date().toISOString(),
-                  }
-                  const next = [trk, ...lists]
-                  setLists(next)
-                  saveTrackerLists(next)
-                  setSelectedTrackerId(trk.id)
-                  setNewTrackerTitle("")
-                }}
-              >
+              <Button size="xs" disabled={!newTrackerTitle.trim()} onClick={() => void createTracker()}>
                 <PlusIcon className="size-3" />
                 Create
               </Button>
@@ -552,399 +697,415 @@ export function TrackersWorkbench(_props: Partial<ViewProps> = {}) {
         </aside>
 
         {/* Main Tracker Items Canvas */}
-        {activeTracker && (
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-x-none p-4">
-            {/* Tracker Summary & Taxonomy Filter Strip */}
-            <div className="flex flex-col gap-3 rounded-md border border-border/80 bg-card/80 p-3.5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-sm border border-primary/30 bg-primary/10 text-primary">
-                    <FolderKanbanIcon className="size-4" />
-                  </span>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-bold text-base text-foreground">{activeTracker.title}</h2>
-                      <Badge variant="outline" className="font-mono text-[10px]">
-                        tracker:{activeTracker.slug}
-                      </Badge>
-                      <Badge variant="secondary" className="font-mono text-[10px]">
-                        {activeTracker.category}
-                      </Badge>
-                    </div>
-                    <p className="text-muted-foreground text-xs">{activeTracker.summary}</p>
-                  </div>
-                </div>
-
-                {/* Lifecycle Filter Pills */}
-                <div className="flex flex-wrap items-center gap-1 rounded-sm border border-border/75 bg-muted/30 p-0.5">
-                  {(
-                    [
-                      { id: "all", label: `All (${trackerItems.length})` },
-                      {
-                        id: "open",
-                        label: `Open (${trackerItems.filter((i) => i.lifecycle !== "done" && i.lifecycle !== "parked").length})`,
-                      },
-                      {
-                        id: "in_progress",
-                        label: `In Progress (${trackerItems.filter((i) => i.lifecycle === "in_progress").length})`,
-                      },
-                      {
-                        id: "done",
-                        label: `Done (${trackerItems.filter((i) => i.lifecycle === "done").length})`,
-                      },
-                    ] as const
-                  ).map((f) => (
-                    <Button
-                      key={f.id}
-                      size="xs"
-                      variant={statusFilter === f.id ? "secondary" : "ghost"}
-                      className="h-6 px-2 font-mono text-[11px]"
-                      onClick={() => setStatusFilter(f.id)}
-                    >
-                      {f.label}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Taxonomy Tag Filter Bar + Quick Search */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-                <div className="flex flex-wrap items-center gap-1">
-                  <TagIcon className="mr-1 size-3.5 text-muted-foreground" />
-                  <Button
-                    size="xs"
-                    variant={tagFilter === "all" ? "secondary" : "ghost"}
-                    className="h-5 px-2 font-mono text-[10.5px]"
-                    onClick={() => setTagFilter("all")}
-                  >
-                    All tags
-                  </Button>
-                  {allTags.map((t) => (
-                    <Button
-                      key={t}
-                      size="xs"
-                      variant={tagFilter === t ? "secondary" : "ghost"}
-                      className="h-5 px-2 font-mono text-[10.5px]"
-                      onClick={() => setTagFilter(tagFilter === t ? "all" : t)}
-                    >
-                      #{t}
-                    </Button>
-                  ))}
-                </div>
-
-                <div className="relative w-56">
-                  <SearchIcon className="absolute top-1.5 left-2 size-3.5 text-muted-foreground" />
-                  <Input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Filter items, tags, category…"
-                    className="h-6 pl-7 text-xs"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Add Tracker Item Bar */}
-            <div className="flex flex-wrap items-center gap-2 rounded-md border border-border/75 bg-muted/20 px-3 py-2">
-              <Input
-                value={newItemTitle}
-                onChange={(e) => setNewItemTitle(e.target.value)}
-                placeholder="Add new task or topic to this tracker…"
-                className="h-7 min-w-56 flex-1 text-xs"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && newItemTitle.trim()) {
-                    const tags = newItemTags
-                      .split(",")
-                      .map((s) => s.trim().replace(/^#/, ""))
-                      .filter(Boolean)
-                    const it: TrackerItem = {
-                      id: `ti-${Date.now()}`,
-                      tracker_id: activeTracker.id,
-                      title: newItemTitle.trim(),
-                      lifecycle: "todo",
-                      category: newItemCat.trim() || "General",
-                      tags,
-                      position: trackerItems.length + 1,
-                      assignee: "user:chrispian",
-                      metadata: {},
-                      extras: {},
-                      updated_at: new Date().toISOString(),
-                    }
-                    const next = [...items, it]
-                    setItems(next)
-                    saveTrackerItems(next)
-                    setNewItemTitle("")
-                    setNewItemTags("")
-                  }
-                }}
-              />
-              <Input
-                value={newItemCat}
-                onChange={(e) => setNewItemCat(e.target.value)}
-                placeholder="Category (e.g. Frontend)"
-                className="h-7 w-36 text-xs"
-              />
-              <Input
-                value={newItemTags}
-                onChange={(e) => setNewItemTags(e.target.value)}
-                placeholder="Tags (comma-separated)"
-                className="h-7 w-44 font-mono text-xs"
-              />
-              <Button
-                size="xs"
-                disabled={!newItemTitle.trim()}
-                onClick={() => {
-                  const tags = newItemTags
-                    .split(",")
-                    .map((s) => s.trim().replace(/^#/, ""))
-                    .filter(Boolean)
-                  const it: TrackerItem = {
-                    id: `ti-${Date.now()}`,
-                    tracker_id: activeTracker.id,
-                    title: newItemTitle.trim(),
-                    lifecycle: "todo",
-                    category: newItemCat.trim() || "General",
-                    tags,
-                    position: trackerItems.length + 1,
-                    assignee: "user:chrispian",
-                    metadata: {},
-                    extras: {},
-                    updated_at: new Date().toISOString(),
-                  }
-                  const next = [...items, it]
-                  setItems(next)
-                  saveTrackerItems(next)
-                  setNewItemTitle("")
-                  setNewItemTags("")
-                }}
-              >
-                <PlusIcon className="size-3" />
-                Add Item
-              </Button>
-            </div>
-
-            {/* Categorized / Grouped Items List */}
-            <div className="flex flex-col gap-4">
-              {groupedItems.map(([groupName, groupList]) => (
-                <div key={groupName} className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between border-b border-border/60 px-1 pb-1">
-                    <span className="font-mono text-xs font-bold uppercase tracking-wider text-primary">
-                      {groupName}
-                    </span>
-                    <Badge variant="secondary" className="h-4 px-1.5 font-mono text-[10px]">
-                      {groupList.length}
-                    </Badge>
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    {groupList.map((item) => {
-                      const sm = statusMeta(item.lifecycle)
-                      const isDone = item.lifecycle === "done"
-                      const hasMetaOrExtras =
-                        Object.keys(item.metadata ?? {}).length > 0 || Object.keys(item.extras ?? {}).length > 0
-
-                      return (
-                        <div
-                          key={item.id}
-                          className={`flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2.5 transition-all ${
-                            isDone
-                              ? "border-border/50 bg-card/35 opacity-75"
-                              : "border-border/80 bg-card/80 hover:border-primary/40"
-                          }`}
-                        >
-                          <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                            <Button
-                              size="icon-xs"
-                              variant="ghost"
-                              className="mt-0.5 size-5 shrink-0"
-                              onClick={() => cycleStatus(item)}
-                              title={`Status: ${sm.label} (click to cycle todo → in_progress → done)`}
-                            >
-                              {isDone ? (
-                                <CheckCircle2Icon className="size-4 text-success" />
-                              ) : item.lifecycle === "in_progress" ? (
-                                <CircleDotIcon className="size-4 text-primary" />
-                              ) : item.lifecycle === "parked" ? (
-                                <PauseCircleIcon className="size-4 text-muted-foreground" />
-                              ) : (
-                                <CircleDashedIcon className="size-4 text-muted-foreground" />
-                              )}
-                            </Button>
-
-                            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span
-                                  className={`font-semibold text-xs ${
-                                    isDone ? "text-muted-foreground line-through" : "text-foreground"
-                                  }`}
-                                >
-                                  {item.title}
-                                </span>
-                                <Badge variant="outline" className="h-4 px-1.5 font-mono text-[9.5px]">
-                                  {item.category}
-                                </Badge>
-                                {item.tags.map((t) => (
-                                  <Badge key={t} variant="secondary" className="h-4 px-1.5 font-mono text-[9.5px]">
-                                    #{t}
-                                  </Badge>
-                                ))}
-                              </div>
-                              {item.summary && (
-                                <p className="text-[11px] text-muted-foreground">
-                                  <CiteText text={item.summary} />
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <Select
-                              value={item.lifecycle}
-                              onValueChange={(v) =>
-                                v &&
-                                updateItem(item.id, (curr) => ({
-                                  ...curr,
-                                  lifecycle: v as TrackerItemStatus,
-                                  updated_at: new Date().toISOString(),
-                                }))
-                              }
-                            >
-                              <SelectTrigger
-                                size="sm"
-                                className={`h-6 w-28 font-mono text-[10px] ${sm.badge}`}
-                                aria-label="Lifecycle status"
-                              >
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {ITEM_STATUSES.map((st) => (
-                                  <SelectItem key={st} value={st}>
-                                    {st}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-
-                            <Button
-                              size="icon-xs"
-                              variant={hasMetaOrExtras ? "secondary" : "ghost"}
-                              className="size-6"
-                              onClick={() => openInspector(item)}
-                              title="Inspect / Edit Metadata & Agent Extras JSON"
-                              aria-label="Inspect Metadata and Extras JSON"
-                            >
-                              <BracesIcon className="size-3.5" />
-                            </Button>
-
-                            <Button
-                              size="icon-xs"
-                              variant="ghost"
-                              className="size-6 text-muted-foreground hover:text-destructive"
-                              onClick={() => {
-                                void (
-                                  _props.desk?.confirm({
-                                    title: `Delete “${item.title}”?`,
-                                    message: "This tracker item will be permanently removed.",
-                                    confirmLabel: "Delete",
-                                    danger: true,
-                                  }) ?? Promise.resolve(true)
-                                ).then((yes) => {
-                                  if (!yes) return
-                                  const next = items.filter((x) => x.id !== item.id)
-                                  setItems(next)
-                                  saveTrackerItems(next)
-                                })
-                              }}
-                              title="Delete item"
-                            >
-                              <Trash2Icon className="size-3.5" />
-                            </Button>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Metadata & Agent Extras JSON Inspector Modal */}
-      <Dialog open={!!inspectedItem} onOpenChange={(o) => !o && setInspectedItem(null)}>
-        <DialogContent className="sm:max-w-2xl">
-          {inspectedItem && (
-            <>
-              <DialogHeader>
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="font-mono text-[10px] text-primary">
-                    TRACKER METADATA &amp; AGENT EXTRAS
-                  </Badge>
-                  <span className="font-mono text-xs text-muted-foreground">tracker.item:{inspectedItem.id}</span>
-                </div>
-                <DialogTitle className="text-base">{inspectedItem.title}</DialogTitle>
-                <DialogDescription>
-                  Arbitrary structured JSON objects attached to this tracker item for user and agent context.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
-                <div className="flex flex-col gap-1">
-                  <span className="font-mono text-[10.5px] font-semibold uppercase text-muted-foreground">
-                    metadata (JSON Object)
-                  </span>
-                  <Textarea
-                    value={metaDraft}
-                    onChange={(e) => setMetaDraft(e.target.value)}
-                    rows={8}
-                    className="font-mono text-xs"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="font-mono text-[10.5px] font-semibold uppercase text-muted-foreground">
-                    extras (Agent Extras JSON Object)
-                  </span>
-                  <Textarea
-                    value={extrasDraft}
-                    onChange={(e) => setExtrasDraft(e.target.value)}
-                    rows={8}
-                    className="font-mono text-xs"
-                  />
-                </div>
-              </div>
-
-              {jsonError && <p className="text-destructive text-xs">{jsonError}</p>}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button size="sm" variant="ghost" onClick={() => setInspectedItem(null)}>
-                  Cancel
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-x-none p-4">
+          {error && (
+            <MessageNotice tone="error">
+              <div className="flex items-center justify-between gap-2">
+                <span>{error}</span>
+                <Button size="xs" variant="outline" onClick={() => void loadData()}>
+                  <RefreshCwIcon className="size-3" />
+                  Retry
                 </Button>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    try {
-                      const parsedMeta = JSON.parse(metaDraft || "{}") as Record<string, unknown>
-                      const parsedExtras = JSON.parse(extrasDraft || "{}") as Record<string, unknown>
-                      updateItem(inspectedItem.id, (curr) => ({
-                        ...curr,
-                        metadata: parsedMeta,
-                        extras: parsedExtras,
-                        updated_at: new Date().toISOString(),
-                      }))
-                      setInspectedItem(null)
-                    } catch (err) {
-                      setJsonError((err as Error).message)
+              </div>
+            </MessageNotice>
+          )}
+          {loading ? (
+            <div className="flex h-full items-center justify-center">
+              <Spinner />
+            </div>
+          ) : !activeTracker ? (
+            <Empty className="h-full">
+              <EmptyHeader>
+                <EmptyTitle>No trackers yet</EmptyTitle>
+                <EmptyDescription>Create a tracker in the left rail to start organizing items.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <>
+              {/* Tracker Summary & Taxonomy Filter Strip */}
+              <div className="flex flex-col gap-3 rounded-md border border-border/80 bg-card/80 p-3.5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-sm border border-primary/30 bg-primary/10 text-primary">
+                      <FolderKanbanIcon className="size-4" />
+                    </span>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-bold text-base text-foreground">{activeTracker.title}</h2>
+                        <Badge variant="outline" className="font-mono text-[10px]">
+                          tracker:{activeTracker.slug}
+                        </Badge>
+                        <Badge variant="secondary" className="font-mono text-[10px]">
+                          {activeTracker.category}
+                        </Badge>
+                        <ObjectActionsMenu
+                          obj={{
+                            kind: "tracker.list",
+                            id: activeTracker.id,
+                            title: activeTracker.title,
+                            subtitle: activeTracker.summary,
+                          }}
+                        />
+                      </div>
+                      <p className="text-muted-foreground text-xs">{activeTracker.summary}</p>
+                    </div>
+                  </div>
+
+                  {/* Lifecycle Filter Pills */}
+                  <div className="flex flex-wrap items-center gap-1 rounded-sm border border-border/75 bg-muted/30 p-0.5">
+                    {(
+                      [
+                        { id: "all", label: `All (${trackerItems.length})` },
+                        {
+                          id: "open",
+                          label: `Open (${trackerItems.filter((i) => i.lifecycle !== "done" && i.lifecycle !== "parked").length})`,
+                        },
+                        {
+                          id: "in_progress",
+                          label: `In Progress (${trackerItems.filter((i) => i.lifecycle === "in_progress").length})`,
+                        },
+                        {
+                          id: "done",
+                          label: `Done (${trackerItems.filter((i) => i.lifecycle === "done").length})`,
+                        },
+                      ] as const
+                    ).map((f) => (
+                      <Button
+                        key={f.id}
+                        size="xs"
+                        variant={statusFilter === f.id ? "secondary" : "ghost"}
+                        className="h-6 px-2 font-mono text-[11px]"
+                        onClick={() => setStatusFilter(f.id)}
+                      >
+                        {f.label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Taxonomy Tag Filter Bar + Quick Search */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <TagIcon className="mr-1 size-3.5 text-muted-foreground" />
+                    <Button
+                      size="xs"
+                      variant={tagFilter === "all" ? "secondary" : "ghost"}
+                      className="h-5 px-2 font-mono text-[10.5px]"
+                      onClick={() => setTagFilter("all")}
+                    >
+                      All tags
+                    </Button>
+                    {allTags.map((t) => (
+                      <Button
+                        key={t}
+                        size="xs"
+                        variant={tagFilter === t ? "secondary" : "ghost"}
+                        className="h-5 px-2 font-mono text-[10.5px]"
+                        onClick={() => setTagFilter(tagFilter === t ? "all" : t)}
+                      >
+                        #{t}
+                      </Button>
+                    ))}
+                  </div>
+
+                  <div className="relative w-56">
+                    <SearchIcon className="absolute top-1.5 left-2 size-3.5 text-muted-foreground" />
+                    <Input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Filter items, tags, category…"
+                      className="h-6 pl-7 text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Add Tracker Item Bar */}
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-border/75 bg-muted/20 px-3 py-2">
+                <Input
+                  value={newItemTitle}
+                  onChange={(e) => setNewItemTitle(e.target.value)}
+                  placeholder="Add new task or topic to this tracker…"
+                  className="h-7 min-w-56 flex-1 text-xs"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && newItemTitle.trim()) {
+                      void createItem()
                     }
                   }}
-                >
-                  Save JSON Objects
+                />
+                <Input
+                  value={newItemCat}
+                  onChange={(e) => setNewItemCat(e.target.value)}
+                  placeholder="Category (e.g. Frontend)"
+                  className="h-7 w-36 text-xs"
+                />
+                <Input
+                  value={newItemTags}
+                  onChange={(e) => setNewItemTags(e.target.value)}
+                  placeholder="Tags (comma-separated)"
+                  className="h-7 w-44 font-mono text-xs"
+                />
+                <Button size="xs" disabled={!newItemTitle.trim()} onClick={() => void createItem()}>
+                  <PlusIcon className="size-3" />
+                  Add Item
                 </Button>
               </div>
+
+              {/* Categorized / Grouped Items List */}
+              {groupedItems.length === 0 ? (
+                <Empty className="py-12">
+                  <EmptyHeader>
+                    <EmptyTitle>No items in this tracker</EmptyTitle>
+                    <EmptyDescription>Add an item above or adjust your active filters.</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {groupedItems.map(([groupName, groupList]) => (
+                    <div key={groupName} className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between border-b border-border/60 px-1 pb-1">
+                        <span className="font-mono text-xs font-bold uppercase tracking-wider text-primary">
+                          {groupName}
+                        </span>
+                        <Badge variant="secondary" className="h-4 px-1.5 font-mono text-[10px]">
+                          {groupList.length}
+                        </Badge>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        {groupList.map((item) => {
+                          const sm = statusMeta(item.lifecycle)
+                          const isDone = item.lifecycle === "done"
+                          const hasMetaOrExtras =
+                            Object.keys(item.metadata ?? {}).length > 0 || Object.keys(item.extras ?? {}).length > 0
+                          const selected = inspectedItem?.id === item.id
+
+                          return (
+                            <div
+                              key={item.id}
+                              onClick={() => openInspector(item)}
+                              className={`flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2.5 transition-all ${
+                                selected
+                                  ? "border-primary/60 bg-primary/10"
+                                  : isDone
+                                    ? "border-border/50 bg-card/35 opacity-75"
+                                    : "border-border/80 bg-card/80 hover:border-primary/40"
+                              }`}
+                            >
+                              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                                <Button
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  className="mt-0.5 size-5 shrink-0"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    cycleStatus(item)
+                                  }}
+                                  title={`Status: ${sm.label} (click to cycle todo → in_progress → done)`}
+                                >
+                                  {isDone ? (
+                                    <CheckCircle2Icon className="size-4 text-success" />
+                                  ) : item.lifecycle === "in_progress" ? (
+                                    <CircleDotIcon className="size-4 text-primary" />
+                                  ) : item.lifecycle === "parked" ? (
+                                    <PauseCircleIcon className="size-4 text-muted-foreground" />
+                                  ) : (
+                                    <CircleDashedIcon className="size-4 text-muted-foreground" />
+                                  )}
+                                </Button>
+
+                                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={`font-semibold text-xs ${
+                                        isDone ? "text-muted-foreground line-through" : "text-foreground"
+                                      }`}
+                                    >
+                                      {item.title}
+                                    </span>
+                                    <Badge variant="outline" className="h-4 px-1.5 font-mono text-[9.5px]">
+                                      {item.category}
+                                    </Badge>
+                                    {item.tags.map((t) => (
+                                      <Badge key={t} variant="secondary" className="h-4 px-1.5 font-mono text-[9.5px]">
+                                        #{t}
+                                      </Badge>
+                                    ))}
+                                  </div>
+                                  {item.summary && (
+                                    <p className="text-[11px] text-muted-foreground">
+                                      <CiteText text={item.summary} />
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                <Select
+                                  value={item.lifecycle}
+                                  onValueChange={(v) =>
+                                    v &&
+                                    updateItem(item.id, (curr) => ({
+                                      ...curr,
+                                      lifecycle: v as TrackerItemStatus,
+                                      updated_at: new Date().toISOString(),
+                                    }))
+                                  }
+                                >
+                                  <SelectTrigger
+                                    size="sm"
+                                    className={`h-6 w-28 font-mono text-[10px] ${sm.badge}`}
+                                    aria-label="Lifecycle status"
+                                  >
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {ITEM_STATUSES.map((st) => (
+                                      <SelectItem key={st} value={st}>
+                                        {st}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+
+                                <Button
+                                  size="icon-xs"
+                                  variant={hasMetaOrExtras || selected ? "secondary" : "ghost"}
+                                  className="size-6"
+                                  onClick={() => openInspector(item)}
+                                  title="Inspect item in aside"
+                                  aria-label="Inspect item in aside"
+                                >
+                                  <BracesIcon className="size-3.5" />
+                                </Button>
+
+                                <ObjectActionsMenu
+                                  obj={{
+                                    kind: "tracker.item",
+                                    id: item.id,
+                                    title: item.title,
+                                    subtitle: item.summary,
+                                  }}
+                                />
+
+                                <Button
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  className="size-6 text-muted-foreground hover:text-destructive"
+                                  onClick={() => removeItem(item)}
+                                  title="Delete item"
+                                >
+                                  <Trash2Icon className="size-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
-        </DialogContent>
-      </Dialog>
+        </div>
+
+        {/* Aside Inspector for the selected tracker item */}
+        {inspectedItem && (
+          <aside className="flex w-96 shrink-0 flex-col gap-3 overflow-y-auto border-l border-border/80 bg-card/40 p-3.5">
+            <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-2.5">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <div className="flex items-center gap-1.5">
+                  <Badge variant="outline" className="font-mono text-[10px] text-primary">
+                    TRACKER ITEM
+                  </Badge>
+                  <code className="truncate font-mono text-[10.5px] text-muted-foreground">
+                    tracker.item:{inspectedItem.id}
+                  </code>
+                </div>
+                <h3 className="font-semibold text-foreground text-sm">{inspectedItem.title}</h3>
+              </div>
+              <div className="flex items-center gap-1">
+                <ObjectActionsMenu
+                  obj={{
+                    kind: "tracker.item",
+                    id: inspectedItem.id,
+                    title: inspectedItem.title,
+                    subtitle: inspectedItem.summary,
+                  }}
+                />
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Close inspector"
+                  onClick={() => setInspectedItem(null)}
+                >
+                  <XIcon className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            {inspectedItem.summary && (
+              <p className="text-muted-foreground text-xs">
+                <CiteText text={inspectedItem.summary} />
+              </p>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-1">
+                <span className="font-mono text-[10.5px] font-semibold uppercase text-muted-foreground">
+                  metadata (JSON Object)
+                </span>
+                <Textarea
+                  value={metaDraft}
+                  onChange={(e) => setMetaDraft(e.target.value)}
+                  rows={7}
+                  className="font-mono text-xs"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="font-mono text-[10.5px] font-semibold uppercase text-muted-foreground">
+                  extras (Agent Extras JSON Object)
+                </span>
+                <Textarea
+                  value={extrasDraft}
+                  onChange={(e) => setExtrasDraft(e.target.value)}
+                  rows={7}
+                  className="font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            {jsonError && <p className="text-destructive text-xs">{jsonError}</p>}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button size="xs" variant="ghost" onClick={() => setInspectedItem(null)}>
+                Close
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => {
+                  try {
+                    const parsedMeta = JSON.parse(metaDraft || "{}") as Record<string, unknown>
+                    const parsedExtras = JSON.parse(extrasDraft || "{}") as Record<string, unknown>
+                    updateItem(inspectedItem.id, (curr) => ({
+                      ...curr,
+                      metadata: parsedMeta,
+                      extras: parsedExtras,
+                      updated_at: new Date().toISOString(),
+                    }))
+                    setJsonError("")
+                  } catch (err) {
+                    setJsonError((err as Error).message)
+                  }
+                }}
+              >
+                Save JSON Objects
+              </Button>
+            </div>
+          </aside>
+        )}
+      </div>
     </div>
   )
 }

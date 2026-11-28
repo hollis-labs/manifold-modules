@@ -29,20 +29,25 @@ import {
   NetworkIcon,
   PauseCircleIcon,
   PlusIcon,
+  RefreshCwIcon,
   SendIcon,
   SparklesIcon,
   Trash2Icon,
   XCircleIcon,
 } from "lucide-react"
-import { type DragEvent, useEffect, useMemo, useState } from "react"
+import { type DragEvent, useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { CardBody, CardFoot, CardFrame, CardStatus } from "@/components/ui/card-frame"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { MessageNotice } from "@/components/ui/message"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Spinner } from "@/components/ui/spinner"
 import type { CardRendererProps } from "../cards/renderers"
 import { CiteText } from "../cite/ui"
-import type { ViewProps } from "../sdk"
+import { ObjectActionsMenu, useEvent, type ViewProps } from "../sdk"
+import { call } from "../sdk/runtime"
 import { desk } from "./store"
 
 export type AlignMode = "architecture" | "triage" | "timeline" | "droppad"
@@ -138,9 +143,6 @@ export interface AlignProposal {
   phases?: TimelinePhase[]
   timelineSteps?: TimelineStep[]
 }
-
-const STORAGE_PROPOSALS_KEY = "surface.align.proposals.v1"
-const STORAGE_DROPPADS_KEY = "surface.align.droppads.v1"
 
 const SEED_PROPOSALS: AlignProposal[] = [
   {
@@ -455,38 +457,212 @@ const SEED_DROPPADS: DropPadCollection[] = [
   },
 ]
 
-function loadProposals(): AlignProposal[] {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_PROPOSALS_KEY)
-    if (!raw) return SEED_PROPOSALS
-    const parsed = JSON.parse(raw) as AlignProposal[]
-    return parsed.length > 0 ? parsed : SEED_PROPOSALS
-  } catch {
-    return SEED_PROPOSALS
+function cleanAlignArg(raw: unknown): string {
+  if (typeof raw !== "string") return ""
+  return raw
+    .trim()
+    .replace(/^align\.proposal:/, "")
+    .replace(/^align:/, "")
+    .replace(/^align\.droppad:/, "")
+    .replace(/^droppad:/, "")
+}
+
+export function fromServerProposal(raw: Record<string, unknown>): AlignProposal {
+  const payload =
+    typeof raw.payload === "object" && raw.payload !== null ? (raw.payload as Record<string, unknown>) : raw
+  const subtype: AlignProposal["subtype"] =
+    raw.subtype === "triage" || raw.subtype === "timeline" ? raw.subtype : "architecture"
+  const status: ProposalStatus =
+    raw.status === "draft" ||
+    raw.status === "proposed" ||
+    raw.status === "approved" ||
+    raw.status === "changes_requested" ||
+    raw.status === "parked"
+      ? raw.status
+      : "proposed"
+
+  const rawNodes = Array.isArray(payload.nodes) ? payload.nodes : Array.isArray(raw.archNodes) ? raw.archNodes : []
+  const archNodes: ArchNode[] = rawNodes.map((n: Record<string, unknown>, idx: number) => ({
+    id: String(n.id ?? `node-${idx + 1}`),
+    label: String(n.label ?? n.title ?? `Node ${idx + 1}`),
+    kind: (n.kind as ArchNode["kind"]) || "service",
+    subtitle: typeof n.subtitle === "string" ? n.subtitle : undefined,
+    lane: n.lane === "client" || n.lane === "core" || n.lane === "fabric" ? n.lane : "core",
+    diff: n.diff === "added" || n.diff === "modified" || n.diff === "unchanged" ? n.diff : "unchanged",
+    note: typeof n.note === "string" ? n.note : undefined,
+  }))
+
+  const rawEdges = Array.isArray(payload.edges) ? payload.edges : Array.isArray(raw.archEdges) ? raw.archEdges : []
+  const archEdges: ArchEdge[] = rawEdges.map((e: Record<string, unknown>, idx: number) => ({
+    id: String(e.id ?? `e-${idx + 1}`),
+    from: String(e.from ?? ""),
+    to: String(e.to ?? ""),
+    label: typeof e.label === "string" ? e.label : undefined,
+    style: (e.style as ArchEdge["style"]) || "flow",
+  }))
+
+  const rawBuckets = Array.isArray(payload.buckets) ? payload.buckets : Array.isArray(raw.buckets) ? raw.buckets : []
+  const buckets: TriageBucket[] = rawBuckets.map((b: Record<string, unknown>, idx: number) => ({
+    id: String(b.id ?? `bucket-${idx + 1}`),
+    title: String(b.title ?? `Bucket ${idx + 1}`),
+    subtitle: typeof b.subtitle === "string" ? b.subtitle : undefined,
+    tone: (b.tone as TriageBucket["tone"]) || "cyan",
+  }))
+
+  const rawTriageItems =
+    Array.isArray(payload.items) && subtype === "triage"
+      ? payload.items
+      : Array.isArray(raw.triageItems)
+        ? raw.triageItems
+        : []
+  const triageItems: TriageItem[] = rawTriageItems.map((it: Record<string, unknown>, idx: number) => {
+    const disp = it.disposition ?? it.status
+    return {
+      id: String(it.id ?? `ti-${idx + 1}`),
+      title: String(it.title ?? `Item ${idx + 1}`),
+      summary: typeof it.summary === "string" ? it.summary : undefined,
+      ref: typeof it.ref === "string" ? it.ref : undefined,
+      bucketId: String(it.bucket_id ?? it.bucketId ?? "unassigned"),
+      proposedBucketId:
+        typeof (it.proposed_bucket_id ?? it.proposedBucketId) === "string"
+          ? String(it.proposed_bucket_id ?? it.proposedBucketId)
+          : undefined,
+      disposition:
+        disp === "active" || disp === "parked" || disp === "deferred" || disp === "removed" ? disp : "active",
+      tags: Array.isArray(it.tags) ? (it.tags as string[]) : undefined,
+    }
+  })
+
+  const rawPhases = Array.isArray(payload.phases) ? payload.phases : Array.isArray(raw.phases) ? raw.phases : []
+  const phases: TimelinePhase[] = rawPhases.map((ph: Record<string, unknown>, idx: number) => ({
+    id: String(ph.id ?? `phase-${idx + 1}`),
+    title: String(ph.title ?? `Phase ${idx + 1}`),
+    window: String(ph.window ?? ""),
+    subtitle: String(ph.subtitle ?? ""),
+  }))
+
+  const rawSteps =
+    Array.isArray(payload.items) && subtype === "timeline"
+      ? payload.items
+      : Array.isArray(payload.steps)
+        ? payload.steps
+        : Array.isArray(raw.timelineSteps)
+          ? raw.timelineSteps
+          : []
+  const timelineSteps: TimelineStep[] = rawSteps.map((st: Record<string, unknown>, idx: number) => ({
+    id: String(st.id ?? `ts-${idx + 1}`),
+    title: String(st.title ?? `Step ${idx + 1}`),
+    summary: String(st.summary ?? ""),
+    ref: typeof st.ref === "string" ? st.ref : undefined,
+    phaseId: String(st.phase_id ?? st.phaseId ?? phases[0]?.id ?? "phase-1"),
+    status:
+      st.status === "planned" ||
+      st.status === "in_progress" ||
+      st.status === "done" ||
+      st.status === "deferred" ||
+      st.status === "parked"
+        ? st.status
+        : "planned",
+    owner: typeof st.owner === "string" ? st.owner : undefined,
+  }))
+
+  return {
+    id: String(raw.id ?? ""),
+    title: String(raw.title ?? "Untitled Proposal"),
+    summary: String(raw.summary ?? ""),
+    subtype,
+    status,
+    author: String(raw.author ?? "agent"),
+    revision: Number(raw.rev ?? raw.revision ?? 1),
+    updatedAt: String(raw.updated_at ?? raw.updatedAt ?? new Date().toISOString()),
+    archNodes,
+    archEdges,
+    buckets,
+    triageItems,
+    phases,
+    timelineSteps,
   }
 }
 
-function saveProposals(list: AlignProposal[]) {
-  try {
-    window.localStorage.setItem(STORAGE_PROPOSALS_KEY, JSON.stringify(list))
-  } catch {}
-}
-
-function loadDropPads(): DropPadCollection[] {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_DROPPADS_KEY)
-    if (!raw) return SEED_DROPPADS
-    const parsed = JSON.parse(raw) as DropPadCollection[]
-    return parsed.length > 0 ? parsed : SEED_DROPPADS
-  } catch {
-    return SEED_DROPPADS
+export function toServerProposalPayload(p: AlignProposal): Record<string, unknown> {
+  if (p.subtype === "triage") {
+    return {
+      buckets: p.buckets ?? [],
+      items: (p.triageItems ?? []).map((it) => ({
+        id: it.id,
+        title: it.title,
+        summary: it.summary,
+        ref: it.ref,
+        bucket_id: it.bucketId,
+        proposed_bucket_id: it.proposedBucketId,
+        status: it.disposition,
+        disposition: it.disposition,
+        tags: it.tags,
+      })),
+    }
+  }
+  if (p.subtype === "timeline") {
+    return {
+      phases: p.phases ?? [],
+      items: (p.timelineSteps ?? []).map((st) => ({
+        id: st.id,
+        title: st.title,
+        summary: st.summary,
+        ref: st.ref,
+        phase_id: st.phaseId,
+        status: st.status,
+        owner: st.owner,
+      })),
+    }
+  }
+  return {
+    nodes: p.archNodes ?? [],
+    edges: p.archEdges ?? [],
+    groups: [],
+    callouts: [],
   }
 }
 
-function saveDropPads(list: DropPadCollection[]) {
-  try {
-    window.localStorage.setItem(STORAGE_DROPPADS_KEY, JSON.stringify(list))
-  } catch {}
+export function fromServerDropPad(raw: Record<string, unknown>): DropPadCollection {
+  const mode: DropPadCollection["mode"] = raw.mode === "file_ops" ? "file_ops" : "collection"
+  const operation: DropPadCollection["operation"] =
+    raw.operation === "copy" || raw.operation === "move" ? raw.operation : "reference"
+  const rawItems = Array.isArray(raw.items) ? raw.items : []
+  const items: DropPadItem[] = rawItems.map((it: Record<string, unknown>, idx: number) => ({
+    id: String(it.id ?? `dpi-${idx + 1}`),
+    kind: it.kind === "ref" || it.kind === "note" ? "ref" : it.kind === "folder" ? "folder" : "file",
+    pathOrRef: String(it.ref_or_path ?? it.pathOrRef ?? ""),
+    label: String(it.label ?? it.ref_or_path ?? it.pathOrRef ?? ""),
+    sizeOrMeta: typeof it.sizeOrMeta === "string" ? it.sizeOrMeta : undefined,
+    destPath: typeof (it.dest_path ?? it.destPath) === "string" ? String(it.dest_path ?? it.destPath) : undefined,
+    status:
+      it.status === "done" || it.status === "copied" || it.status === "moved"
+        ? operation === "move"
+          ? "moved"
+          : "copied"
+        : "staged",
+  }))
+  return {
+    id: String(raw.id ?? ""),
+    title: String(raw.title ?? "Untitled Drop Pad"),
+    summary: String(raw.summary ?? ""),
+    mode,
+    operation,
+    targetDir: String(raw.target_dir ?? raw.targetDir ?? ""),
+    items,
+    updatedAt: String(raw.updated_at ?? raw.updatedAt ?? new Date().toISOString()),
+  }
+}
+
+function toServerDropPadItems(items: DropPadItem[]) {
+  return items.map((it) => ({
+    id: it.id,
+    kind: it.kind === "folder" ? "file" : it.kind,
+    ref_or_path: it.pathOrRef,
+    label: it.label,
+    dest_path: it.destPath,
+    status: it.status === "staged" ? "staged" : "done",
+  }))
 }
 
 function statusBadgeTone(status: ProposalStatus) {
@@ -507,20 +683,91 @@ function statusBadgeTone(status: ProposalStatus) {
 /**
  * Full Visual Alignment & Drop Pad Workbench Window (`surface.align` / `align/main`).
  */
-export function AlignWorkbench({ initialMode, win }: Partial<ViewProps> & { initialMode?: AlignMode } = {}) {
+export function AlignWorkbench({
+  initialMode,
+  win,
+  api,
+  desk: deskProp,
+}: Partial<ViewProps> & { initialMode?: AlignMode } = {}) {
+  const isLive = Boolean(win || api)
+  const argProposal = cleanAlignArg(win?.args?.proposal ?? win?.args?.id)
+  const argDropPad = cleanAlignArg(win?.args?.droppad)
   const argMode =
     win?.args?.mode === "architecture" ||
     win?.args?.mode === "triage" ||
     win?.args?.mode === "timeline" ||
     win?.args?.mode === "droppad"
       ? (win.args.mode as AlignMode)
-      : undefined
-  const [proposals, setProposals] = useState<AlignProposal[]>(() => loadProposals())
-  const [dropPads, setDropPads] = useState<DropPadCollection[]>(() => loadDropPads())
+      : argDropPad
+        ? "droppad"
+        : undefined
+  const [proposals, setProposals] = useState<AlignProposal[]>(() => (isLive ? [] : SEED_PROPOSALS))
+  const [dropPads, setDropPads] = useState<DropPadCollection[]>(() => (isLive ? [] : SEED_DROPPADS))
+  const [loading, setLoading] = useState<boolean>(isLive)
+  const [error, setError] = useState<string>("")
+  const [showDone, setShowDone] = useState<boolean>(false)
   const [mode, setMode] = useState<AlignMode>(argMode ?? initialMode ?? "architecture")
-  const [selectedProposalId, setSelectedProposalId] = useState<string>(() => SEED_PROPOSALS[0].id)
-  const [selectedPadId, setSelectedPadId] = useState<string>(() => SEED_DROPPADS[0].id)
+  const [selectedProposalId, setSelectedProposalId] = useState<string>(
+    () => argProposal || (isLive ? "" : SEED_PROPOSALS[0].id),
+  )
+  const [selectedPadId, setSelectedPadId] = useState<string>(() => argDropPad || (isLive ? "" : SEED_DROPPADS[0].id))
   const [notice, setNotice] = useState<string>("")
+
+  const loadData = useCallback(async () => {
+    if (!isLive) return
+    setError("")
+    try {
+      const [rawProps, rawPads] = await Promise.all([
+        api
+          ? api.get<Record<string, unknown>[]>("proposals")
+          : call<Record<string, unknown>[]>("GET", "/api/m/align/proposals"),
+        api
+          ? api.get<Record<string, unknown>[]>("droppads")
+          : call<Record<string, unknown>[]>("GET", "/api/m/align/droppads"),
+      ])
+      const nextProps = (Array.isArray(rawProps) ? rawProps : []).map(fromServerProposal)
+      const nextPads = (Array.isArray(rawPads) ? rawPads : []).map(fromServerDropPad)
+      setProposals(nextProps)
+      setDropPads(nextPads)
+      setSelectedProposalId((prev) => {
+        if (prev && nextProps.some((p) => p.id === prev)) return prev
+        return nextProps[0]?.id ?? ""
+      })
+      setSelectedPadId((prev) => {
+        if (prev && nextPads.some((d) => d.id === prev)) return prev
+        return nextPads[0]?.id ?? ""
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load alignment store from server.")
+    } finally {
+      setLoading(false)
+    }
+  }, [isLive, api])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  useEvent("align.changed", () => {
+    if (isLive) void loadData()
+  })
+
+  useEffect(() => {
+    if (argProposal && proposals.length > 0) {
+      const found = proposals.find((p) => p.id === argProposal)
+      if (found) {
+        setSelectedProposalId(found.id)
+        setMode(found.subtype)
+      }
+    }
+    if (argDropPad && dropPads.length > 0) {
+      const foundPad = dropPads.find((d) => d.id === argDropPad)
+      if (foundPad) {
+        setSelectedPadId(foundPad.id)
+        setMode("droppad")
+      }
+    }
+  }, [argProposal, argDropPad, proposals, dropPads])
 
   // Sync mode selection with matching proposal subtype
   const handleSelectMode = (nextMode: AlignMode) => {
@@ -531,10 +778,26 @@ export function AlignWorkbench({ initialMode, win }: Partial<ViewProps> & { init
     }
   }
 
+  const settledProposalsCount = useMemo(
+    () => proposals.filter((p) => p.status === "approved" || p.status === "parked").length,
+    [proposals],
+  )
+
+  const visibleProposals = useMemo(
+    () =>
+      showDone
+        ? proposals
+        : proposals.filter((p) => p.id === selectedProposalId || (p.status !== "approved" && p.status !== "parked")),
+    [proposals, showDone, selectedProposalId],
+  )
+
   const activeProposal = useMemo(
     () =>
-      proposals.find((p) => p.id === selectedProposalId) ?? proposals.find((p) => p.subtype === mode) ?? proposals[0],
-    [proposals, selectedProposalId, mode],
+      visibleProposals.find((p) => p.id === selectedProposalId) ??
+      visibleProposals.find((p) => p.subtype === mode) ??
+      visibleProposals[0] ??
+      proposals[0],
+    [visibleProposals, proposals, selectedProposalId, mode],
   )
 
   const activePad = useMemo(
@@ -542,20 +805,67 @@ export function AlignWorkbench({ initialMode, win }: Partial<ViewProps> & { init
     [dropPads, selectedPadId],
   )
 
+  useEffect(() => {
+    if (win && (deskProp ?? desk)) {
+      const ref =
+        mode === "droppad" && activePad
+          ? `droppad:${activePad.id}`
+          : activeProposal
+            ? `align:${activeProposal.id}`
+            : "align"
+      ;(deskProp ?? desk).report(win.id, { kind: "data", ref })
+    }
+  }, [win, deskProp, mode, activeProposal, activePad])
+
   const updateProposal = (id: string, fn: (p: AlignProposal) => AlignProposal) => {
-    setProposals((prev) => {
-      const next = prev.map((p) => (p.id === id ? fn(p) : p))
-      saveProposals(next)
-      return next
-    })
+    let patched: AlignProposal | undefined
+    setProposals((prev) =>
+      prev.map((p) => {
+        if (p.id !== id) return p
+        patched = fn(p)
+        return patched
+      }),
+    )
+    if (isLive && patched) {
+      const body = {
+        title: patched.title,
+        summary: patched.summary,
+        subtype: patched.subtype,
+        status: patched.status,
+        payload: toServerProposalPayload(patched),
+      }
+      void (
+        api
+          ? api.put(`proposals/${encodeURIComponent(id)}`, body)
+          : call("PUT", `/api/m/align/proposals/${encodeURIComponent(id)}`, body)
+      ).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to save proposal revision."))
+    }
   }
 
   const updatePad = (id: string, fn: (d: DropPadCollection) => DropPadCollection) => {
-    setDropPads((prev) => {
-      const next = prev.map((d) => (d.id === id ? fn(d) : d))
-      saveDropPads(next)
-      return next
-    })
+    let patched: DropPadCollection | undefined
+    setDropPads((prev) =>
+      prev.map((d) => {
+        if (d.id !== id) return d
+        patched = fn(d)
+        return patched
+      }),
+    )
+    if (isLive && patched) {
+      const body = {
+        title: patched.title,
+        summary: patched.summary,
+        mode: patched.mode,
+        operation: patched.operation,
+        target_dir: patched.targetDir,
+        items: toServerDropPadItems(patched.items),
+      }
+      void (
+        api
+          ? api.put(`droppads/${encodeURIComponent(id)}`, body)
+          : call("PUT", `/api/m/align/droppads/${encodeURIComponent(id)}`, body)
+      ).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to save drop pad."))
+    }
   }
 
   const flash = (msg: string) => {
@@ -627,29 +937,28 @@ export function AlignWorkbench({ initialMode, win }: Partial<ViewProps> & { init
   const [newPadTitle, setNewPadTitle] = useState("")
   const [dragOverPad, setDragOverPad] = useState(false)
 
-  useEffect(() => {
-    // Opportunistically fetch from /api/m/align/proposals if backend module is mounted
-    fetch("/api/m/align/proposals")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setProposals(data as AlignProposal[])
-        }
-      })
-      .catch(() => {})
-  }, [])
-
   const decideProposal = (status: ProposalStatus) => {
     if (!activeProposal) return
-    updateProposal(activeProposal.id, (p) => ({
-      ...p,
-      status,
-      revision: p.revision + 1,
-      updatedAt: new Date().toISOString(),
-    }))
+    const nextRev = activeProposal.revision + 1
+    setProposals((prev) =>
+      prev.map((p) =>
+        p.id === activeProposal.id ? { ...p, status, revision: nextRev, updatedAt: new Date().toISOString() } : p,
+      ),
+    )
+    if (isLive) {
+      const body = {
+        decision: status,
+        payload: toServerProposalPayload(activeProposal),
+      }
+      void (
+        api
+          ? api.post(`proposals/${encodeURIComponent(activeProposal.id)}/decide`, body)
+          : call("POST", `/api/m/align/proposals/${encodeURIComponent(activeProposal.id)}/decide`, body)
+      ).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to record decision."))
+    }
     flash(
       status === "approved"
-        ? `✓ Approved & saved "${activeProposal.title}" (rev #${activeProposal.revision + 1}) as reference`
+        ? `✓ Approved & saved "${activeProposal.title}" (rev #${nextRev}) as reference`
         : status === "parked"
           ? `Parked proposal "${activeProposal.title}"`
           : `Marked "${activeProposal.title}" for revision`,
@@ -727,7 +1036,63 @@ export function AlignWorkbench({ initialMode, win }: Partial<ViewProps> & { init
 
       {/* Main Content Canvas */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-x-none p-4">
-        {mode !== "droppad" && activeProposal && (
+        {error && (
+          <MessageNotice tone="error">
+            <div className="flex items-center justify-between gap-2">
+              <span>{error}</span>
+              <Button size="xs" variant="outline" onClick={() => void loadData()}>
+                <RefreshCwIcon className="size-3" />
+                Retry
+              </Button>
+            </div>
+          </MessageNotice>
+        )}
+        {loading ? (
+          <div className="flex h-full items-center justify-center">
+            <Spinner />
+          </div>
+        ) : mode !== "droppad" && !activeProposal ? (
+          <Empty className="h-full">
+            <EmptyHeader>
+              <EmptyTitle>No alignment proposals</EmptyTitle>
+              <EmptyDescription>
+                Ask an agent to propose an architecture flow, bucket triage, or phased timeline with{" "}
+                <code>align_propose</code>.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : null}
+        {!loading && mode !== "droppad" && (proposals.length > 1 || settledProposalsCount > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {visibleProposals.map((p) => (
+                <Button
+                  key={p.id}
+                  size="xs"
+                  variant={p.id === activeProposal?.id ? "secondary" : "outline"}
+                  className="h-6 font-mono text-[11px]"
+                  onClick={() => {
+                    setSelectedProposalId(p.id)
+                    setMode(p.subtype)
+                  }}
+                >
+                  {p.title}
+                </Button>
+              ))}
+            </div>
+            {settledProposalsCount > 0 && (
+              <Button
+                size="xs"
+                variant={showDone ? "secondary" : "ghost"}
+                className="h-6 font-mono text-[11px]"
+                onClick={() => setShowDone((v) => !v)}
+              >
+                Show done ({settledProposalsCount})
+              </Button>
+            )}
+          </div>
+        )}
+        {!loading && mode !== "droppad" && activeProposal && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/80 bg-card/80 px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -740,6 +1105,14 @@ export function AlignWorkbench({ initialMode, win }: Partial<ViewProps> & { init
                 <span className="font-mono text-[11px] text-muted-foreground">
                   Rev #{activeProposal.revision} · Proposed by {activeProposal.author}
                 </span>
+                <ObjectActionsMenu
+                  obj={{
+                    kind: "align.proposal",
+                    id: activeProposal.id,
+                    title: activeProposal.title,
+                    subtitle: activeProposal.summary,
+                  }}
+                />
               </div>
               <h2 className="font-bold text-base text-foreground tracking-tight">{activeProposal.title}</h2>
               <p className="text-muted-foreground text-xs">{activeProposal.summary}</p>
@@ -1067,7 +1440,7 @@ export function AlignWorkbench({ initialMode, win }: Partial<ViewProps> & { init
             <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-4">
               {(activeProposal.buckets ?? []).map((bucket) => {
                 const items = (activeProposal.triageItems ?? []).filter(
-                  (i) => i.bucketId === bucket.id && i.disposition !== "removed",
+                  (i) => i.bucketId === bucket.id && (showDone || i.disposition !== "removed"),
                 )
                 return (
                   <div
@@ -1255,12 +1628,17 @@ export function AlignWorkbench({ initialMode, win }: Partial<ViewProps> & { init
                                     size="icon-xs"
                                     variant="ghost"
                                     className="size-5 text-muted-foreground hover:text-destructive"
-                                    title="Remove item"
+                                    title={item.disposition === "removed" ? "Restore item" : "Remove item"}
                                     onClick={() =>
                                       updateProposal(activeProposal.id, (p) => ({
                                         ...p,
                                         triageItems: (p.triageItems ?? []).map((it) =>
-                                          it.id === item.id ? { ...it, disposition: "removed" } : it,
+                                          it.id === item.id
+                                            ? {
+                                                ...it,
+                                                disposition: it.disposition === "removed" ? "active" : "removed",
+                                              }
+                                            : it,
                                         ),
                                       }))
                                     }
@@ -1585,21 +1963,43 @@ export function AlignWorkbench({ initialMode, win }: Partial<ViewProps> & { init
                     size="xs"
                     disabled={!newPadTitle.trim()}
                     onClick={() => {
-                      const pad: DropPadCollection = {
-                        id: `dp-${Date.now()}`,
-                        title: newPadTitle.trim(),
+                      const title = newPadTitle.trim()
+                      if (!title) return
+                      setNewPadTitle("")
+                      if (!isLive) {
+                        const pad: DropPadCollection = {
+                          id: `dp-${Date.now()}`,
+                          title,
+                          summary: "Custom drag-and-drop reference & file staging collection.",
+                          mode: "collection",
+                          operation: "reference",
+                          targetDir: "/workspace/example",
+                          items: [],
+                          updatedAt: new Date().toISOString(),
+                        }
+                        setDropPads((prev) => [pad, ...prev])
+                        setSelectedPadId(pad.id)
+                        return
+                      }
+                      const body = {
+                        title,
                         summary: "Custom drag-and-drop reference & file staging collection.",
                         mode: "collection",
                         operation: "reference",
-                        targetDir: "/workspace/example",
-                        items: [],
-                        updatedAt: new Date().toISOString(),
                       }
-                      const next = [pad, ...dropPads]
-                      setDropPads(next)
-                      saveDropPads(next)
-                      setSelectedPadId(pad.id)
-                      setNewPadTitle("")
+                      void (
+                        api
+                          ? api.post<Record<string, unknown>>("droppads", body)
+                          : call<Record<string, unknown>>("POST", "/api/m/align/droppads", body)
+                      )
+                        .then((created) => {
+                          const mapped = fromServerDropPad(created)
+                          setDropPads((prev) => [mapped, ...prev.filter((d) => d.id !== mapped.id)])
+                          setSelectedPadId(mapped.id)
+                        })
+                        .catch((err: unknown) =>
+                          setError(err instanceof Error ? err.message : "Failed to create Drop Pad."),
+                        )
                     }}
                   >
                     <PlusIcon className="size-3" />
@@ -1667,6 +2067,29 @@ export function AlignWorkbench({ initialMode, win }: Partial<ViewProps> & { init
                       variant="default"
                       className="h-7 gap-1 text-xs"
                       onClick={() => {
+                        if (isLive) {
+                          void (
+                            api
+                              ? api.post<Record<string, unknown>>(
+                                  `droppads/${encodeURIComponent(activePad.id)}/execute`,
+                                )
+                              : call<Record<string, unknown>>(
+                                  "POST",
+                                  `/api/m/align/droppads/${encodeURIComponent(activePad.id)}/execute`,
+                                )
+                          )
+                            .then((res) => {
+                              const mapped = fromServerDropPad(res)
+                              setDropPads((prev) => prev.map((d) => (d.id === mapped.id ? mapped : d)))
+                              flash(
+                                `✓ Executed staged ${activePad.operation} (${activePad.items.length} items → ${activePad.targetDir})`,
+                              )
+                            })
+                            .catch((err: unknown) =>
+                              setError(err instanceof Error ? err.message : "Failed to execute Drop Pad."),
+                            )
+                          return
+                        }
                         updatePad(activePad.id, (d) => ({
                           ...d,
                           items: d.items.map((it) => ({
@@ -1956,12 +2379,20 @@ export function AlignProposalCardRenderer({ card, respond: send }: CardRendererP
           <Button
             size="sm"
             variant="outline"
-            onClick={() =>
-              void desk.open("surface.workflows", {
+            onClick={() => {
+              const propId =
+                typeof payload.proposal_id === "string"
+                  ? payload.proposal_id
+                  : typeof payload.proposal === "string"
+                    ? payload.proposal
+                    : typeof payload.id === "string"
+                      ? payload.id
+                      : undefined
+              void desk.open("align", {
                 title: "Visual Alignment & Drop Pad",
-                args: { tab: subtype === "droppad" ? "droppad" : "align", mode: subtype },
+                args: { mode: subtype, ...(propId ? { proposal: propId } : {}) },
               })
-            }
+            }}
           >
             <LayersIcon className="size-3.5" />
             Open Visual Workbench
