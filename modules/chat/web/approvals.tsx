@@ -99,13 +99,22 @@ function fromCard(c: ServerCard): Item {
   }
 }
 
+/** "For the session" on a bridge card: its session option when it has one (the caller named
+ * its session), else "always" (until revoked). */
+function sessionChoice(c: ServerCard): string {
+  const opts = ((c.payload ?? {}) as { options?: { id?: string }[] }).options ?? []
+  return opts.some((o) => o.id === "session") ? "session" : "always"
+}
+
 async function answerCard(c: ServerCard, a: Answer) {
   const outcome =
     c.kind === "approval"
       ? { status: "submitted", decisions: [{ action: a === "deny" ? "reject" : "approve" }] }
       : {
           status: "submitted",
-          answers: [{ questionId: "choice", value: a === "deny" ? "deny" : a === "session" ? "always" : "once" }],
+          answers: [
+            { questionId: "choice", value: a === "deny" ? "deny" : a === "session" ? sessionChoice(c) : "once" },
+          ],
         }
   await fetch(`/api/cards/${encodeURIComponent(c.id)}/response`, {
     method: "POST",
