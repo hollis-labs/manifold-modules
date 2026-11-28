@@ -7,7 +7,7 @@
 // Routes (under /api/m/chat):
 //
 //	GET  /status        whether the host is configured and answers
-//	*    /h/...         proxied to the seat host: /h/seats, /h/sessions/..., /h/chat/v1/...
+//	*    /h/...         only the explicit browser routes in proxy_routes.go
 package chat
 
 import (
@@ -149,15 +149,19 @@ func (m *mod) status(w http.ResponseWriter, r *http.Request) {
 // proxy forwards /h/<path> to the seat host's /<path>. Event streams are
 // flushed as they arrive.
 func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
-	u, token, err := m.target()
-	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"code": "not_configured", "message": err.Error()})
-		return
-	}
 	// The kernel strips /api/m/chat; a test host may not.
 	rest := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/m/chat"), "/h")
 	if rest == "" || !strings.HasPrefix(rest, "/") || strings.Contains(rest, "..") {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_path", "message": "bad path"})
+		return
+	}
+	if !browserProxyAllowed(r.Method, rest) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"code": "not_proxied", "message": "route is not available through the browser proxy"})
+		return
+	}
+	u, token, err := m.target()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"code": "not_configured", "message": err.Error()})
 		return
 	}
 	rp := &httputil.ReverseProxy{
@@ -168,6 +172,9 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 			pr.Out.URL.RawQuery = r.URL.RawQuery
 			pr.Out.Host = u.Host
 			pr.Out.Header.Del("Cookie")
+			pr.Out.Header.Del("X-Adopt-Writer")
+			pr.Out.Header.Del("X-HTTP-Method-Override")
+			pr.Out.Header.Del("X-Method-Override")
 			pr.Out.Header.Del(proxyHeaderAuth)
 			if token != "" {
 				pr.Out.Header.Set(proxyHeaderAuth, "Bearer "+token)
