@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/hollis-labs/surface/module/moduletest"
@@ -68,5 +69,88 @@ func TestStatusUnreachable(t *testing.T) {
 	code, body := h.Do("GET", "/status", "")
 	if code != 200 || !strings.Contains(body, `"reachable":false`) {
 		t.Fatalf("%d %s", code, body)
+	}
+}
+
+// Refusals happen before credential loading and never reach a privileged host.
+func TestProxyRefusesServerAndUnknownRoutes(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	h := moduletest.Start(t, &mod{})
+	_ = h.Settings.Set(t.Context(), settingURL, upstream.URL)
+	_ = h.Settings.Set(t.Context(), settingKeyFile, "")
+	for _, request := range []struct{ method, path string }{
+		{"PUT", "/policy"}, {"POST", "/replays"}, {"POST", "/policy"},
+		{"GET", "/replays"}, {"DELETE", "/decisions/d1"}, {"POST", "/decisions"},
+		{"POST", "/mcp/s/session"}, {"GET", "/unknown"}, {"GET", "/sessions/s1/new-admin-route"},
+		{"PUT", "/%70olicy"}, {"POST", "/%72eplays"}, {"GET", "/policy%2feffective/extra"},
+		{"POST", "/chat/v1/conversations/c1/new-admin-route"}, {"HEAD", "/policy"},
+	} {
+		t.Run(request.method+request.path, func(t *testing.T) {
+			code, body := h.Do(request.method, "/h"+request.path, "")
+			if code != http.StatusNotFound || !strings.Contains(body, `"code":"not_proxied"`) {
+				t.Fatalf("code=%d body=%s", code, body)
+			}
+		})
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("refused requests reached upstream: %d", calls.Load())
+	}
+	// Even an unavailable host must not turn a server-only request into a proxy attempt.
+	_ = h.Settings.Set(t.Context(), settingKeyFile, filepath.Join(t.TempDir(), "absent"))
+	code, _ := h.Do("PUT", "/h/policy", "")
+	if code != http.StatusNotFound {
+		t.Fatalf("credentials read before route refusal: %d", code)
+	}
+}
+
+func TestProxyPreservesBrowserOperationsAndDecisionStream(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Adopt-Writer") != "" || r.Header.Get("X-HTTP-Method-Override") != "" {
+			t.Error("server control header reached upstream")
+		}
+		if r.URL.Path == "/decisions/events" {
+			if r.Header.Get("Last-Event-ID") != "41" || r.URL.Query().Get("after") != "41" {
+				t.Error("lost event cursor")
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("id: 42\nevent: pipeline.event\ndata: {}\n\n"))
+			w.(http.Flusher).Flush()
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	h := moduletest.Start(t, &mod{})
+	_ = h.Settings.Set(t.Context(), settingURL, upstream.URL)
+	_ = h.Settings.Set(t.Context(), settingKeyFile, "")
+	for _, request := range []struct{ method, path string }{
+		{"GET", "/seats"}, {"PATCH", "/seats/seat"}, {"POST", "/seats/seat/sessions"}, {"POST", "/seats/seat/send"},
+		{"GET", "/grants"}, {"DELETE", "/seats/seat/grants/tool"},
+		{"POST", "/sessions/s1/restart"}, {"POST", "/sessions/s1/restore"}, {"PATCH", "/sessions/s1"},
+		{"DELETE", "/sessions/s1/queue/q1"}, {"GET", "/sessions/s1/usage"},
+		{"GET", "/approvals"}, {"POST", "/approvals/answer"},
+		{"POST", "/chat/v1/conversations/c1/turns"}, {"POST", "/chat/v1/conversations/c1/approvals/a1"},
+		{"POST", "/chat/v1/conversations/c1/runs/r1/cancel"},
+		{"GET", "/decisions?seat=seat"}, {"GET", "/decisions/d1"}, {"GET", "/decisions/export"},
+		{"POST", "/decisions/d1/feedback"}, {"GET", "/policy"}, {"GET", "/policy/effective"}, {"GET", "/denials"},
+	} {
+		code, body := h.Do(request.method, "/h"+request.path, "")
+		if code != http.StatusNoContent {
+			t.Errorf("%s %s: %d %s", request.method, request.path, code, body)
+		}
+	}
+	req := httptest.NewRequest("GET", "/api/m/chat/h/decisions/events?after=41", nil)
+	req.Header.Set("Last-Event-ID", "41")
+	req.Header.Set("X-Adopt-Writer", "true")
+	req.Header.Set("X-HTTP-Method-Override", "PUT")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !rec.Flushed || !strings.Contains(rec.Body.String(), "id: 42") {
+		t.Fatalf("decision stream not forwarded: %d %s", rec.Code, rec.Body)
 	}
 }
