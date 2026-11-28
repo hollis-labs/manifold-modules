@@ -1259,10 +1259,10 @@ function RelatedObjectPill({
           variant="ghost"
           className="size-5 p-0 text-muted-foreground hover:text-cyan-300"
           onClick={() => onNavigate(item.targetId)}
-          title={`Open ${item.targetName}`}
-          aria-label={`Open ${item.targetName}`}
+          title={`Go to ${item.targetName}`}
+          aria-label={`Go to ${item.targetName}`}
         >
-          <Icon name="arrow-up-right" className="size-3" />
+          <Icon name="arrow-right" className="size-3" />
         </Button>
         <Button
           size="xs"

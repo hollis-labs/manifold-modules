@@ -120,7 +120,7 @@ export function Canvas({ w, ws, space, view, picked, pick, changed, setError }: 
       setDrag(null)
       if (!d || d.type === "pan") return
       if (!d.moved) {
-        if (d.type === "card") pick(d.id)
+        if (d.type === "card") pick(d.id, e.metaKey || e.ctrlKey || e.shiftKey)
         return
       }
       const p = toPlane(e.clientX - d.dx, e.clientY - d.dy)
@@ -465,7 +465,9 @@ export function Canvas({ w, ws, space, view, picked, pick, changed, setError }: 
                           card={c}
                           kind={kinds.get(c.kind)}
                           picked={picked === c.id}
-                          pick={() => {}}
+                          pick={(id, newWin) => {
+                            if (newWin) pick(id, true)
+                          }}
                           draggable={false}
                           compact
                         />
@@ -491,7 +493,9 @@ export function Canvas({ w, ws, space, view, picked, pick, changed, setError }: 
                     card={c}
                     kind={kinds.get(c.kind)}
                     picked={picked === id}
-                    pick={() => {}}
+                    pick={(cid, newWin) => {
+                      if (newWin) pick(cid, true)
+                    }}
                     draggable={false}
                     meta={`${kinds.get(c.kind)?.label ?? c.kind}${c.stage ? ` · ${label(c.stage)}` : ""}${c.words > 0 ? ` · ${c.words} words` : ""}`}
                   />

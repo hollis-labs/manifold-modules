@@ -194,6 +194,7 @@ export function ItemCard({
           className="ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
           title="Open in new window"
           aria-label={`Open ${card.title || "Untitled"} in new window`}
+          onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
             pick(card.id, true)

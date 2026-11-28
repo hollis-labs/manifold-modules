@@ -341,11 +341,17 @@ export function Board({ win, desk, api }: ViewProps) {
               size="icon-xs"
               variant="ghost"
               className="size-6"
-              onClick={() => open(parent)}
-              title="Open this workstream"
-              aria-label="Open this workstream"
+              onClick={(e) => open(parent, e.metaKey || e.ctrlKey || e.shiftKey)}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault()
+                  open(parent, true)
+                }
+              }}
+              title="Inspect this workstream (⌘-click to open in new window)"
+              aria-label="Inspect this workstream"
             >
-              <Icon name="external-link" size={12} />
+              <Icon name="panel-right-open" size={12} />
             </Button>
           )}
         </nav>

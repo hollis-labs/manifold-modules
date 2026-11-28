@@ -841,9 +841,19 @@ export function TrackersWorkbench(_props: Partial<ViewProps> = {}) {
                               variant="ghost"
                               className="size-6 text-muted-foreground hover:text-destructive"
                               onClick={() => {
-                                const next = items.filter((x) => x.id !== item.id)
-                                setItems(next)
-                                saveTrackerItems(next)
+                                void (
+                                  _props.desk?.confirm({
+                                    title: `Delete “${item.title}”?`,
+                                    message: "This tracker item will be permanently removed.",
+                                    confirmLabel: "Delete",
+                                    danger: true,
+                                  }) ?? Promise.resolve(true)
+                                ).then((yes) => {
+                                  if (!yes) return
+                                  const next = items.filter((x) => x.id !== item.id)
+                                  setItems(next)
+                                  saveTrackerItems(next)
+                                })
                               }}
                               title="Delete item"
                             >
