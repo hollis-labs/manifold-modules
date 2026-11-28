@@ -9,6 +9,7 @@ export interface UI {
   togglePalette(open?: boolean): void
   toggleAgent(open?: boolean): void
   toggleMenu(): void
+  toggleBar(): void
 }
 
 export const clientCommands: CommandDef[] = [
@@ -32,6 +33,15 @@ export const clientCommands: CommandDef[] = [
   },
   { id: "agent.ask", title: "Ask the agent", section: "Agent", hidden: true, module: "surface", server: false },
   { id: "menu.toggle", title: "Apps menu", section: "System", hidden: true, module: "surface", server: false },
+  {
+    id: "bar.toggle",
+    title: "Show or hide the top bar",
+    section: "System",
+    keys: "ctrl+alt+h",
+    keywords: "header bar top autohide hide show room full",
+    module: "surface",
+    server: false,
+  },
   {
     id: "attention.jump",
     title: "Jump to what needs me",
@@ -77,6 +87,9 @@ export function runClient(id: string, ui: UI, args?: Record<string, unknown>): P
     }
     case "menu.toggle":
       ui.toggleMenu()
+      return Promise.resolve(null)
+    case "bar.toggle":
+      ui.toggleBar()
       return Promise.resolve(null)
     case "attention.jump":
       return call<{ items: AttendItem[] }>("GET", "/api/attend").then((a) =>
