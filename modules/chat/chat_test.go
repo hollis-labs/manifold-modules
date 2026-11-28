@@ -129,7 +129,7 @@ func TestProxyPreservesBrowserOperationsAndDecisionStream(t *testing.T) {
 	_ = h.Settings.Set(t.Context(), settingURL, upstream.URL)
 	_ = h.Settings.Set(t.Context(), settingKeyFile, "")
 	for _, request := range []struct{ method, path string }{
-		{"GET", "/seats"}, {"POST", "/seats/seat/sessions"}, {"POST", "/seats/seat/send"},
+		{"GET", "/seats"}, {"PATCH", "/seats/seat"}, {"POST", "/seats/seat/sessions"}, {"POST", "/seats/seat/send"},
 		{"GET", "/grants"}, {"DELETE", "/seats/seat/grants/tool"},
 		{"POST", "/sessions/s1/restart"}, {"POST", "/sessions/s1/restore"}, {"PATCH", "/sessions/s1"},
 		{"DELETE", "/sessions/s1/queue/q1"}, {"GET", "/sessions/s1/usage"},

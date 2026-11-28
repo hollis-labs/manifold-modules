@@ -23,7 +23,7 @@ var browserProxyRoutes = map[string][]string{
 		"/chat/v1/conversations/{id}/runs/{id}/cancel", "/chat/v1/conversations/{id}/approvals/{id}",
 		"/decisions/{id}/feedback",
 	},
-	"PATCH": {"/sessions/{id}"},
+	"PATCH": {"/seats/{id}", "/sessions/{id}"},
 	"DELETE": {
 		"/sessions/{id}", "/sessions/{id}/queue/{id}", "/seats/{id}/grants/{id}",
 		"/chat/v1/conversations/{id}/attachments/{id}",
