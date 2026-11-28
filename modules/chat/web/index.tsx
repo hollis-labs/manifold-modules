@@ -47,6 +47,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { MessageNotice } from "@/components/ui/message"
 import { PromptInput, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { Spinner } from "@/components/ui/spinner"
 import { ActivityLine, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
@@ -242,6 +243,11 @@ function ChatView({ win, desk, api }: ViewProps) {
       (hidden.includes(seat) ? hidden.filter((h) => h !== seat) : [...hidden, seat]).join(","),
     )
   const [details, setDetails] = useState<Seat | null>(null)
+  // Read once: the panel takes its width when it mounts, and the drag keeps it from then on.
+  const savedRosterWidth = Number(useSetting<number>("chat.roster_width"))
+  const [rosterWidth] = useState(() =>
+    Number.isFinite(savedRosterWidth) && savedRosterWidth >= 176 ? Math.min(savedRosterWidth, 480) : 256,
+  )
   const pins = parsePins(useSetting<string>("chat.pinned_seats"))
   const recentMin = useSetting<number>("chat.recent_minutes") ?? 15
   const roster = orderRoster(all, pins, recentMin * 60_000, Date.now())
@@ -276,89 +282,112 @@ function ChatView({ win, desk, api }: ViewProps) {
   }, [desk, win.id, selected, seat, session])
 
   return (
-    <div className="flex h-full min-h-0 text-sm">
-      <aside className="flex w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-[var(--color-border)] p-2">
-        <div className="flex items-center justify-between px-1 pb-1 text-xs text-[var(--color-muted-foreground)]">
-          <span>{reply ? `Seats on ${reply.host}` : "Seats"}</span>
-          <Button type="button" variant="ghost" size="icon-xs" title="Refresh" onClick={() => void reload()}>
-            <Icon name="refresh-cw" size={12} />
-          </Button>
-        </div>
-        {error && <MessageNotice tone="error">{error}</MessageNotice>}
-        {roster.pinned.length > 0 && (
-          <div
-            className="flex flex-col"
-            onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
-            onDrop={() => dropOn(null)}
-          >
-            <span className="px-1 pt-1 text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
-              Pinned
-            </span>
-            {roster.pinned.map((s) => (
-              <div
-                key={s.seat}
-                draggable
-                onDragStart={() => setDragging(s.seat)}
-                onDragEnd={() => setDragging("")}
-                onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
-                onDrop={(e: DragEvent) => {
-                  e.stopPropagation()
-                  dropOn(s.seat)
-                }}
-                className={dragging === s.seat ? "opacity-50" : ""}
-              >
-                <SeatRow {...rowProps(s)} />
-              </div>
-            ))}
-            <div className="my-1 border-b border-[var(--color-border)]" />
+    <ResizablePanelGroup orientation="horizontal" className="h-full min-h-0 text-sm">
+      {/* The roster's width is the owner's: drag the divider (or focus it and use the arrow keys);
+          it is kept as the live setting chat.roster_width. */}
+      <ResizablePanel
+        id="roster"
+        defaultSize={rosterWidth}
+        minSize={176}
+        maxSize={480}
+        groupResizeBehavior="preserve-pixel-size"
+        onResize={(size) => keepRosterWidth(Math.round(size.inPixels))}
+      >
+        <aside className="flex size-full min-h-0 flex-col gap-1 overflow-y-auto p-2">
+          <div className="flex items-center justify-between px-1 pb-1 text-xs text-[var(--color-muted-foreground)]">
+            <span>{reply ? `Seats on ${reply.host}` : "Seats"}</span>
+            <Button type="button" variant="ghost" size="icon-xs" title="Refresh" onClick={() => void reload()}>
+              <Icon name="refresh-cw" size={12} />
+            </Button>
           </div>
-        )}
-        {roster.rest.map((s) => (
-          <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
-        ))}
-        {reply && every.length === 0 && (
-          <p className="px-1 text-xs text-[var(--color-muted-foreground)]">No seats on this host.</p>
-        )}
-        {hidden.length > 0 && (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="mt-1 justify-start text-[var(--color-muted-foreground)]"
-            onClick={() => setShowHidden((v) => !v)}
-          >
-            <Icon name={showHidden ? "eye-off" : "eye"} size={12} />
-            {showHidden ? "Hide hidden seats" : `${hidden.length} hidden ${hidden.length === 1 ? "seat" : "seats"}`}
-          </Button>
-        )}
-        <SeatDetails
-          api={api}
-          seat={details}
-          open={!!details}
-          onOpenChange={(o) => !o && setDetails(null)}
-          onChanged={reload}
-          onSelect={select}
-        />
-      </aside>
-      <main className="flex min-w-0 flex-1 flex-col">
-        {session && seat ? (
-          <SessionPane
-            key={`${session.id}:${session.conversation_id ?? ""}`}
+          {error && <MessageNotice tone="error">{error}</MessageNotice>}
+          {roster.pinned.length > 0 && (
+            <div
+              className="flex flex-col"
+              onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
+              onDrop={() => dropOn(null)}
+            >
+              <span className="px-1 pt-1 text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
+                Pinned
+              </span>
+              {roster.pinned.map((s) => (
+                <div
+                  key={s.seat}
+                  draggable
+                  onDragStart={() => setDragging(s.seat)}
+                  onDragEnd={() => setDragging("")}
+                  onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
+                  onDrop={(e: DragEvent) => {
+                    e.stopPropagation()
+                    dropOn(s.seat)
+                  }}
+                  className={dragging === s.seat ? "opacity-50" : ""}
+                >
+                  <SeatRow {...rowProps(s)} />
+                </div>
+              ))}
+              <div className="my-1 border-b border-[var(--color-border)]" />
+            </div>
+          )}
+          {roster.rest.map((s) => (
+            <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+          ))}
+          {reply && every.length === 0 && (
+            <p className="px-1 text-xs text-[var(--color-muted-foreground)]">No seats on this host.</p>
+          )}
+          {hidden.length > 0 && (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="mt-1 justify-start text-[var(--color-muted-foreground)]"
+              onClick={() => setShowHidden((v) => !v)}
+            >
+              <Icon name={showHidden ? "eye-off" : "eye"} size={12} />
+              {showHidden ? "Hide hidden seats" : `${hidden.length} hidden ${hidden.length === 1 ? "seat" : "seats"}`}
+            </Button>
+          )}
+          <SeatDetails
             api={api}
-            seat={seat}
-            session={session}
+            seat={details}
+            open={!!details}
+            onOpenChange={(o) => !o && setDetails(null)}
             onChanged={reload}
             onSelect={select}
           />
-        ) : (
-          <ConversationEmptyState
-            icon={<Icon name="messages-square" size={28} />}
-            title="Pick a seat"
-            description="A continuity seat keeps one long-running session; a concurrent seat can run several."
-          />
-        )}
-      </main>
-    </div>
+        </aside>
+      </ResizablePanel>
+      <ResizableHandle aria-label="Resize the roster" />
+      <ResizablePanel id="thread" minSize={320}>
+        <main className="flex size-full min-w-0 flex-col">
+          {session && seat ? (
+            <SessionPane
+              key={`${session.id}:${session.conversation_id ?? ""}`}
+              api={api}
+              seat={seat}
+              session={session}
+              onChanged={reload}
+              onSelect={select}
+            />
+          ) : (
+            <ConversationEmptyState
+              icon={<Icon name="messages-square" size={28} />}
+              title="Pick a seat"
+              description="A continuity seat keeps one long-running session; a concurrent seat can run several."
+            />
+          )}
+        </main>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   )
+}
+
+/** The roster's width is a live setting: a drag is kept once it stops. */
+let rosterTimer: ReturnType<typeof setTimeout> | undefined
+function keepRosterWidth(px: number) {
+  clearTimeout(rosterTimer)
+  rosterTimer = setTimeout(() => {
+    if (px > 0) void setSetting("chat.roster_width", px).catch(() => {})
+  }, 400)
 }
 
 function SeatRow({
