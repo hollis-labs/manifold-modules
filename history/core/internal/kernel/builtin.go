@@ -29,6 +29,7 @@ var coreSettings = []module.Setting{
 	{Key: "card_display", Title: "Where the agent's cards open", About: "inline: in the agent panel above the composer. window: in the Cards window (holding questions so you can keep chatting until you submit or they expire).", Type: module.SettingEnum, Default: "inline", Options: []string{"inline", "window"}},
 	{Key: "card_window_slots", Title: "Slots that open cards in the Cards window", About: "Comma-separated slot names (or * for all) where the agent's questions open in the Cards window instead of inline.", Type: module.SettingString, Default: ""},
 	{Key: "card_page_size", Title: "Cards shown at a time in the Cards window", About: "How many open question cards to show per wizard step in the Cards window.", Type: module.SettingInt, Default: 3},
+	{Key: "github_token_file", Title: "GitHub token file", About: "Path to a file containing a read-only GitHub token for pull request and commit reference previews (optional for public repositories).", Type: module.SettingString, Default: ""},
 }
 
 // coreViews are the core's own windows. Their bodies are in the page's core (web/src/desk).
