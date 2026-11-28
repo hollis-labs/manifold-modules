@@ -67,6 +67,8 @@ func (m *mod) Manifest() module.Manifest {
 				Type: module.SettingString, Default: defaultURL, Owner: true},
 			{Key: settingKeyFile, Title: "Seat host token file", About: "File holding the seat host's bearer token. Never sent to the browser.",
 				Type: module.SettingString, Default: defaultKeyFile, Owner: true},
+			{Key: "surface_mcp_url", Title: "This app's MCP endpoint for new sessions", About: "Set it on a second copy of the app (a dev copy) so the seat host's new sessions send their cards and tool calls here, e.g. http://127.0.0.1:8191/mcp. Empty: the seat host's own default (the main app). Loopback addresses only.",
+				Type: module.SettingString, Default: "", Owner: true},
 			{Key: "history_messages", Title: "Messages to load", About: "How many recent messages a chat draws when opened (a turn is your message and the reply); older ones load as you scroll up.",
 				Type: module.SettingInt, Default: 25},
 			{Key: "recent_minutes", Title: "Recently active (minutes)", About: "A seat that answered within this many minutes sits at the top of the roster, most recent first.",

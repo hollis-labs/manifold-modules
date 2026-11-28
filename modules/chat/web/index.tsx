@@ -90,9 +90,25 @@ interface Seat {
   local_id?: string
   /** Where its conversation wire is (local seats: the app's /api/agent). */
   wire_base?: string
+  /** The owner's name for the seat as its host has it (kept in step with chat.seat_names). */
+  display_name?: string
   /** The seat's own name when the owner renamed it here (chat.seat_names). */
   defined_name?: string
   sessions: Session[]
+}
+
+/** Tell the seat's host (the seat host, or this app for its own seats) the owner's name for it. */
+async function pushSeatName(api: ModuleAPI, seat: string, name: string) {
+  const local = seat.startsWith(LOCAL_PREFIX)
+  const url = local
+    ? `${LOCAL_SEATS}/${encodeURIComponent(seat.slice(LOCAL_PREFIX.length))}`
+    : api.url(`h/seats/${encodeURIComponent(seat)}`)
+  await fetch(url, {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ display_name: name }),
+  }).catch(() => undefined)
 }
 
 interface SeatsReply {
@@ -151,6 +167,8 @@ function ChatView({ win, desk, api }: ViewProps) {
   const { reply, error, reload } = useSeats(api)
   const selected = (win.args?.session as string | undefined) ?? ""
   const [busy, setBusy] = useState("")
+  // A dev copy of the app names its own MCP endpoint, so new sessions' cards come here.
+  const surfaceMCP = (useSetting<string>("chat.surface_mcp_url") ?? "").trim()
 
   const select = useCallback(
     (id: string) => void desk.setArgs(win.id, { ...(win.args ?? {}), session: id }),
@@ -171,7 +189,10 @@ function ChatView({ win, desk, api }: ViewProps) {
                 throw new Error(((await r.json().catch(() => ({}))) as { message?: string }).message ?? `${r.status}`)
               return (await r.json()) as Session
             })
-          : await api.post<Session>(`h/seats/${encodeURIComponent(seat)}/sessions`)
+          : await api.post<Session>(
+              `h/seats/${encodeURIComponent(seat)}/sessions`,
+              surfaceMCP ? { surface_mcp: surfaceMCP } : undefined,
+            )
         select(s.id)
         await reload()
       } catch (err) {
@@ -184,7 +205,7 @@ function ChatView({ win, desk, api }: ViewProps) {
         setBusy("")
       }
     },
-    [api, desk, reload, select],
+    [api, desk, reload, select, surfaceMCP],
   )
 
   // Display names the owner gave seats here; the seat's definition keeps its own.
@@ -201,7 +222,16 @@ function ChatView({ win, desk, api }: ViewProps) {
     if (name.trim()) next[seat] = name.trim()
     else delete next[seat]
     void setSetting("chat.seat_names", next)
+    void pushSeatName(api, seat, name.trim())
   }
+  // The agent's host learns the owner's name for it too (cards and the agent use it): pushed
+  // on rename, and on load wherever the host's copy differs.
+  useEffect(() => {
+    for (const s of reply?.seats ?? []) {
+      const want = names[s.seat] ?? ""
+      if ((s.display_name ?? "") !== want) void pushSeatName(api, s.seat, want)
+    }
+  }, [reply, names, api])
   useEffect(() => setForwardSeats(every.map((s) => ({ seat: s.seat, name: s.name }))), [every])
   const hidden = parsePins(useSetting<string>("chat.hidden_seats"))
   const [showHidden, setShowHidden] = useState(false)
