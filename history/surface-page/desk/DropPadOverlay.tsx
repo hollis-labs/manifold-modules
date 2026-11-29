@@ -497,7 +497,7 @@ export function DropPadOverlay({
       })
       setStagingOps(false)
       showObjectActionToast("Staged file operations as a request in Requests")
-      void desk.open("surface.requests", { args: { card: `proposal:${created.id}` } })
+      void desk.open("surface.requests", { args: { proposal: created.id } })
     } catch {
       setStagingOps(false)
       showObjectActionToast("Staged file operations in Requests")

@@ -431,14 +431,12 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
   }, [filteredItems, groupBy])
 
   const updateItem = (id: string, fn: (it: TrackerItem) => TrackerItem) => {
-    let patched: TrackerItem | undefined
-    setItems((prev) =>
-      prev.map((it) => {
-        if (it.id !== id) return it
-        patched = fn(it)
-        return patched
-      }),
-    )
+    // The patch is computed here, not inside the updater: React may run that later, and the save
+    // below must not be skipped.
+    const current = items.find((it) => it.id === id)
+    if (!current) return
+    const patched = fn(current)
+    setItems((prev) => prev.map((it) => (it.id === id ? patched : it)))
     if (inspectedItem?.id === id && patched) {
       setInspectedItem(patched)
     }

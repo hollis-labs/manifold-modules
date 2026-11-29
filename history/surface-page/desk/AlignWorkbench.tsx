@@ -819,14 +819,12 @@ export function AlignWorkbench({
   }, [win, deskProp, mode, activeProposal, activePad])
 
   const updateProposal = (id: string, fn: (p: AlignProposal) => AlignProposal) => {
-    let patched: AlignProposal | undefined
-    setProposals((prev) =>
-      prev.map((p) => {
-        if (p.id !== id) return p
-        patched = fn(p)
-        return patched
-      }),
-    )
+    // The patch is computed here, not inside the updater: React may run that later, and the save
+    // below must not be skipped.
+    const current = proposals.find((p) => p.id === id)
+    if (!current) return
+    const patched = fn(current)
+    setProposals((prev) => prev.map((p) => (p.id === id ? patched : p)))
     if (isLive && patched) {
       const body = {
         title: patched.title,
@@ -844,14 +842,12 @@ export function AlignWorkbench({
   }
 
   const updatePad = (id: string, fn: (d: DropPadCollection) => DropPadCollection) => {
-    let patched: DropPadCollection | undefined
-    setDropPads((prev) =>
-      prev.map((d) => {
-        if (d.id !== id) return d
-        patched = fn(d)
-        return patched
-      }),
-    )
+    // The patch is computed here, not inside the updater: React may run that later, and the save
+    // below must not be skipped.
+    const current = dropPads.find((d) => d.id === id)
+    if (!current) return
+    const patched = fn(current)
+    setDropPads((prev) => prev.map((d) => (d.id === id ? patched : d)))
     if (isLive && patched) {
       const body = {
         title: patched.title,

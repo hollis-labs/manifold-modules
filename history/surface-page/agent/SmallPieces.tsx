@@ -19,7 +19,7 @@
  * - Composer keyboard answering: `Alt+1`..`Alt+9` and `Alt+Enter` answer the oldest unanswered
  *   small piece without leaving the composer input.
  */
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -40,6 +40,37 @@ export interface ActiveSmallPieceHandler {
   label: string
   triggerPrimary: () => void
   triggerOption: (index1Based: number) => void
+  /** Where the piece is drawn: a composer only answers pieces in its own window (or, outside any
+   * window, the agent panel's). */
+  el?: () => Element | null
+  /** A dangerous confirm: ⌥⏎ does not answer it. */
+  danger?: boolean
+}
+
+/** The desk window an element is in (null: outside any window, the agent panel). */
+function scopeOf(el: Element | null | undefined): Element | null {
+  return el?.closest("[data-window]") ?? null
+}
+
+/** The piece a composer's shortcut answers: the first live one drawn in the same window. */
+function handlerFor(target: EventTarget | null): ActiveSmallPieceHandler | null {
+  const scope = target instanceof Element ? scopeOf(target) : null
+  for (const h of activeHandlers.values()) {
+    const el = h.el?.()
+    if (el && scopeOf(el) === scope) return h
+  }
+  return null
+}
+
+/** Whether Alt+digit was meant as the shortcut: the key gives the digit, or a symbol outside
+ * ASCII (macOS US: ⌥1 is ¡). On layouts where Alt+digit types code characters ([ ] { } | …),
+ * those are typed, not taken. */
+function altDigit(e: { key: string; code?: string }): number | null {
+  const m = (e.code ?? "").match(/^Digit([1-9])$/)
+  if (/^[1-9]$/.test(e.key)) return Number(e.key)
+  if (!m) return null
+  const printableAscii = e.key.length === 1 && e.key.charCodeAt(0) >= 0x20 && e.key.charCodeAt(0) < 0x7f
+  return printableAscii ? null : Number(m[1])
 }
 
 const activeHandlers = new Map<string, ActiveSmallPieceHandler>()
@@ -79,21 +110,23 @@ export function handleComposerSmallPieceShortcut(e: {
   ctrlKey: boolean
   key: string
   code?: string
+  currentTarget?: EventTarget | null
+  target?: EventTarget | null
   preventDefault: () => void
 }): boolean {
   if (!e.altKey || e.metaKey || e.ctrlKey) return false
-  const first = activeHandlers.values().next()
-  if (first.done || !first.value) return false
-  const cur = first.value
+  const cur = handlerFor(e.currentTarget ?? e.target ?? null)
+  if (!cur) return false
   if (e.key === "Enter") {
+    if (cur.danger) return false
     e.preventDefault()
     cur.triggerPrimary()
     return true
   }
-  const digitMatch = (e.code ?? "").match(/^Digit([1-9])$/) ?? e.key.match(/^([1-9])$/)
-  if (digitMatch) {
+  const n = altDigit(e)
+  if (n !== null) {
     e.preventDefault()
-    cur.triggerOption(Number(digitMatch[1]))
+    cur.triggerOption(n)
     return true
   }
   return false
@@ -149,6 +182,17 @@ export function pieceLabelFor(kind: SmallPieceKind, cardKind?: string): string {
  * - A module stub with live status and "Open in Requests" when the interaction is too large for the stream
  */
 export function ChatInlineCardPiece({ card }: { card: ServerCard }) {
+  // A box-less wrapper: it places the piece in the DOM, so a composer's shortcut answers only
+  // pieces in its own window.
+  const root = useRef<HTMLDivElement>(null)
+  return (
+    <div ref={root} className="contents" data-card-piece={card.id}>
+      <InlineCardPiece card={card} root={root} />
+    </div>
+  )
+}
+
+function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTMLDivElement | null> }) {
   const pieceKind = classifyCardPiece(card)
   const label = pieceLabelFor(pieceKind, card.kind)
   const live = isLive(card)
@@ -198,6 +242,8 @@ export function ChatInlineCardPiece({ card }: { card: ServerCard }) {
     return registerSmallPieceHandler({
       id: card.id,
       label,
+      el: () => root.current,
+      danger: pieceKind === "confirm" && p.danger === true,
       triggerPrimary: () => {
         if (pieceKind === "confirm") {
           const yesLabel = typeof p.confirm_label === "string" ? p.confirm_label : "Yes"
