@@ -1038,18 +1038,20 @@ export function AlignWorkbench({
         ) : null}
         {!loading && mode !== "droppad" && (proposals.length > 1 || settledProposalsCount > 0) && (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex min-w-0 w-full flex-wrap items-center gap-1.5">
               {visibleProposals.map((p) => (
                 <Button
                   key={p.id}
                   size="xs"
+                  className="max-w-full"
+                  title={p.title}
                   variant={p.id === activeProposal?.id ? "secondary" : "outline"}
                   onClick={() => {
                     setSelectedProposalId(p.id)
                     setMode(p.subtype)
                   }}
                 >
-                  {p.title}
+                  <span className="min-w-0 truncate">{p.title}</span>
                 </Button>
               ))}
             </div>
@@ -1079,11 +1081,11 @@ export function AlignWorkbench({
                   }}
                 />
               </div>
-              <h2 className="type-body text-foreground ">{activeProposal.title}</h2>
+              <h2 className="type-title wrap-break-word text-foreground">{activeProposal.title}</h2>
               <p className="text-muted-foreground type-chrome">{activeProposal.summary}</p>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 w-full flex-wrap items-center gap-2">
               <Button size="sm" variant="outline" className=" gap-1 " onClick={() => decideProposal("parked")}>
                 <PauseCircleIcon className="size-3.5" />
                 Park

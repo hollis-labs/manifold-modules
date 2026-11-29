@@ -58,7 +58,7 @@ import {
   ConversationViewport,
 } from "@/components/ui/conversation"
 import { IconButton } from "@/components/ui/icon-button"
-import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Item } from "@/components/ui/item"
 import { Kbd } from "@/components/ui/kbd"
 import { MessageNotice } from "@/components/ui/message"
@@ -944,7 +944,7 @@ function SessionPane({
               icon={<Icon name="x" size={12} />}
             />
           </div>
-          <pre className="type-identifier min-h-0 overflow-auto px-3 pb-2 type-label text-foreground/85">
+          <pre className="type-identifier min-h-0 overflow-auto px-3 pb-2 type-body text-foreground/85">
             {logs.join("\n") || "(empty)"}
           </pre>
         </div>
@@ -1179,23 +1179,19 @@ function SearchBar({
       {/* In the thread's column, like the composer. */}
       <div className="mx-auto flex w-full max-w-[58rem] flex-col gap-1.5">
         <form className="flex items-center gap-1.5" onSubmit={(e) => void run(e)}>
-          <div className="relative min-w-0 flex-1">
-            <Icon
-              name="search"
-              size={13}
-              className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              controlSize="xs"
+          <InputGroup controlSize="xs" className="min-w-0 flex-1">
+            <InputGroupAddon>
+              <Icon name="search" size={13} />
+            </InputGroupAddon>
+            <InputGroupInput
               autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && onClose()}
               placeholder="Search this chat…"
               aria-label="Search this chat"
-              className=" pl-7 "
             />
-          </div>
+          </InputGroup>
           {hits && (
             <span className="shrink-0 type-label text-muted-foreground" aria-live="polite">
               {hits.length === 0 ? "no matches" : hits.length === 1 ? "1 match" : `${hits.length} matches`}

@@ -26,6 +26,7 @@ import { CardFrame } from "@/components/ui/card-frame"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
+import { RiskBadge } from "@/components/ui/risk-badge"
 import { SectionLabel } from "@/components/ui/section-label"
 import { Spinner } from "@/components/ui/spinner"
 import { describeOutcome } from "../cards/renderers"
@@ -416,11 +417,7 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
             {typeof p.summary === "string" ? ` · ${p.summary}` : ""}
           </span>
         </div>
-        <Badge
-          size="xs"
-          variant={outcome ? "secondary" : "default"}
-          className={` shrink-0  ${outcome ? "border-success/40 bg-success/10 text-success" : ""}`}
-        >
+        <Badge size="xs" tone={outcome ? (card.status === "submitted" ? "success" : "neutral") : "attention"}>
           {outcome || "waiting on you"}
         </Badge>
         <Button type="button" size="xs" variant="outline" className=" shrink-0" onClick={openTarget}>
@@ -506,9 +503,7 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
               </Kbd>
             </Button>
             {card.risk && (
-              <Badge size="xs" variant="outline" className=" text-warning">
-                {card.risk} risk
-              </Badge>
+              <RiskBadge size="xs" level={card.risk === "high" ? "high" : card.risk === "medium" ? "medium" : "low"} />
             )}
             {typeof p.detail === "string" && <span className="type-label text-muted-foreground">{p.detail}</span>}
           </div>

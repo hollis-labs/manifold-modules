@@ -22,7 +22,6 @@ import {
   useSetting,
 } from "@hollis-labs/surface-page/sdk"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -32,6 +31,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { RiskBadge } from "@/components/ui/risk-badge"
 import { localSeats, setForwardSeats } from "./forward"
 
 const POLL_MS = 3000
@@ -389,9 +389,7 @@ function Row({ item, busy, onAnswer }: { item: Item; busy: boolean; onAnswer: (a
             <span className="text-[var(--color-muted-foreground)]">wants</span>
             <span className="type-chrome">{item.what}</span>
             {item.risk && (
-              <Badge size="xs" variant={item.risk === "high" ? "destructive" : "outline"}>
-                {item.risk} risk
-              </Badge>
+              <RiskBadge size="xs" level={item.risk === "high" ? "high" : item.risk === "medium" ? "medium" : "low"} />
             )}
           </div>
           {item.detail && <p className="mt-0.5 type-chrome text-[var(--color-muted-foreground)]">{item.detail}</p>}
