@@ -37,7 +37,17 @@ import {
   useSetting,
   type ViewProps,
 } from "@hollis-labs/surface-page/sdk"
-import { type DragEvent, type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  type DragEvent,
+  type FormEvent,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -66,6 +76,7 @@ import {
   UsageMeter,
 } from "./manage"
 import { movePin, orderRoster, parsePins } from "./roster"
+import { createSessionQueue, createSessionRuntimeRegistry, type SessionQueue } from "./session-queue"
 
 type State = "stopped" | "starting" | "idle" | "running" | "stalled" | "waiting" | "crashed"
 
@@ -228,6 +239,12 @@ function useSeats(api: ModuleAPI) {
   return { reply, error, reload: load }
 }
 
+type SessionRuntime = { sessionId: string; store: ConversationStore; queue: SessionQueue }
+const sessionRuntimes = createSessionRuntimeRegistry<SessionRuntime>((entry) => {
+  entry.queue.dispose()
+  entry.store.dispose()
+})
+
 function ChatView({ win, desk, api }: ViewProps) {
   const { reply, error, reload } = useSeats(api)
   const selected = (win.args?.session as string | undefined) ?? ""
@@ -238,17 +255,27 @@ function ChatView({ win, desk, api }: ViewProps) {
   // Below this width the window shows the roster or the chat, not both.
   const rootRef = useRef<HTMLDivElement>(null)
   const [slim, setSlim] = useState(false)
+  const restoreComposer = useRef(false)
+  const wasRoster = useRef(false)
   const [showRoster, setShowRoster] = useState(false)
   useEffect(() => {
     const el = rootRef.current
     if (!el) return
-    const ro = new ResizeObserver(([entry]) => entry && setSlim(entry.contentRect.width < SLIM_PX))
+    const ro = new ResizeObserver(([entry]) => {
+      if (!entry) return
+      restoreComposer.current = Boolean(
+        rootRef.current?.contains(document.activeElement) &&
+          document.activeElement?.matches('textarea[aria-label="Message"]'),
+      )
+      setSlim(entry.contentRect.width < SLIM_PX)
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
 
   const select = useCallback(
     (id: string) => {
+      restoreComposer.current = true
       setShowRoster(false)
       void desk.setArgs(win.id, { ...(win.args ?? {}), session: id })
     },
@@ -340,6 +367,54 @@ function ChatView({ win, desk, api }: ViewProps) {
   }
   const session = useMemo(() => every.flatMap((s) => s.sessions).find((s) => s.id === selected), [every, selected])
   const seat = useMemo(() => every.find((s) => s.seat === session?.seat), [every, session])
+  // Session state belongs above both responsive layouts and survives roster navigation.
+  const runtimes = useRef(new Map<string, SessionRuntime>())
+  const [runtime, setRuntime] = useState<SessionRuntime | null>(null)
+  const historyMessages = useSetting<number>("chat.history_messages") ?? 25
+  const wireBase = seat?.wire_base ?? WIRE_BASE
+  useEffect(() => {
+    if (!selected || !session || !seat) {
+      setRuntime(null)
+      return
+    }
+    const key = `${wireBase}:${selected}`
+    let current = runtimes.current.get(key)
+    if (!current) {
+      current = sessionRuntimes.acquire(key, () => {
+        const store = createConversationStore({
+          base: wireBase,
+          agent: selected,
+          historyRuns: Math.max(1, Math.ceil(historyMessages / 2)),
+        })
+        const entry = { sessionId: selected, store, queue: createSessionQueue(store) }
+        void store.start()
+        return entry
+      })
+      runtimes.current.set(key, current)
+    }
+    setRuntime(current)
+  }, [selected, session, seat, wireBase, historyMessages])
+  useEffect(() => {
+    const owned = runtimes.current
+    return () => {
+      for (const key of owned.keys()) sessionRuntimes.release(key)
+      owned.clear()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (slim && showRoster) {
+      rootRef.current?.querySelector<HTMLElement>('aside [aria-current="true"]')?.focus()
+    } else if (runtime && (restoreComposer.current || wasRoster.current)) {
+      const composer = rootRef.current?.querySelector<HTMLElement>('textarea[aria-label="Message"]')
+      if (composer) {
+        composer.focus()
+        restoreComposer.current = false
+      }
+    }
+    wasRoster.current = showRoster
+  }, [slim, showRoster, runtime])
+
   const rowProps = (s: Seat) => ({
     api,
     seat: s,
@@ -448,9 +523,11 @@ function ChatView({ win, desk, api }: ViewProps) {
   const [rosterCollapsed, setRosterCollapsed] = useState(false)
   const threadEl = (
     <main className="flex size-full min-w-0 flex-col">
-      {session && seat ? (
+      {session && seat && runtime?.sessionId === selected ? (
         <SessionPane
           key={`${session.id}:${session.conversation_id ?? ""}`}
+          store={runtime.store}
+          queue={runtime.queue}
           api={api}
           desk={desk}
           seat={seat}
@@ -592,7 +669,7 @@ function SeatRow({
   const openSeat = () => {
     if (only) onSelect(only.id)
     else if (latest) onSelect(latest.id)
-    else onOpen(seat.seat)
+    else if (continuity || canAdd) onOpen(seat.seat)
   }
   const lead = seat.error ? (
     <Icon name="triangle-exclamation-point" size={13} className="text-destructive" />
@@ -722,6 +799,8 @@ function SeatRow({
 }
 
 function SessionPane({
+  store,
+  queue,
   api,
   desk,
   seat,
@@ -732,6 +811,8 @@ function SessionPane({
   onSelect,
   onBack,
 }: {
+  store: ConversationStore
+  queue: SessionQueue
   api: ModuleAPI
   desk: Desk
   seat: Seat
@@ -743,16 +824,6 @@ function SessionPane({
   /** Set in a slim window: back to the roster. */
   onBack?: () => void
 }) {
-  const [store, setStore] = useState<ConversationStore | null>(null)
-  const messages = useSetting<number>("chat.history_messages") ?? 25
-  const runs = Math.max(1, Math.ceil(messages / 2))
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed window size applies to the next chat opened
-  useEffect(() => {
-    const s = createConversationStore({ base: seat.wire_base ?? WIRE_BASE, agent: session.id, historyRuns: runs })
-    setStore(s)
-    void s.start()
-    return () => s.dispose()
-  }, [session.id])
   const [searching, setSearching] = useState(false)
   const [focus, setFocus] = useState("")
   const [renaming, setRenaming] = useState(false)
@@ -942,7 +1013,7 @@ function SessionPane({
       {store && searching && <SearchBar store={store} onJump={setFocus} onClose={() => setSearching(false)} />}
       {store && <Thread store={store} session={session.id} seatName={seat.name} focus={focus} />}
       {store && <ActivityLine store={store} />}
-      {store && <Composer store={store} session={session.id} seatName={seat.name} />}
+      {store && <Composer store={store} queue={queue} session={session.id} seatName={seat.name} />}
     </div>
   )
 }
@@ -1251,7 +1322,17 @@ const writeDraft = (session: string, text: string) => {
   }
 }
 
-function Composer({ store, session, seatName }: { store: ConversationStore; session: string; seatName: string }) {
+function Composer({
+  store,
+  queue: sessionQueue,
+  session,
+  seatName,
+}: {
+  store: ConversationStore
+  queue: SessionQueue
+  session: string
+  seatName: string
+}) {
   const busy = useChatBusy(store)
   const approval = useChat(store, (s) => s.approval)
   const waitingPiece = useCurrentSmallPiece()
@@ -1260,31 +1341,15 @@ function Composer({ store, session, seatName }: { store: ConversationStore; sess
     setDraftState(text)
     writeDraft(session, text)
   }
-  const [queue, setQueue] = useState<{ id: number; text: string }[]>([])
-  const nextId = useRef(0)
-  const queueRef = useRef(queue)
-  queueRef.current = queue
-
-  // When a run ends, send the next queued message.
-  useEffect(
-    () =>
-      store.onRunEnd(() => {
-        const [next, ...rest] = queueRef.current
-        if (next === undefined) return
-        setQueue(rest)
-        // The store clears its run on the same event; send once it has.
-        setTimeout(() => void store.send(next.text), 0)
-      }),
-    [store],
-  )
+  const queue = useSyncExternalStore(sessionQueue.subscribe, sessionQueue.get)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const text = draft.trim()
     if (!text) return
     setDraft("")
-    if (busy || queueRef.current.length > 0) setQueue((q) => [...q, { id: nextId.current++, text }])
-    else void store.send(text)
+    sessionQueue.enqueue(text)
+    if (!busy) void sessionQueue.flush()
   }
 
   return (
@@ -1359,7 +1424,8 @@ function Composer({ store, session, seatName }: { store: ConversationStore; sess
                   variant="ghost"
                   size="icon-xs"
                   title="Remove"
-                  onClick={() => setQueue((all) => all.filter((x) => x.id !== q.id))}
+                  onClick={() => sessionQueue.remove(q.id)}
+                  aria-label="Remove queued message"
                 >
                   <Icon name="x" size={10} />
                 </Button>
@@ -1368,6 +1434,11 @@ function Composer({ store, session, seatName }: { store: ConversationStore; sess
             <span className="text-xs text-muted-foreground">
               queued: sent when the agent finishes, or stop it to send now
             </span>
+            {!busy && (
+              <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
+                Retry queued message
+              </Button>
+            )}
           </div>
         )}
         <PromptInput onSubmit={submit}>

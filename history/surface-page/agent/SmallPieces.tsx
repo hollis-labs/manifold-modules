@@ -73,7 +73,7 @@ function altDigit(e: { key: string; code?: string }): number | null {
   return printableAscii ? null : Number(m[1])
 }
 
-const activeHandlers = new Map<string, ActiveSmallPieceHandler>()
+const activeHandlers = new Map<symbol, ActiveSmallPieceHandler>()
 let handlerVersion = 0
 const handlerSubs = new Set<() => void>()
 function emitHandlers() {
@@ -82,10 +82,11 @@ function emitHandlers() {
 }
 
 export function registerSmallPieceHandler(handler: ActiveSmallPieceHandler): () => void {
-  activeHandlers.set(handler.id, handler)
+  const registration = Symbol(handler.id)
+  activeHandlers.set(registration, handler)
   emitHandlers()
   return () => {
-    if (activeHandlers.delete(handler.id)) emitHandlers()
+    if (activeHandlers.delete(registration)) emitHandlers()
   }
 }
 
@@ -125,6 +126,7 @@ export function handleComposerSmallPieceShortcut(e: {
   }
   const n = altDigit(e)
   if (n !== null) {
+    if (cur.danger) return false
     e.preventDefault()
     cur.triggerOption(n)
     return true
@@ -178,7 +180,7 @@ export function pieceLabelFor(kind: SmallPieceKind, cardKind?: string): string {
 /**
  * Renders a live or answered card inside the chat stream as either:
  * - A compact small piece (confirm, pick-one, checklist, one field, action buttons, reference tray, status line)
- * - A 1-line receipt once answered (with a "Change" button to re-open)
+ * - A 1-line receipt once the answer is accepted by the server
  * - A module stub with live status and "Open in Requests" when the interaction is too large for the stream
  */
 export function ChatInlineCardPiece({ card }: { card: ServerCard }) {
@@ -198,13 +200,14 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
   const live = isLive(card)
   const p = (card.payload ?? {}) as Record<string, unknown>
 
-  const [reopened, setReopened] = useState(false)
   const [localAnswer, setLocalAnswer] = useState<string | null>(null)
+  const [localStatus, setLocalStatus] = useState("")
   const [checkedIndices, setCheckedIndices] = useState<number[]>([0])
   const [fieldValue, setFieldValue] = useState<string>(() =>
     typeof p.default_value === "string" ? p.default_value : typeof p.value === "string" ? p.value : "",
   )
   const [busy, setBusy] = useState(false)
+  const sending = useRef(false)
 
   const current = useCurrentSmallPiece()
   const isCurrentWaiting = Boolean(live && !localAnswer && current?.id === card.id)
@@ -224,88 +227,100 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
     : []
 
   const submitAnswer = async (displayValue: string, outcome: Parameters<typeof respond>[1]) => {
+    if (sending.current) return
+    sending.current = true
     setBusy(true)
     try {
-      setLocalAnswer(displayValue)
-      setReopened(false)
       await respond(card.id, outcome)
+      setLocalStatus(outcome.status)
+      setLocalAnswer(displayValue)
       showObjectActionToast(`Sent to ${card.agent || "agent"} · ${displayValue}`)
+    } catch (error) {
+      showObjectActionToast(error instanceof Error ? error.message : "Could not send answer. Try again.")
     } finally {
+      sending.current = false
       setBusy(false)
     }
   }
 
+  const handlerRef = useRef<ActiveSmallPieceHandler | null>(null)
+  handlerRef.current = {
+    id: card.id,
+    label,
+    el: () => root.current,
+    danger: pieceKind === "confirm" && p.danger === true,
+    triggerPrimary: () => {
+      if (pieceKind === "confirm") {
+        const yesLabel = typeof p.confirm_label === "string" ? p.confirm_label : "Yes"
+        void submitAnswer(yesLabel, {
+          status: "submitted",
+          answers: [{ questionId: "confirm", value: true }],
+        })
+      } else if (pieceKind === "pick" && options[0]) {
+        void submitAnswer(options[0].label, {
+          status: "submitted",
+          answers: [{ questionId: "choice", value: options[0].id }],
+        })
+      } else if (pieceKind === "check") {
+        const picked = checkedIndices.map((i) => options[i]).filter(Boolean)
+        const text = picked.map((o) => o.label).join(", ") || "none"
+        void submitAnswer(text, {
+          status: "submitted",
+          answers: [{ questionId: "choice", value: picked.map((o) => o.id) }],
+        })
+      } else if (pieceKind === "field") {
+        const val = fieldValue.trim()
+        if (val) {
+          void submitAnswer(val, {
+            status: "submitted",
+            answers: [{ questionId: "answer", value: val }],
+          })
+        }
+      } else if (pieceKind === "actions" && actionsList[0]) {
+        void submitAnswer(actionsList[0].label, {
+          status: "submitted",
+          answers: [{ questionId: "action", value: actionsList[0].id }],
+        })
+      }
+    },
+    triggerOption: (n: number) => {
+      if (pieceKind === "confirm") {
+        const yesLabel = typeof p.confirm_label === "string" ? p.confirm_label : "Yes"
+        const noLabel = typeof p.cancel_label === "string" ? p.cancel_label : "No"
+        if (n !== 1 && n !== 2) return
+        const isYes = n === 1
+        void submitAnswer(isYes ? yesLabel : noLabel, {
+          status: isYes ? "submitted" : "canceled",
+        })
+      } else if (pieceKind === "pick" && options[n - 1]) {
+        const opt = options[n - 1]
+        void submitAnswer(opt.label, {
+          status: "submitted",
+          answers: [{ questionId: "choice", value: opt.id }],
+        })
+      } else if (pieceKind === "check" && options[n - 1]) {
+        const idx = n - 1
+        setCheckedIndices((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx].sort()))
+      } else if (pieceKind === "actions" && actionsList[n - 1]) {
+        const act = actionsList[n - 1]
+        void submitAnswer(act.label, {
+          status: "submitted",
+          answers: [{ questionId: "action", value: act.id }],
+        })
+      }
+    },
+  }
   useEffect(() => {
-    if (!live || (localAnswer && !reopened)) return
-    if (!["confirm", "pick", "check", "field", "actions"].includes(pieceKind)) return
-
+    if (!live || localAnswer || busy || !["confirm", "pick", "check", "field", "actions"].includes(pieceKind)) return
     return registerSmallPieceHandler({
       id: card.id,
       label,
       el: () => root.current,
       danger: pieceKind === "confirm" && p.danger === true,
-      triggerPrimary: () => {
-        if (pieceKind === "confirm") {
-          const yesLabel = typeof p.confirm_label === "string" ? p.confirm_label : "Yes"
-          void submitAnswer(yesLabel, {
-            status: "submitted",
-            answers: [{ questionId: "confirm", value: true }],
-          })
-        } else if (pieceKind === "pick" && options[0]) {
-          void submitAnswer(options[0].label, {
-            status: "submitted",
-            answers: [{ questionId: "choice", value: options[0].id }],
-          })
-        } else if (pieceKind === "check") {
-          const picked = checkedIndices.map((i) => options[i]).filter(Boolean)
-          const text = picked.map((o) => o.label).join(", ") || "none"
-          void submitAnswer(text, {
-            status: "submitted",
-            answers: [{ questionId: "choice", value: picked.map((o) => o.id) }],
-          })
-        } else if (pieceKind === "field") {
-          const val = fieldValue.trim()
-          if (val) {
-            void submitAnswer(val, {
-              status: "submitted",
-              answers: [{ questionId: "answer", value: val }],
-            })
-          }
-        } else if (pieceKind === "actions" && actionsList[0]) {
-          void submitAnswer(actionsList[0].label, {
-            status: "submitted",
-            answers: [{ questionId: "action", value: actionsList[0].id }],
-          })
-        }
-      },
-      triggerOption: (n: number) => {
-        if (pieceKind === "confirm") {
-          const yesLabel = typeof p.confirm_label === "string" ? p.confirm_label : "Yes"
-          const noLabel = typeof p.cancel_label === "string" ? p.cancel_label : "No"
-          const isYes = n === 1
-          void submitAnswer(isYes ? yesLabel : noLabel, {
-            status: "submitted",
-            answers: [{ questionId: "confirm", value: isYes }],
-          })
-        } else if (pieceKind === "pick" && options[n - 1]) {
-          const opt = options[n - 1]
-          void submitAnswer(opt.label, {
-            status: "submitted",
-            answers: [{ questionId: "choice", value: opt.id }],
-          })
-        } else if (pieceKind === "check" && options[n - 1]) {
-          const idx = n - 1
-          setCheckedIndices((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx].sort()))
-        } else if (pieceKind === "actions" && actionsList[n - 1]) {
-          const act = actionsList[n - 1]
-          void submitAnswer(act.label, {
-            status: "submitted",
-            answers: [{ questionId: "action", value: act.id }],
-          })
-        }
-      },
+      triggerPrimary: () => handlerRef.current?.triggerPrimary(),
+      triggerOption: (n) => handlerRef.current?.triggerOption(n),
     })
-  })
+  }, [live, localAnswer, busy, pieceKind, card.id, label, root, p.danger])
 
   // 1. Status line pill
   if (pieceKind === "status") {
@@ -416,27 +431,18 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
   }
 
   // 4. Answered small piece -> 1-line receipt (Contract Rule 15)
-  const recordedAnswer = localAnswer || (!live ? describeOutcome(card) || "Answered" : null)
-  if (recordedAnswer && !reopened) {
+  const recordedAnswer = localAnswer || (!live ? describeOutcome(card) || card.status || "Answered" : null)
+  if (recordedAnswer) {
+    const submitted = (localStatus || card.status) === "submitted"
     return (
       <div
         data-slot="chat-piece-receipt"
-        className="my-1 flex min-h-5.5 flex-wrap items-center gap-x-2 gap-y-0.5 border-l-2 border-success/60 pl-2.5 font-mono text-muted-foreground text-xs"
+        className={`my-1 flex min-h-5.5 flex-wrap items-center gap-x-2 gap-y-0.5 border-l-2 pl-2.5 font-mono text-muted-foreground text-xs ${submitted ? "border-success/60" : "border-border"}`}
       >
-        <span className="text-success">✓</span>
+        <span className={submitted ? "text-success" : "text-muted-foreground"}>{submitted ? "✓" : "—"}</span>
         <span>{label}</span>
         <span>·</span>
         <strong className="font-medium text-foreground">{recordedAnswer}</strong>
-        <span>· just now</span>
-        <Button
-          type="button"
-          variant="link"
-          size="xs"
-          className="h-auto p-0 font-mono text-[11.5px] text-chart-2"
-          onClick={() => setReopened(true)}
-        >
-          Change
-        </Button>
       </div>
     )
   }
@@ -489,8 +495,7 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
             onClick={() => {
               const noLabel = typeof p.cancel_label === "string" ? p.cancel_label : "No"
               void submitAnswer(noLabel, {
-                status: "submitted",
-                answers: [{ questionId: "confirm", value: false }],
+                status: "canceled",
               })
             }}
           >

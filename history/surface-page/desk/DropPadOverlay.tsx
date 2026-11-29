@@ -31,6 +31,7 @@ import { detectRefs } from "../cite/core/index"
 import { openCite, registry } from "../cite/store"
 import { iconFor } from "../cite/ui"
 import { Icon, useEvent } from "../sdk"
+import { attachAgentContext } from "../sdk/objectActions"
 import { call } from "../sdk/runtime"
 import { BarButton } from "./BarButton"
 import {
@@ -390,7 +391,7 @@ export function DropPadOverlay({
   const [renamingPad, setRenamingPad] = useState(false)
   const [renamePadTitle, setRenamePadTitle] = useState("")
   const [stagingOps, setStagingOps] = useState(false)
-  const [targetDir, setTargetDir] = useState("~/dev/surface")
+  const [targetDir, setTargetDir] = useState("")
   const [operation, setOperation] = useState<"copy" | "move">("copy")
   const [pendingFocus, setPendingFocus] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -501,13 +502,13 @@ export function DropPadOverlay({
   }, [pendingFocus, place.hidden, place.open])
 
   const persistPadItems = useCallback(async (pad: ServerDropPad, nextItems: ServerDropPadItem[]) => {
-    setPads((prev) => prev.map((p) => (p.id === pad.id ? { ...p, items: nextItems } : p)))
     try {
-      await call("PUT", `/api/m/align/droppads/${encodeURIComponent(pad.id)}`, {
-        items: nextItems,
-      })
-    } catch {
-      // local state already updated
+      await call("PUT", `/api/m/align/droppads/${encodeURIComponent(pad.id)}`, { items: nextItems })
+      setPads((prev) => prev.map((p) => (p.id === pad.id ? { ...p, items: nextItems } : p)))
+      return true
+    } catch (error) {
+      showObjectActionToast(error instanceof Error ? error.message : "Could not save Drop Pad changes.")
+      return false
     }
   }, [])
 
@@ -545,7 +546,7 @@ export function DropPadOverlay({
       }
       if (added.length === 0) return
       const nextItems = [...added, ...current]
-      await persistPadItems(activePad, nextItems)
+      if (!(await persistPadItems(activePad, nextItems))) return
       showObjectActionToast(
         added.length === 1
           ? `Added ${added[0]?.label} to ${activePad.title}`
@@ -683,7 +684,7 @@ export function DropPadOverlay({
     async (id: string) => {
       const target = items.find((i) => i.id === id)
       const next = items.filter((i) => i.id !== id)
-      await persistPadItems(activePad, next)
+      if (!(await persistPadItems(activePad, next))) return
       if (target) {
         showObjectActionToast(`Removed ${target.label}`)
       }
@@ -691,23 +692,25 @@ export function DropPadOverlay({
     [activePad, items, persistPadItems],
   )
 
-  const handleShareAllToFrontChat = () => {
+  const handleShareAllToFrontChat = async () => {
     if (items.length === 0) return
-    for (const it of items) {
-      window.dispatchEvent(
-        new CustomEvent("surface:add-to-context", {
-          detail: { ref: it.ref_or_path, title: it.label },
-        }),
-      )
+    try {
+      await attachAgentContext(items.map((it) => ({ ref: it.ref_or_path, title: it.label })))
+      showObjectActionToast(`Attached ${items.length} item(s) to the agent composer`)
+    } catch (error) {
+      showObjectActionToast(error instanceof Error ? error.message : "Could not attach items.")
     }
-    showObjectActionToast(`Attached ${items.length} item(s) to the chat composer`)
   }
 
-  const handleCopyAllIds = () => {
+  const handleCopyAllIds = async () => {
     if (items.length === 0) return
-    const text = items.map((i) => i.ref_or_path).join("\n")
-    void navigator.clipboard?.writeText(text)
-    showObjectActionToast(`Copied ${items.length} id(s)`)
+    try {
+      if (!navigator.clipboard) throw new Error("Clipboard is unavailable.")
+      await navigator.clipboard.writeText(items.map((i) => i.ref_or_path).join("\n"))
+      showObjectActionToast(`Copied ${items.length} id(s)`)
+    } catch (error) {
+      showObjectActionToast(error instanceof Error ? error.message : "Could not copy items.")
+    }
   }
 
   const handleCreateNewPad = async () => {
@@ -729,18 +732,9 @@ export function DropPadOverlay({
       })
       setPads((prev) => [created, ...prev])
       updatePlace((prev) => ({ ...prev, activePadId: created.id }))
-    } catch {
-      const localPad: ServerDropPad = {
-        id,
-        title,
-        summary: "Shared Drop Pad",
-        mode: "collection",
-        operation: "reference",
-        status: "active",
-        items: [],
-      }
-      setPads((prev) => [localPad, ...prev])
-      updatePlace((prev) => ({ ...prev, activePadId: id }))
+    } catch (error) {
+      showObjectActionToast(error instanceof Error ? error.message : "Could not create pad.")
+      return
     }
     setNewPadTitle("")
     setCreatingPad(false)
@@ -750,17 +744,22 @@ export function DropPadOverlay({
   const handleRenamePad = async () => {
     const title = renamePadTitle.trim()
     if (!title) return
-    setPads((prev) => prev.map((p) => (p.id === activePad.id ? { ...p, title } : p)))
     try {
       await call("PUT", `/api/m/align/droppads/${encodeURIComponent(activePad.id)}`, { title })
-    } catch {
-      // local state updated
+      setPads((prev) => prev.map((p) => (p.id === activePad.id ? { ...p, title } : p)))
+    } catch (error) {
+      showObjectActionToast(error instanceof Error ? error.message : "Could not rename pad.")
+      return
     }
     setRenamingPad(false)
     showObjectActionToast(`Renamed pad to ${title}`)
   }
 
   const handleStageFileOperations = async () => {
+    if (!targetDir.trim()) {
+      showObjectActionToast("Choose a destination directory first.")
+      return
+    }
     const fileItems = items.filter((i) => i.kind === "file" || i.ref_or_path.includes("/"))
     const stagedList = fileItems.length > 0 ? fileItems : items
     const propTitle = `${operation === "move" ? "Move" : "Copy"} ${stagedList.length} item(s) to ${targetDir}`
@@ -789,9 +788,7 @@ export function DropPadOverlay({
       showObjectActionToast("Staged file operations as a request in Requests")
       void desk.open("surface.requests", { args: { proposal: created.id } })
     } catch {
-      setStagingOps(false)
-      showObjectActionToast("Staged file operations in Requests")
-      void desk.open("surface.requests")
+      showObjectActionToast("Could not stage file operations. Try again.")
     }
   }
 
@@ -1033,6 +1030,18 @@ export function DropPadOverlay({
         }}
         onDrop={handleDrop}
         onKeyDown={(e) => {
+          if (e.defaultPrevented) return
+          if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]")) {
+            if (e.key === "Escape") {
+              e.stopPropagation()
+              setCreatingPad(false)
+              setRenamingPad(false)
+              setStagingOps(false)
+              padRef.current?.focus()
+            }
+            return
+          }
+          if (e.target instanceof Element && e.target.closest("button, a")) return
           if (e.key === "Escape") {
             e.stopPropagation()
             // Esc in the pad minimises to the puck/tab (does not hide).
