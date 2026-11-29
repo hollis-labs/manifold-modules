@@ -47,6 +47,7 @@ import {
   ConversationScrollButton,
   ConversationViewport,
 } from "@/components/ui/conversation"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { MessageNotice } from "@/components/ui/message"
 import { PromptInput, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
@@ -65,6 +66,18 @@ import {
   SessionMenu,
   UsageMeter,
 } from "./manage"
+import {
+  agencyOf,
+  KINDS,
+  type Kind,
+  KindFilter,
+  kindOf,
+  OrgManager,
+  type Scope,
+  ScopePicker,
+  scopeMembers,
+  useOrg,
+} from "./org"
 import { movePin, orderRoster, parsePins } from "./roster"
 
 type State = "stopped" | "starting" | "idle" | "running" | "stalled" | "waiting" | "crashed"
@@ -107,6 +120,8 @@ interface Seat {
   display_name?: string
   /** The seat's own name when the owner renamed it here (chat.seat_names). */
   defined_name?: string
+  /** The part it plays (lead, specialist, orchestrator, reviewer, worker), from its definition. */
+  kind?: string
   sessions: Session[]
 }
 
@@ -315,7 +330,42 @@ function ChatView({ win, desk, api }: ViewProps) {
   useEffect(() => setForwardSeats(every.map((s) => ({ seat: s.seat, name: s.name }))), [every])
   const hidden = parsePins(useSetting<string>("chat.hidden_seats"))
   const [showHidden, setShowHidden] = useState(false)
-  const all = showHidden ? every : every.filter((s) => !hidden.includes(s.seat))
+  const shown = showHidden ? every : every.filter((s) => !hidden.includes(s.seat))
+
+  // Which agency, division or cell this window's roster shows. The choice is the window's (two
+  // chat windows can show two cells); the last one picked is where a new window starts.
+  const { agencies, supported: orgSupported, reload: reloadOrg } = useOrg(api)
+  const lastScope = (useSetting<string>("chat.roster_scope") || "all") as Scope
+  const scope = ((win.args?.scope as string | undefined) || lastScope) as Scope
+  const pickScope = (next: Scope) => {
+    void desk.setArgs(win.id, { ...(win.args ?? {}), scope: next })
+    void setSetting("chat.roster_scope", next)
+  }
+  const [managing, setManaging] = useState(false)
+  const members = scopeMembers(
+    scope,
+    agencies,
+    every.map((s) => s.seat),
+  )
+  const inScope = members.ids ? shown.filter((s) => members.ids?.has(s.seat)) : shown
+
+  // Which kinds show. A kind that is off is counted and can be shown for this window; an agent
+  // that is waiting on the owner always shows, whatever its kind: hiding never hides a question.
+  const kindsOff = parsePins(useSetting<string>("chat.hidden_kinds") ?? "worker").filter((k): k is Kind =>
+    KINDS.some((x) => x.id === k),
+  )
+  const [revealed, setRevealed] = useState(false)
+  const toggleKind = (kind: Kind) =>
+    void setSetting(
+      "chat.hidden_kinds",
+      (kindsOff.includes(kind) ? kindsOff.filter((k) => k !== kind) : [...kindsOff, kind]).join(","),
+    )
+  const waitsOnOwner = (s: Seat) => s.sessions.some((x) => x.state === "waiting")
+  const kindCounts = Object.fromEntries(
+    KINDS.map((k) => [k.id, inScope.filter((s) => kindOf(s.kind) === k.id).length]),
+  ) as Record<Kind, number>
+  const offNow = inScope.filter((s) => kindsOff.includes(kindOf(s.kind)) && !waitsOnOwner(s))
+  const all = revealed ? inScope : inScope.filter((s) => !offNow.includes(s))
   const toggleHide = (seat: string) =>
     void setSetting(
       "chat.hidden_seats",
@@ -330,7 +380,13 @@ function ChatView({ win, desk, api }: ViewProps) {
   const pins = parsePins(useSetting<string>("chat.pinned_seats"))
   const recentMin = useSetting<number>("chat.recent_minutes") ?? 15
   const now = Date.now()
-  const roster = orderRoster(all, pins, recentMin * 60_000, now)
+  const ordered = orderRoster(all, pins, recentMin * 60_000, now)
+  // In a cell the lead comes first, whatever was active last.
+  const leadFirst = (list: Seat[]) =>
+    members.lead
+      ? [...list.filter((s) => s.seat === members.lead), ...list.filter((s) => s.seat !== members.lead)]
+      : list
+  const roster = { ...ordered, rest: leadFirst(ordered.rest) }
   const savePins = (next: string[]) => void setSetting("chat.pinned_seats", next.join(","))
   const togglePin = (seat: string) => savePins(pins.includes(seat) ? pins.filter((p) => p !== seat) : [...pins, seat])
   const [dragging, setDragging] = useState("")
@@ -350,6 +406,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     onPin: togglePin,
     onHide: () => toggleHide(s.seat),
     onDetails: () => setDetails(s),
+    tag: members.lead === s.seat ? "Lead" : undefined,
     onRename: (name: string) => renameSeat(s.seat, name),
     onChanged: reload,
     pinned: pins.includes(s.seat),
@@ -365,11 +422,30 @@ function ChatView({ win, desk, api }: ViewProps) {
   const rosterEl = (
     <aside className="flex size-full min-h-0 flex-col">
       {/* The same height and rule as the session header beside it, so one line runs across the window. */}
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
-        <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-chart-2 uppercase">Seats</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
-          {reply ? reply.host : ""}
-        </span>
+      <div
+        className={`flex h-10 shrink-0 items-center gap-1 border-b border-border pr-1.5 ${orgSupported ? "pl-1.5" : "pl-3"}`}
+      >
+        {orgSupported ? (
+          <>
+            <ScopePicker
+              scope={scope}
+              agencies={agencies}
+              host={reply?.host ?? ""}
+              onPick={pickScope}
+              onManage={() => setManaging(true)}
+            />
+            <KindFilter hidden={kindsOff} counts={kindCounts} onToggle={toggleKind} />
+          </>
+        ) : (
+          <>
+            <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-chart-2 uppercase">
+              Seats
+            </span>
+            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
+              {reply ? reply.host : ""}
+            </span>
+          </>
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -420,6 +496,27 @@ function ChatView({ win, desk, api }: ViewProps) {
         {reply && every.length === 0 && (
           <p className="px-2 py-1 text-xs text-muted-foreground">No seats on this host.</p>
         )}
+        {reply && every.length > 0 && inScope.length === 0 && (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>No agents here</EmptyTitle>
+              <EmptyDescription>
+                {scope === "unassigned" ? "Every agent has a place in an agency." : "Nothing is assigned here yet."}
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="outline" size="sm" onClick={() => setManaging(true)}>
+                Manage divisions and cells
+              </Button>
+            </EmptyContent>
+          </Empty>
+        )}
+        {offNow.length > 0 && (
+          <Button variant="ghost" size="xs" className="mt-1 justify-start" onClick={() => setRevealed((v) => !v)}>
+            <Icon name={revealed ? "eye-off" : "eye"} />
+            {revealed ? "Hide them again" : hiddenLine(offNow)}
+          </Button>
+        )}
         {hidden.length > 0 && (
           <Button
             variant="ghost"
@@ -448,7 +545,20 @@ function ChatView({ win, desk, api }: ViewProps) {
   const [rosterCollapsed, setRosterCollapsed] = useState(false)
   const threadEl = (
     <main className="flex size-full min-w-0 flex-col">
-      {session && seat ? (
+      {managing ? (
+        <OrgManager
+          api={api}
+          agencies={agencies}
+          agents={every.map((s) => ({ seat: s.seat, name: s.name, kind: kindOf(s.kind) }))}
+          start={agencyOf(scope, agencies)?.id}
+          onChanged={reloadOrg}
+          onClose={() => setManaging(false)}
+          onShow={(next) => {
+            pickScope(next)
+            setManaging(false)
+          }}
+        />
+      ) : session && seat ? (
         <SessionPane
           key={`${session.id}:${session.conversation_id ?? ""}`}
           api={api}
@@ -516,6 +626,17 @@ function keepRosterWidth(px: number) {
 }
 
 /** A group's label in the roster. */
+/** "6 workers hidden · 2 running": what the kinds that are off are doing, in one line. */
+function hiddenLine(off: Seat[]): string {
+  const kinds = KINDS.filter((k) => off.some((s) => kindOf(s.kind) === k.id))
+  const what =
+    kinds.length === 1
+      ? `${off.length} ${(off.length === 1 ? kinds[0]?.one : kinds[0]?.many)?.toLowerCase()}`
+      : `${off.length} agents`
+  const running = off.filter((s) => s.sessions.some((x) => x.state === "running" || x.state === "starting")).length
+  return `${what} hidden${running ? ` · ${running} running` : ""}`
+}
+
 function RosterLabel({ children }: { children: string }) {
   return (
     <span className="px-2 pt-2 pb-1 font-mono text-[10px] tracking-[0.08em] text-muted-foreground uppercase first:pt-1">
@@ -544,6 +665,7 @@ function SeatRow({
   pinned = false,
   hidden = false,
   recent = false,
+  tag,
   now,
   onPin,
   onHide,
@@ -560,6 +682,8 @@ function SeatRow({
   pinned?: boolean
   hidden?: boolean
   recent?: boolean
+  /** A word shown beside the name: "Lead" in a cell's roster. */
+  tag?: string
   now: number
   onPin: (seat: string) => void
   onHide: () => void
@@ -629,6 +753,7 @@ function SeatRow({
           >
             <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
             <span className="min-w-0 flex-1 truncate font-medium">{seat.name}</span>
+            {tag && <Badge variant="outline">{tag}</Badge>}
           </Button>
           {only && (
             <span className={`${rowTime} ${recent ? "text-chart-2" : "text-muted-foreground"}`}>
