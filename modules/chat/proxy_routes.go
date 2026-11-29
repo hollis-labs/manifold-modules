@@ -12,6 +12,8 @@ var browserProxyRoutes = map[string][]string{
 		"/chat/v1/conversations/{id}/history", "/chat/v1/conversations/{id}/search",
 		"/decisions", "/decisions/{id}", "/decisions/export", "/decisions/events",
 		"/policy", "/policy/effective", "/denials",
+		// The roster's Agency > Division > Cell structure, kept by the seat host.
+		"/agencies",
 	},
 	"POST": {
 		"/approvals/answer", "/seats/{id}/send", "/seats/{id}/sessions",
@@ -22,11 +24,13 @@ var browserProxyRoutes = map[string][]string{
 		"/chat/v1/conversations/{id}/lease/takeover", "/chat/v1/conversations/{id}/turns",
 		"/chat/v1/conversations/{id}/runs/{id}/cancel", "/chat/v1/conversations/{id}/approvals/{id}",
 		"/decisions/{id}/feedback",
+		"/agencies", "/agencies/{id}/divisions", "/divisions/{id}/cells",
 	},
-	"PATCH": {"/seats/{id}", "/sessions/{id}"},
+	"PATCH": {"/seats/{id}", "/sessions/{id}", "/agencies/{id}", "/divisions/{id}", "/cells/{id}"},
 	"DELETE": {
 		"/sessions/{id}", "/sessions/{id}/queue/{id}", "/seats/{id}/grants/{id}",
 		"/chat/v1/conversations/{id}/attachments/{id}",
+		"/agencies/{id}", "/divisions/{id}", "/cells/{id}",
 	},
 }
 
