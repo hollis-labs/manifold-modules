@@ -48,6 +48,7 @@ import type { CardRendererProps } from "../cards/renderers"
 import { CiteText } from "../cite/ui"
 import { ObjectActionsMenu, useEvent, type ViewProps } from "../sdk"
 import { call } from "../sdk/runtime"
+import { toggleDropPad } from "./DropPadOverlay"
 import { desk } from "./store"
 
 export type AlignMode = "architecture" | "triage" | "timeline" | "droppad"
@@ -1023,13 +1024,13 @@ export function AlignWorkbench({
           </Button>
           <Button
             size="xs"
-            variant={mode === "droppad" ? "secondary" : "ghost"}
+            variant="ghost"
             className="h-6 gap-1.5 px-2 font-mono text-[11px]"
-            onClick={() => handleSelectMode("droppad")}
-            title="Drop Pad — File & Object Collections and Move/Copy Staging"
+            onClick={() => toggleDropPad(true)}
+            title="Show the Drop Pad system region (⌃⌥D)"
           >
             <FolderInputIcon className="size-3.5" />
-            Drop Pad
+            Drop Pad (⌃⌥D)
           </Button>
         </div>
       </header>

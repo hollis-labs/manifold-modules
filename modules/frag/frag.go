@@ -56,13 +56,13 @@ func (m *Mod) Manifest() module.Manifest {
 		ID: "frag", Title: "Frag", Version: "0.1.0",
 		About: "Quick capture into a Fragments Engine, queued here first and delivered behind it.",
 		Views: []module.View{
-			{ID: "frag", Title: "Frag", Icon: "feather", Width: 560, Height: 360, Menu: true, Bare: true,
+			{ID: "frag", Title: "Frag", Icon: "feather", Width: 560, Height: 360, Menu: true, Multi: true, DefaultKey: "main", Bare: true,
 				Render: module.Component("frag/capture"),
 				Describe: func(ctx context.Context, _ module.Host, _ module.Window) (module.WindowContext, error) {
 					d, err := m.st.draft(ctx)
 					return module.WindowContext{Kind: "data", Ref: "frag:draft", Extra: map[string]any{"drafting": !d.empty()}}, err
 				}},
-			{ID: "frag.outbox", Title: "Frag outbox", Icon: "send", Width: 640, Height: 560, Menu: true, Bare: true,
+			{ID: "frag.outbox", Title: "Frag outbox", Icon: "send", Width: 640, Height: 560, Menu: true, Multi: true, DefaultKey: "main", Bare: true,
 				Render: module.Component("frag/outbox"),
 				Describe: func(ctx context.Context, _ module.Host, _ module.Window) (module.WindowContext, error) {
 					n, err := m.st.counts(ctx)

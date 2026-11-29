@@ -11,7 +11,14 @@
  *   and History/Governance (`history` / `shield-check`) are accessed via icon actions.
  * - Related objects and correlation links support interactive search-and-select linking.
  */
-import { CiteText, Icon, type ModuleWeb, ObjectActionsMenu, type ViewProps } from "@hollis-labs/surface-page/sdk"
+import {
+  CiteText,
+  citeMarkdownExtensions,
+  Icon,
+  type ModuleWeb,
+  ObjectActionsMenu,
+  type ViewProps,
+} from "@hollis-labs/surface-page/sdk"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -1341,7 +1348,7 @@ function WikiMarkdownSection({
         />
       ) : (
         <div className="prose prose-invert max-w-none min-w-0 overflow-x-hidden break-words text-sm leading-relaxed [&_pre]:max-w-full [&_pre]:overflow-x-auto">
-          <Markdown>{content}</Markdown>
+          <Markdown {...citeMarkdownExtensions}>{content}</Markdown>
         </div>
       )}
     </div>
