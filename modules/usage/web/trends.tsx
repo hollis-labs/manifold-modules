@@ -78,9 +78,11 @@ function SeriesCurveChart({ series, showOverlay }: { series: WindowSeries; showO
               {series.kind} · step {series.step}
             </Badge>
           </div>
-          <Identifier className="  text-muted-foreground">
-            {series.account_id} / {series.window_id}
-          </Identifier>
+          <span className="text-muted-foreground">
+            <Identifier>
+              {series.account_id} / {series.window_id}
+            </Identifier>
+          </span>
         </div>
         <div className="text-right ">
           <div className="text-foreground type-body">

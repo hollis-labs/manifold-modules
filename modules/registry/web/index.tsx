@@ -305,9 +305,9 @@ function KnowledgeExplorerRail({
                   selected={selected}
                   key={r.id}
                   onClick={() => onSelectRecord(r)}
-                  className="w-full flex-col items-start gap-1 overflow-hidden text-left"
+                  className="w-full flex-col items-start gap-1 overflow-hidden"
                 >
-                  <div className="flex w-full min-w-0 items-center justify-between gap-1.5">
+                  <div className="flex w-full min-w-0 items-center text-left justify-between gap-1.5">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span className={`size-1.5 shrink-0 rounded-full ${dotColor}`} />
                       <span className="truncate type-chrome text-foreground">{displayTitle}</span>
@@ -321,7 +321,7 @@ function KnowledgeExplorerRail({
                       ) : null}
                     </div>
                   </div>
-                  <div className="flex w-full min-w-0 items-center justify-between gap-1 type-body text-muted-foreground">
+                  <div className="flex w-full min-w-0 items-center text-left justify-between gap-1 type-body text-muted-foreground">
                     <span className="truncate">{r.summary || r.id}</span>
                     {!kind ? (
                       <span className={`shrink-0 rounded border px-1 py-0 type-meta ${meta.tone}`}>{meta.label}</span>

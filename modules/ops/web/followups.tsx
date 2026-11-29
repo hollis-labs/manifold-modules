@@ -724,7 +724,9 @@ export function FollowupsView({
                 <Badge variant="secondary" size="xs">
                   {records.length} items
                 </Badge>
-                <Identifier className=" text-muted-foreground ">caster://ops/followups</Identifier>
+                <span className="text-muted-foreground">
+                  <Identifier>caster://ops/followups</Identifier>
+                </span>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-muted-foreground type-chrome">
                 <span>
@@ -785,17 +787,14 @@ export function FollowupsView({
                 />
               </div>
               <p className="text-muted-foreground leading-relaxed">
-                Follow-ups in <Identifier className="">caster://ops/followups</Identifier> are formatted with a leading{" "}
-                <Identifier className="">[KIND]</Identifier> tag (<Identifier className="">DECISION</Identifier>,{" "}
-                <Identifier className="">INCIDENT</Identifier>, <Identifier className="">POLICY</Identifier>,{" "}
-                <Identifier className="">BACKLOG</Identifier>, <Identifier className="">STATE</Identifier>,{" "}
-                <Identifier className="">TASK</Identifier>), pipe-separated metadata aspects (
-                <Identifier className="">at</Identifier>, <Identifier className="">priority</Identifier>,{" "}
-                <Identifier className="">owner</Identifier>, <Identifier className="">workstream</Identifier>,{" "}
-                <Identifier className="">refs</Identifier>), and <Identifier className="">::</Identifier> clauses for{" "}
-                <Identifier className="">Summary</Identifier>, <Identifier className="">Action</Identifier>, and{" "}
-                <Identifier className="">Evidence</Identifier>. Existing tracker lines are automatically parsed into
-                this template.
+                Follow-ups in <Identifier>caster://ops/followups</Identifier> are formatted with a leading{" "}
+                <Identifier>[KIND]</Identifier> tag (<Identifier>DECISION</Identifier>,{" "}
+                <Identifier>INCIDENT</Identifier>, <Identifier>POLICY</Identifier>, <Identifier>BACKLOG</Identifier>,{" "}
+                <Identifier>STATE</Identifier>, <Identifier>TASK</Identifier>), pipe-separated metadata aspects (
+                <Identifier>at</Identifier>, <Identifier>priority</Identifier>, <Identifier>owner</Identifier>,{" "}
+                <Identifier>workstream</Identifier>, <Identifier>refs</Identifier>), and <Identifier>::</Identifier>{" "}
+                clauses for <Identifier>Summary</Identifier>, <Identifier>Action</Identifier>, and{" "}
+                <Identifier>Evidence</Identifier>. Existing tracker lines are automatically parsed into this template.
               </p>
               <pre className="overflow-x-auto rounded-sm border border-border/60 bg-background/80 p-2.5 type-label text-foreground/90 whitespace-pre-wrap">
                 {FOLLOWUP_TEMPLATE_SPEC}

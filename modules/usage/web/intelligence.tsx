@@ -68,7 +68,11 @@ function RecommendationCard({ rec }: { rec: InsightRecommendation }) {
                   {rec.account_label}
                 </Badge>
               )}
-              {rec.window_id && <Identifier className="  text-muted-foreground">({rec.window_id})</Identifier>}
+              {rec.window_id && (
+                <span className="text-muted-foreground">
+                  <Identifier>({rec.window_id})</Identifier>
+                </span>
+              )}
             </div>
             <h4 className="text-foreground type-title">{rec.title}</h4>
             <p className="text-foreground/90 type-body">
@@ -212,9 +216,11 @@ export function UsageIntelligenceView({ data }: { data: UsageIntelligencePayload
                         </Badge>
                       )}
                     </div>
-                    <Identifier className="  text-muted-foreground">
-                      {sub.provider} · {sub.account_id}
-                    </Identifier>
+                    <span className="text-muted-foreground">
+                      <Identifier>
+                        {sub.provider} · {sub.account_id}
+                      </Identifier>
+                    </span>
                   </div>
                   <Badge variant="outline" className={`h-5 px-2  uppercase ${fitBadge}`}>
                     {sub.plan_fit.replace(/_/g, " ")}
@@ -362,7 +368,11 @@ export function UsageIntelligenceView({ data }: { data: UsageIntelligencePayload
                       {an.kind.replace(/_/g, " ")}
                     </Badge>
                     <span className="font-semibold text-foreground">{an.account_label || an.account_id}</span>
-                    {an.model && <Identifier className="  text-primary">{an.model}</Identifier>}
+                    {an.model && (
+                      <span className="text-primary">
+                        <Identifier>{an.model}</Identifier>
+                      </span>
+                    )}
                     <Badge size="xs" tone={ckMeta.tone}>
                       {ckMeta.shortLabel}
                     </Badge>

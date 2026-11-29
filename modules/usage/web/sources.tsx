@@ -121,7 +121,9 @@ export function UsageSourcesView({
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-medium text-foreground">{src.account_label || src.account_id}</span>
-                      <Identifier className="  text-muted-foreground">({src.account_id})</Identifier>
+                      <span className="text-muted-foreground">
+                        <Identifier>({src.account_id})</Identifier>
+                      </span>
                     </div>
                   </td>
                   <td className="px-3 py-2">

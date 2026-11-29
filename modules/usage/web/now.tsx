@@ -101,7 +101,9 @@ function WindowRow({ win, account }: { win: UsageWindowItem; account: UsageAccou
           )}
           <span className="font-semibold text-foreground">{displayTitle}</span>
           {(win.model || FRIENDLY_WINDOW_LABELS[win.id]) && (
-            <Identifier className="  text-muted-foreground">({win.id})</Identifier>
+            <span className="text-muted-foreground">
+              <Identifier>({win.id})</Identifier>
+            </span>
           )}
           {win.rolling ? (
             <Badge variant="outline" size="xs" tone="info">
@@ -463,7 +465,9 @@ export function UsageNowView({
                         <span className="font-semibold text-foreground">{item.account_label || item.account_id}</span>
                         <span className="text-muted-foreground">·</span>
                         <span className="font-medium text-primary">{item.model_group || item.window_id}</span>
-                        <Identifier className="  text-muted-foreground">({item.window_id})</Identifier>
+                        <span className="text-muted-foreground">
+                          <Identifier>({item.window_id})</Identifier>
+                        </span>
                         {item.reset_kind && (
                           <Badge variant="outline" className="uppercase" size="xs">
                             {item.reset_kind} reset
@@ -474,9 +478,9 @@ export function UsageNowView({
                         <div className="flex flex-wrap items-center gap-1 type-meta text-muted-foreground">
                           <span>Route work to:</span>
                           {item.gateway_models?.slice(0, 4).map((m) => (
-                            <Identifier key={m} className="rounded-xs bg-muted px-1 py-0.5 text-foreground">
-                              {m}
-                            </Identifier>
+                            <span key={m} className="rounded-xs bg-muted px-1 py-0.5 text-foreground">
+                              <Identifier>{m}</Identifier>
+                            </span>
                           ))}
                         </div>
                       )}
