@@ -17,7 +17,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { IconButton } from "@/components/ui/icon-button"
+import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
+import { KeyValueStrip } from "@/components/ui/key-value-strip"
+import { Progress } from "@/components/ui/progress"
+import { SectionLabel } from "@/components/ui/section-label"
+import { Toggle } from "@/components/ui/toggle"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 export interface SessionInfo {
@@ -72,9 +78,13 @@ export function SeatMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="ghost" size="icon-xs" title={`${seat.name}: pin, hide, details`}>
-            <Icon name="ellipsis" size={12} />
-          </Button>
+          <IconButton
+            variant="chrome-icon"
+            size="icon-xs"
+            title={`${seat.name}: pin, hide, details`}
+            label={`${seat.name}: pin, hide, details`}
+            icon={<Icon name="ellipsis" size={12} />}
+          />
         }
       />
       <DropdownMenuContent align="end">
@@ -150,40 +160,32 @@ export function SeatDetails({
   ]
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] w-[min(40rem,95vw)] max-w-none flex-col gap-3 sm:max-w-none">
+      <DialogContent width="lg">
         <DialogHeader>
           <DialogTitle>{seat.name}</DialogTitle>
           <DialogDescription>{seat.summary || "A seat defined in agent-system."}</DialogDescription>
         </DialogHeader>
-        <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-xs">
-          {rows
-            .filter(([, v]) => v)
-            .map(([k, v]) => (
-              <div key={k} className="contents">
-                <dt className="text-muted-foreground">{k}</dt>
-                <dd className="min-w-0 break-words font-mono">{v}</dd>
-              </div>
-            ))}
-        </dl>
-        <h3 className="border-b border-border pb-1.5 font-mono text-[10.5px] font-semibold tracking-[0.08em] text-chart-2 uppercase">
-          Use, last 7 days
-        </h3>
+        <KeyValueStrip
+          items={rows
+            .filter(([, value]) => value)
+            .map(([label, value]) => ({
+              id: label,
+              label,
+              value: label === "Boot commit" || label === "Boot dir" ? <Identifier>{value}</Identifier> : value,
+            }))}
+        />
+        <SectionLabel>Use, last 7 days</SectionLabel>
         <SeatUsage api={api} seat={seat.seat} />
-        <h3 className="flex items-baseline gap-2 border-b border-border pb-1.5">
-          <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-chart-2 uppercase">
-            Archived sessions
-          </span>
-          <span className="font-mono text-[10.5px] text-muted-foreground">{archived.length}</span>
-        </h3>
+        <SectionLabel trailing={archived.length}>Archived sessions</SectionLabel>
         <div className="-mt-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {archived.length === 0 && <p className="pt-1.5 text-xs text-muted-foreground">None.</p>}
+          {archived.length === 0 && <p className="pt-1.5 type-chrome text-muted-foreground">None.</p>}
           {archived.map((s) => (
             <div
               key={s.id}
-              className="flex items-center gap-2 border-b border-border/60 py-1 pl-1 text-xs last:border-b-0"
+              className="flex items-center gap-2 border-b border-border/60 py-1 pl-1 type-chrome last:border-b-0"
             >
               <span className="min-w-0 flex-1 truncate">{s.title || "Untitled session"}</span>
-              <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">
+              <span className="shrink-0 type-label text-muted-foreground">
                 {new Date(s.created_at).toLocaleDateString()}
               </span>
               <Button
@@ -208,14 +210,19 @@ export function SeatDetails({
                   Delete for good
                 </Button>
               ) : (
-                <Button size="xs" variant="ghost" title="Delete this session" onClick={() => setConfirm(s.id)}>
-                  <Icon name="trash" size={12} />
-                </Button>
+                <IconButton
+                  size="icon-xs"
+                  variant="chrome-icon"
+                  title="Delete this session"
+                  onClick={() => setConfirm(s.id)}
+                  label="Delete this session"
+                  icon={<Icon name="trash" size={12} />}
+                />
               )}
             </div>
           ))}
         </div>
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        {error && <p className="type-chrome text-destructive">{error}</p>}
       </DialogContent>
     </Dialog>
   )
@@ -235,9 +242,13 @@ export function SessionMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="ghost" size="icon-xs" title="Rename or archive">
-            <Icon name="ellipsis" size={12} />
-          </Button>
+          <IconButton
+            variant="chrome-icon"
+            size="icon-xs"
+            title="Rename or archive"
+            label="Rename or archive"
+            icon={<Icon name="ellipsis" size={12} />}
+          />
         }
       />
       <DropdownMenuContent align="end">
@@ -272,10 +283,10 @@ export function RenameField({
   return (
     <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={submit}>
       <Input
+        controlSize="xs"
         autoFocus
         value={draft}
         aria-label="Session title"
-        className="h-6 text-xs"
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && onCancel()}
         onBlur={onCancel}
@@ -419,17 +430,17 @@ export function UsageMeter({
             variant="ghost"
             size="xs"
             aria-label={`Usage: ${says}`}
-            className={`h-6 shrink-0 gap-2 px-1.5 font-mono text-[10.5px] font-normal text-muted-foreground ${className}`}
+            className={` shrink-0 gap-2  text-muted-foreground ${className}`}
           >
             {ctx !== null && (
               <span className="flex items-center gap-1.5">
-                <span className="h-1 w-9 overflow-hidden rounded-full bg-secondary">
-                  <span
-                    data-tone={ctxTone}
-                    className="block h-full rounded-full bg-chart-2 data-[tone=destructive]:bg-destructive data-[tone=warning]:bg-warning"
-                    style={{ width: `${Math.min(ctx, 100)}%` }}
-                  />
-                </span>
+                <Progress
+                  value={Math.min(ctx, 100)}
+                  density="compact"
+                  tone={ctxTone || "info"}
+                  className="w-9"
+                  aria-label="Context used"
+                />
                 {ctx}%
               </span>
             )}
@@ -448,15 +459,15 @@ export function UsageMeter({
           </Button>
         }
       />
-      <TooltipContent side="bottom" align="end" sideOffset={6} className="max-w-none rounded-sm px-2.5 py-2">
+      <TooltipContent density="compact" side="bottom" align="end" sideOffset={6} className="max-w-none   ">
         {/* A column of its own: the tooltip lays its children out in a row. */}
         <div className="flex w-64 flex-col">
-          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 font-mono text-[11px] whitespace-nowrap">
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 type-label whitespace-nowrap">
             {rows.map(([k, v, kind]) =>
               kind === "head" ? (
                 <dt
                   key={k}
-                  className="col-span-2 mt-1 border-t border-current/20 pt-1.5 text-[10px] tracking-[0.08em] uppercase opacity-70"
+                  className="col-span-2 mt-1 border-t border-current/20 pt-1.5 type-label uppercase opacity-70"
                 >
                   {k}
                 </dt>
@@ -469,7 +480,7 @@ export function UsageMeter({
             )}
           </dl>
           {notes.map((n) => (
-            <p key={n} className="mt-1.5 text-[10px] leading-snug opacity-60">
+            <p key={n} className="mt-1.5 type-label opacity-60">
               {n}
             </p>
           ))}
@@ -489,22 +500,20 @@ function SeatUsage({ api, seat }: { api: ModuleAPI; seat: string }) {
       .then((x) => setR(x.seats[seat] ?? null))
       .catch(() => setR(null))
   }, [api, seat])
-  if (r === undefined) return <p className="-mt-1.5 text-xs text-muted-foreground">Loading…</p>
+  if (r === undefined) return <p className="-mt-1.5 type-chrome text-muted-foreground">Loading…</p>
   if (!r || r.usage.turns === 0)
-    return <p className="-mt-1.5 text-xs text-muted-foreground">No turns in the last 7 days.</p>
+    return <p className="-mt-1.5 type-chrome text-muted-foreground">No turns in the last 7 days.</p>
   const p = r.api_equivalent
   return (
-    <div className="-mt-1.5 flex flex-col text-xs" title={p.basis}>
+    <div className="-mt-1.5 flex flex-col type-chrome" title={p.basis}>
       <div className="flex items-baseline gap-2 py-1 pl-1">
         <span className="min-w-0 flex-1">{r.usage.turns} turns</span>
-        <span className="shrink-0 font-mono text-[11px]">
-          {p.priced ? `≈${money(p.usd)} at API rates` : "no API prices"}
-        </span>
+        <span className="shrink-0 type-label">{p.priced ? `≈${money(p.usd)} at API rates` : "no API prices"}</span>
       </div>
       {p.models.map((m) => (
         <div
           key={m.model}
-          className="flex items-baseline gap-2 border-t border-border/60 py-1 pl-1 font-mono text-[10.5px] text-muted-foreground"
+          className="flex items-baseline gap-2 border-t border-border/60 py-1 pl-1 type-label text-muted-foreground"
         >
           <span className="min-w-0 flex-1 truncate">{m.model || "unknown model"}</span>
           <span className="shrink-0">{m.turns} turns</span>
@@ -536,13 +545,13 @@ export function AskToggle({
       <TooltipTrigger
         delay={350}
         render={
-          <Button
-            variant="ghost"
+          <Toggle
+            variant="outline"
             size="xs"
             disabled={busy}
-            aria-pressed={ask}
+            pressed={ask}
             aria-label="Ask before using tools"
-            className={`h-6 shrink-0 gap-1.5 px-1.5 font-mono text-[11px] ${ask ? "bg-chart-3/10 text-chart-3 hover:bg-chart-3/15 hover:text-chart-3" : "text-muted-foreground"}`}
+            className="shrink-0"
             onClick={() => {
               setBusy(true)
               void fetchPatch(api, session, { ask: !ask }).finally(async () => {
@@ -553,10 +562,10 @@ export function AskToggle({
           >
             <Icon name={ask ? "shield-check" : "zap"} size={12} />
             {ask ? "asks" : "auto"}
-          </Button>
+          </Toggle>
         }
       />
-      <TooltipContent side="bottom" sideOffset={6} className="max-w-64 rounded-sm px-2 py-1 font-mono">
+      <TooltipContent density="compact" side="bottom" sideOffset={6} className="max-w-64    ">
         {ask
           ? "Asks before using tools. Answer in the approvals queue. Click to let it run freely."
           : "Uses tools without asking. Click to have it ask first."}
@@ -593,15 +602,13 @@ export function SessionActions({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button
-            variant="ghost"
+          <IconButton
+            variant="chrome-icon"
             size="icon-xs"
-            className="size-6"
-            aria-label="Session actions"
             title="Session actions"
-          >
-            <Icon name="ellipsis" size={14} />
-          </Button>
+            label="Session actions"
+            icon={<Icon name="ellipsis" size={14} />}
+          />
         }
       />
       <DropdownMenuContent align="end" className="min-w-56">

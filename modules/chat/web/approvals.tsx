@@ -274,14 +274,14 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
       {!open && (
         // In the empty middle of the top bar: clear of the windows' title bars and the composers.
         <div className="fixed top-1 left-1/2 z-50 -translate-x-[calc(100%+0.25rem)] flex items-center gap-1">
-          <Button size="xs" variant="outline" className="h-6 gap-1.5 bg-card" onClick={() => setOpen(true)}>
+          <Button size="xs" variant="outline" className=" gap-1.5 bg-card" onClick={() => setOpen(true)}>
             <Icon name="shield-question-mark" size={12} />
             {items.length === 1 ? "1 approval waiting" : `${items.length} approvals waiting`}
           </Button>
           <Button
             size="xs"
             variant="ghost"
-            className="h-6 bg-card/80 px-2 font-mono text-[11px]"
+            className=" bg-card/80  "
             title="Open unified Requests window"
             onClick={() =>
               void fetch("/api/desk/actions", {
@@ -297,7 +297,7 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
         </div>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[85vh] w-[min(44rem,95vw)] max-w-none flex-col gap-3 sm:max-w-none">
+        <DialogContent width="lg">
           <DialogHeader>
             <DialogTitle>Approvals ({items.length})</DialogTitle>
             <DialogDescription>
@@ -309,7 +309,7 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
               <Row key={i.key} item={i} busy={busy} onAnswer={(a) => void answer([i], a)} />
             ))}
           </div>
-          {error && <p className="text-xs text-red-500">{error}</p>}
+          {error && <p className="type-chrome text-red-500">{error}</p>}
           <div className="flex flex-col gap-1 border-t border-[var(--color-border)] pt-2">
             <Button
               size="xs"
@@ -323,13 +323,13 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
               <Icon name={showGrants ? "chevron-down" : "chevron-right"} size={12} /> Always allowed
             </Button>
             {showGrants && grants.length === 0 && (
-              <p className="px-2 text-xs text-[var(--color-muted-foreground)]">No standing approvals.</p>
+              <p className="px-2 type-chrome text-[var(--color-muted-foreground)]">No standing approvals.</p>
             )}
             {showGrants &&
               grants.map((g) => (
-                <div key={`${g.caller}/${g.tool}`} className="flex items-center gap-2 px-2 text-xs">
+                <div key={`${g.caller}/${g.tool}`} className="flex items-center gap-2 px-2 type-chrome">
                   <span className="min-w-0 flex-1 truncate">
-                    <span className="font-medium">{g.caller}</span> · <span className="font-mono">{g.tool}</span>
+                    <span className="font-medium">{g.caller}</span> · <span>{g.tool}</span>
                   </span>
                   <Button size="xs" variant="ghost" onClick={() => void revoke(g)}>
                     Revoke
@@ -380,25 +380,25 @@ function Row({ item, busy, onAnswer }: { item: Item; busy: boolean; onAnswer: (a
   const [show, setShow] = useState(false)
   const input = item.input === undefined ? "" : JSON.stringify(item.input, null, 2)
   return (
-    <div className="flex flex-col gap-1.5 rounded border border-[var(--color-border)] p-2 text-sm">
+    <div className="flex flex-col gap-1.5 rounded border border-[var(--color-border)] p-2 type-body">
       <div className="flex items-start gap-2">
         <Icon name="bot" size={14} className="mt-0.5 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium">{item.from}</span>
             <span className="text-[var(--color-muted-foreground)]">wants</span>
-            <span className="font-mono text-xs">{item.what}</span>
+            <span className="type-chrome">{item.what}</span>
             {item.risk && (
-              <Badge variant={item.risk === "high" ? "destructive" : "outline"} className="text-[10px]">
+              <Badge size="xs" variant={item.risk === "high" ? "destructive" : "outline"}>
                 {item.risk} risk
               </Badge>
             )}
           </div>
-          {item.detail && <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)]">{item.detail}</p>}
+          {item.detail && <p className="mt-0.5 type-chrome text-[var(--color-muted-foreground)]">{item.detail}</p>}
         </div>
       </div>
       {show && input && (
-        <pre className="max-h-48 overflow-auto rounded bg-[var(--color-muted)] p-2 text-[11px] leading-snug">
+        <pre className="type-identifier max-h-48 overflow-auto rounded bg-[var(--color-muted)] p-2 type-label ">
           {input}
         </pre>
       )}

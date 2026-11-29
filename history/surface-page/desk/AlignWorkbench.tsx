@@ -40,10 +40,15 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { CardBody, CardFoot, CardFrame, CardStatus } from "@/components/ui/card-frame"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { IconButton } from "@/components/ui/icon-button"
+import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
 import { MessageNotice } from "@/components/ui/message"
+import { SectionLabel } from "@/components/ui/section-label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ViewHeader } from "@/components/ui/view-header"
 import type { CardRendererProps } from "../cards/renderers"
 import { CiteText } from "../cite/ui"
 import { ObjectActionsMenu, useEvent, type ViewProps } from "../sdk"
@@ -669,15 +674,13 @@ function toServerDropPadItems(items: DropPadItem[]) {
 function statusBadgeTone(status: ProposalStatus) {
   switch (status) {
     case "approved":
-      return "border-success/40 bg-success/15 text-success"
+      return "success"
     case "proposed":
-      return "border-primary/40 bg-primary/15 text-primary"
+      return "attention"
     case "changes_requested":
-      return "border-warning/40 bg-warning/15 text-warning"
-    case "parked":
-      return "border-border bg-muted/40 text-muted-foreground"
+      return "warning"
     default:
-      return "border-border text-muted-foreground"
+      return "neutral"
   }
 }
 
@@ -964,72 +967,46 @@ export function AlignWorkbench({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-x-hidden overscroll-x-none bg-background">
-      {/* Invariant Top Subnav Bar */}
-      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card/40 px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <SparklesIcon className="size-4 shrink-0 text-primary" />
-          <span className="font-semibold text-sm tracking-tight">Visual Alignment &amp; Drop Pad</span>
-          <span className="text-border">/</span>
-          <Badge variant="outline" className="h-5 px-2 font-mono text-[11px] text-primary">
-            {mode === "architecture"
-              ? "Architecture Flow"
-              : mode === "triage"
-                ? "Bucket Triage"
-                : mode === "timeline"
-                  ? "Phased Timeline"
-                  : "Drop Pad"}
-          </Badge>
-          {notice && (
-            <Badge variant="outline" className="border-success/40 bg-success/10 font-mono text-[10.5px] text-success">
-              {notice}
-            </Badge>
-          )}
-        </div>
-
-        {/* Mode Switcher */}
-        <div className="flex shrink-0 items-center gap-1 rounded-sm border border-border/75 bg-muted/30 p-0.5">
-          <Button
-            size="xs"
-            variant={mode === "architecture" ? "secondary" : "ghost"}
-            className="h-6 gap-1.5 px-2 font-mono text-[11px]"
-            onClick={() => handleSelectMode("architecture")}
-            title="Architecture Flow Diagram Co-Editor"
-          >
-            <NetworkIcon className="size-3.5" />
+      <ViewHeader
+        title="Visual Alignment & Drop Pad"
+        icon={<SparklesIcon />}
+        actions={[
+          {
+            id: "drop-pad",
+            label: "Show the Drop Pad",
+            icon: <FolderInputIcon />,
+            shortcut: "⌃⌥D",
+            onSelect: () => toggleDropPad(true),
+          },
+        ]}
+      >
+        <ToggleGroup
+          size="sm"
+          value={[mode]}
+          onValueChange={(values: string[]) => {
+            if (values[0]) handleSelectMode(values[0] as typeof mode)
+          }}
+          aria-label="Alignment mode"
+        >
+          <ToggleGroupItem value="architecture">
+            <NetworkIcon />
             Architecture
-          </Button>
-          <Button
-            size="xs"
-            variant={mode === "triage" ? "secondary" : "ghost"}
-            className="h-6 gap-1.5 px-2 font-mono text-[11px]"
-            onClick={() => handleSelectMode("triage")}
-            title="Bucket Triage & Container Alignment"
-          >
-            <KanbanIcon className="size-3.5" />
-            Bucket Triage
-          </Button>
-          <Button
-            size="xs"
-            variant={mode === "timeline" ? "secondary" : "ghost"}
-            className="h-6 gap-1.5 px-2 font-mono text-[11px]"
-            onClick={() => handleSelectMode("timeline")}
-            title="Phased Timeline & Milestone Alignment"
-          >
-            <ClockIcon className="size-3.5" />
+          </ToggleGroupItem>
+          <ToggleGroupItem value="triage">
+            <KanbanIcon />
+            Triage
+          </ToggleGroupItem>
+          <ToggleGroupItem value="timeline">
+            <ClockIcon />
             Timeline
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            className="h-6 gap-1.5 px-2 font-mono text-[11px]"
-            onClick={() => toggleDropPad(true)}
-            title="Show the Drop Pad system region (⌃⌥D)"
-          >
-            <FolderInputIcon className="size-3.5" />
-            Drop Pad (⌃⌥D)
-          </Button>
-        </div>
-      </header>
+          </ToggleGroupItem>
+        </ToggleGroup>
+        {notice && (
+          <Badge size="xs" tone="success">
+            {notice}
+          </Badge>
+        )}
+      </ViewHeader>
 
       {/* Main Content Canvas */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-x-none p-4">
@@ -1054,7 +1031,7 @@ export function AlignWorkbench({
               <EmptyTitle>No alignment proposals</EmptyTitle>
               <EmptyDescription>
                 Ask an agent to propose an architecture flow, bucket triage, or phased timeline with{" "}
-                <code>align_propose</code>.
+                <Identifier>align_propose</Identifier>.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -1067,7 +1044,6 @@ export function AlignWorkbench({
                   key={p.id}
                   size="xs"
                   variant={p.id === activeProposal?.id ? "secondary" : "outline"}
-                  className="h-6 font-mono text-[11px]"
                   onClick={() => {
                     setSelectedProposalId(p.id)
                     setMode(p.subtype)
@@ -1078,12 +1054,7 @@ export function AlignWorkbench({
               ))}
             </div>
             {settledProposalsCount > 0 && (
-              <Button
-                size="xs"
-                variant={showDone ? "secondary" : "ghost"}
-                className="h-6 font-mono text-[11px]"
-                onClick={() => setShowDone((v) => !v)}
-              >
+              <Button size="xs" variant={showDone ? "secondary" : "ghost"} onClick={() => setShowDone((v) => !v)}>
                 Show done ({settledProposalsCount})
               </Button>
             )}
@@ -1093,13 +1064,10 @@ export function AlignWorkbench({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/80 bg-card/80 px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge
-                  variant="outline"
-                  className={`font-mono text-[10px] uppercase ${statusBadgeTone(activeProposal.status)}`}
-                >
+                <Badge size="xs" variant="outline" tone={statusBadgeTone(activeProposal.status)}>
                   {activeProposal.status.replace("_", " ")}
                 </Badge>
-                <span className="font-mono text-[11px] text-muted-foreground">
+                <span className="type-label text-muted-foreground">
                   Rev #{activeProposal.revision} · Proposed by {activeProposal.author}
                 </span>
                 <ObjectActionsMenu
@@ -1111,35 +1079,25 @@ export function AlignWorkbench({
                   }}
                 />
               </div>
-              <h2 className="font-bold text-base text-foreground tracking-tight">{activeProposal.title}</h2>
-              <p className="text-muted-foreground text-xs">{activeProposal.summary}</p>
+              <h2 className="type-body text-foreground ">{activeProposal.title}</h2>
+              <p className="text-muted-foreground type-chrome">{activeProposal.summary}</p>
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 gap-1 text-xs"
-                onClick={() => decideProposal("parked")}
-              >
+              <Button size="sm" variant="outline" className=" gap-1 " onClick={() => decideProposal("parked")}>
                 <PauseCircleIcon className="size-3.5" />
                 Park
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 gap-1 text-xs"
+                className=" gap-1 "
                 onClick={() => decideProposal("changes_requested")}
               >
                 <GitBranchIcon className="size-3.5" />
                 Save Draft Revision
               </Button>
-              <Button
-                size="sm"
-                variant="default"
-                className="h-7 gap-1 text-xs"
-                onClick={() => decideProposal("approved")}
-              >
+              <Button size="sm" variant="default" className=" gap-1 " onClick={() => decideProposal("approved")}>
                 <CheckCircle2Icon className="size-3.5" />
                 Approve &amp; Save Reference
               </Button>
@@ -1154,13 +1112,14 @@ export function AlignWorkbench({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/20 px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Input
+                  controlSize="xs"
                   value={newNodeLabel}
                   onChange={(e) => setNewNodeLabel(e.target.value)}
                   placeholder="Add component node (e.g. Gatecrasher Verifier)…"
-                  className="h-7 w-56 text-xs"
+                  className=" w-56 "
                 />
                 <Select value={newNodeKind} onValueChange={(v) => v && setNewNodeKind(v as ArchNode["kind"])}>
-                  <SelectTrigger size="sm" className="h-7 w-28 font-mono text-xs" aria-label="Node kind">
+                  <SelectTrigger size="sm" className="h-7 w-28 " aria-label="Node kind">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1172,7 +1131,7 @@ export function AlignWorkbench({
                   </SelectContent>
                 </Select>
                 <Select value={newNodeLane} onValueChange={(v) => v && setNewNodeLane(v as ArchNode["lane"])}>
-                  <SelectTrigger size="sm" className="h-7 w-32 font-mono text-xs" aria-label="Architecture lane">
+                  <SelectTrigger size="sm" className="h-7 w-32 " aria-label="Architecture lane">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1211,7 +1170,6 @@ export function AlignWorkbench({
                   size="xs"
                   variant={showDiffHighlight ? "secondary" : "outline"}
                   onClick={() => setShowDiffHighlight((v) => !v)}
-                  className="font-mono text-[11px]"
                 >
                   {showDiffHighlight ? "✓ Highlighting Proposed Diffs" : "Show Proposed Diffs"}
                 </Button>
@@ -1235,12 +1193,12 @@ export function AlignWorkbench({
                   >
                     <div className="flex items-center justify-between border-b border-border/60 pb-2">
                       <div>
-                        <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                          {lane.title}
+                        <h3>
+                          <SectionLabel>{lane.title}</SectionLabel>
                         </h3>
-                        <p className="font-mono text-[10.5px] text-muted-foreground">{lane.subtitle}</p>
+                        <p className="type-label text-muted-foreground">{lane.subtitle}</p>
                       </div>
-                      <Badge variant="secondary" className="font-mono text-[10px]">
+                      <Badge size="xs" variant="secondary">
                         {laneNodes.length}
                       </Badge>
                     </div>
@@ -1263,14 +1221,15 @@ export function AlignWorkbench({
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex min-w-0 flex-col">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-semibold text-foreground text-xs">{node.label}</span>
-                                  <Badge variant="outline" className="h-4 px-1 font-mono text-[9px] uppercase">
+                                  <span className="text-foreground type-chrome">{node.label}</span>
+                                  <Badge size="xs" variant="outline" className="  uppercase">
                                     {node.kind}
                                   </Badge>
                                   {showDiffHighlight && node.diff && node.diff !== "unchanged" && (
                                     <Badge
+                                      size="xs"
                                       variant="outline"
-                                      className={`h-4 px-1 font-mono text-[9px] ${
+                                      className={`  ${
                                         node.diff === "added"
                                           ? "border-success/40 bg-success/15 text-success"
                                           : "border-primary/40 bg-primary/15 text-primary"
@@ -1281,7 +1240,7 @@ export function AlignWorkbench({
                                   )}
                                 </div>
                                 {node.subtitle && (
-                                  <span className="font-mono text-[10.5px] text-muted-foreground">{node.subtitle}</span>
+                                  <span className="type-label text-muted-foreground">{node.subtitle}</span>
                                 )}
                               </div>
 
@@ -1298,11 +1257,7 @@ export function AlignWorkbench({
                                     }))
                                   }
                                 >
-                                  <SelectTrigger
-                                    size="sm"
-                                    className="h-5 w-20 px-1.5 font-mono text-[9.5px]"
-                                    aria-label="Move node lane"
-                                  >
+                                  <SelectTrigger size="sm" className="h-5 w-20 px-1.5 " aria-label="Move node lane">
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
@@ -1311,10 +1266,9 @@ export function AlignWorkbench({
                                     <SelectItem value="fabric">fabric</SelectItem>
                                   </SelectContent>
                                 </Select>
-                                <Button
+                                <IconButton
                                   size="icon-xs"
-                                  variant="ghost"
-                                  className="size-5 text-muted-foreground hover:text-destructive"
+                                  variant="chrome-icon"
                                   onClick={() =>
                                     updateProposal(activeProposal.id, (p) => ({
                                       ...p,
@@ -1325,30 +1279,25 @@ export function AlignWorkbench({
                                     }))
                                   }
                                   title="Remove node"
-                                  aria-label={`Remove ${node.label}`}
-                                >
-                                  <Trash2Icon className="size-3" />
-                                </Button>
+                                  label={`Remove ${node.label}`}
+                                  icon={<Trash2Icon className="size-3" />}
+                                />
                               </div>
                             </div>
 
                             {node.note && (
-                              <p className="rounded-sm border-l-2 border-primary/50 bg-background/60 px-2 py-1 text-[11px] text-foreground/90">
+                              <p className="rounded-sm border-l-2 border-primary/50 bg-background/60 px-2 py-1 type-label text-foreground/90">
                                 {node.note}
                               </p>
                             )}
 
                             {outgoing.length > 0 && (
                               <div className="flex flex-wrap items-center gap-1 border-t border-border/50 pt-1.5">
-                                <span className="font-mono text-[9.5px] text-muted-foreground">Flows to:</span>
+                                <span className="type-label text-muted-foreground">Flows to:</span>
                                 {outgoing.map((edge) => {
                                   const target = (activeProposal.archNodes ?? []).find((n) => n.id === edge.to)
                                   return (
-                                    <Badge
-                                      key={edge.id}
-                                      variant="outline"
-                                      className="h-4 gap-1 px-1.5 font-mono text-[9.5px] text-primary"
-                                    >
+                                    <Badge size="xs" key={edge.id} variant="outline" className=" gap-1  text-primary">
                                       <ArrowRightIcon className="size-2.5" />
                                       {target?.label ?? edge.to}
                                       {edge.label ? ` (${edge.label})` : ""}
@@ -1375,10 +1324,11 @@ export function AlignWorkbench({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/20 px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Input
+                  controlSize="xs"
                   value={newTriageTitle}
                   onChange={(e) => setNewTriageTitle(e.target.value)}
                   placeholder="Add item to triage pool…"
-                  className="h-7 w-60 text-xs"
+                  className=" w-60 "
                 />
                 <Button
                   size="xs"
@@ -1404,10 +1354,11 @@ export function AlignWorkbench({
 
               <div className="flex items-center gap-2">
                 <Input
+                  controlSize="xs"
                   value={newBucketTitle}
                   onChange={(e) => setNewBucketTitle(e.target.value)}
                   placeholder="New bucket container…"
-                  className="h-7 w-48 text-xs"
+                  className=" w-48 "
                 />
                 <Button
                   size="xs"
@@ -1472,21 +1423,21 @@ export function AlignWorkbench({
                   >
                     <div className="flex items-center justify-between border-b border-border/60 pb-2">
                       <div className="min-w-0">
-                        <h3 className="truncate font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                          {bucket.title}
+                        <h3 className="truncate">
+                          <SectionLabel>{bucket.title}</SectionLabel>
                         </h3>
                         {bucket.subtitle && (
-                          <p className="truncate font-mono text-[10.5px] text-muted-foreground">{bucket.subtitle}</p>
+                          <p className="truncate type-label text-muted-foreground">{bucket.subtitle}</p>
                         )}
                       </div>
-                      <Badge variant="secondary" className="font-mono text-[10px]">
+                      <Badge size="xs" variant="secondary">
                         {items.length}
                       </Badge>
                     </div>
 
                     <div className="flex flex-1 flex-col gap-2">
                       {items.length === 0 ? (
-                        <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-border/60 p-4 text-center font-mono text-[11px] text-muted-foreground">
+                        <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-border/60 p-4 text-center type-label text-muted-foreground">
                           Drag items here
                         </div>
                       ) : (
@@ -1517,27 +1468,27 @@ export function AlignWorkbench({
                               }`}
                             >
                               <div className="flex items-start justify-between gap-1.5">
-                                <span className="font-semibold text-foreground text-xs leading-snug">{item.title}</span>
+                                <span className="text-foreground type-chrome ">{item.title}</span>
                                 {item.disposition !== "active" && (
-                                  <Badge variant="outline" className="h-4 shrink-0 px-1 font-mono text-[9px] uppercase">
+                                  <Badge size="xs" variant="outline" className=" shrink-0  uppercase">
                                     {item.disposition}
                                   </Badge>
                                 )}
                               </div>
 
                               {item.summary && (
-                                <p className="line-clamp-2 text-[11px] text-muted-foreground leading-snug">
+                                <p className="line-clamp-2 type-label text-muted-foreground ">
                                   <CiteText text={item.summary} />
                                 </p>
                               )}
 
                               {proposedBucket && item.bucketId !== proposedBucket.id && (
-                                <div className="flex items-center justify-between rounded-sm border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
-                                  <span className="truncate font-mono">Agent proposed → {proposedBucket.title}</span>
+                                <div className="flex items-center justify-between rounded-sm border border-primary/30 bg-primary/10 px-1.5 py-0.5 type-label text-primary">
+                                  <span className="truncate ">Agent proposed → {proposedBucket.title}</span>
                                   <Button
                                     size="xs"
                                     variant="ghost"
-                                    className="h-4 px-1 font-mono text-[9.5px] text-primary"
+                                    className="  text-primary"
                                     onClick={() =>
                                       updateProposal(activeProposal.id, (p) => ({
                                         ...p,
@@ -1565,11 +1516,7 @@ export function AlignWorkbench({
                                     }))
                                   }
                                 >
-                                  <SelectTrigger
-                                    size="sm"
-                                    className="h-5 w-28 px-1.5 font-mono text-[9.5px]"
-                                    aria-label="Target bucket"
-                                  >
+                                  <SelectTrigger size="sm" className="h-5 w-28 px-1.5 " aria-label="Target bucket">
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
@@ -1582,10 +1529,9 @@ export function AlignWorkbench({
                                 </Select>
 
                                 <div className="flex items-center gap-0.5">
-                                  <Button
+                                  <IconButton
                                     size="icon-xs"
-                                    variant="ghost"
-                                    className="size-5 text-muted-foreground hover:text-warning"
+                                    variant="chrome-icon"
                                     title={item.disposition === "deferred" ? "Restore active" : "Defer item"}
                                     onClick={() =>
                                       updateProposal(activeProposal.id, (p) => ({
@@ -1600,13 +1546,12 @@ export function AlignWorkbench({
                                         ),
                                       }))
                                     }
-                                  >
-                                    <ClockIcon className="size-3" />
-                                  </Button>
-                                  <Button
+                                    label={item.disposition === "deferred" ? "Restore active" : "Defer item"}
+                                    icon={<ClockIcon className="size-3" />}
+                                  />
+                                  <IconButton
                                     size="icon-xs"
-                                    variant="ghost"
-                                    className="size-5 text-muted-foreground hover:text-primary"
+                                    variant="chrome-icon"
                                     title={item.disposition === "parked" ? "Restore active" : "Park item"}
                                     onClick={() =>
                                       updateProposal(activeProposal.id, (p) => ({
@@ -1618,13 +1563,12 @@ export function AlignWorkbench({
                                         ),
                                       }))
                                     }
-                                  >
-                                    <ArchiveIcon className="size-3" />
-                                  </Button>
-                                  <Button
+                                    label={item.disposition === "parked" ? "Restore active" : "Park item"}
+                                    icon={<ArchiveIcon className="size-3" />}
+                                  />
+                                  <IconButton
                                     size="icon-xs"
-                                    variant="ghost"
-                                    className="size-5 text-muted-foreground hover:text-destructive"
+                                    variant="chrome-icon"
                                     title={item.disposition === "removed" ? "Restore item" : "Remove item"}
                                     onClick={() =>
                                       updateProposal(activeProposal.id, (p) => ({
@@ -1639,9 +1583,9 @@ export function AlignWorkbench({
                                         ),
                                       }))
                                     }
-                                  >
-                                    <XCircleIcon className="size-3" />
-                                  </Button>
+                                    label={item.disposition === "removed" ? "Restore item" : "Remove item"}
+                                    icon={<XCircleIcon className="size-3" />}
+                                  />
                                 </div>
                               </div>
                             </div>
@@ -1661,10 +1605,11 @@ export function AlignWorkbench({
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-muted/20 px-3 py-2">
               <Input
+                controlSize="xs"
                 value={newStepTitle}
                 onChange={(e) => setNewStepTitle(e.target.value)}
                 placeholder="Add milestone or plan step to Phase 1…"
-                className="h-7 w-72 text-xs"
+                className=" w-72 "
               />
               <Button
                 size="xs"
@@ -1689,7 +1634,7 @@ export function AlignWorkbench({
                 <PlusIcon className="size-3" />
                 Add Timeline Step
               </Button>
-              <span className="ml-auto font-mono text-[11px] text-muted-foreground">
+              <span className="ml-auto type-label text-muted-foreground">
                 Drag steps between phases or reorder with arrows
               </span>
             </div>
@@ -1730,19 +1675,19 @@ export function AlignWorkbench({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-border/70 pb-2.5">
                       <div className="flex items-center gap-2.5">
-                        <span className="flex size-6 items-center justify-center rounded-full border border-primary/40 bg-primary/15 font-mono text-xs font-bold text-primary">
+                        <span className="flex size-6 items-center justify-center rounded-full border border-primary/40 bg-primary/15 type-chrome text-primary">
                           {pIdx + 1}
                         </span>
                         <div>
-                          <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                            {phase.title}
+                          <h3>
+                            <SectionLabel>{phase.title}</SectionLabel>
                           </h3>
-                          <p className="font-mono text-[10.5px] text-muted-foreground">
+                          <p className="type-label text-muted-foreground">
                             {phase.window} · {phase.subtitle}
                           </p>
                         </div>
                       </div>
-                      <Badge variant="secondary" className="font-mono text-[10px]">
+                      <Badge size="xs" variant="secondary">
                         {steps.length} steps
                       </Badge>
                     </div>
@@ -1781,19 +1726,19 @@ export function AlignWorkbench({
                             />
                             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-semibold text-foreground text-xs">{step.title}</span>
+                                <span className="text-foreground type-chrome">{step.title}</span>
                                 {step.ref && (
-                                  <span className="font-mono text-[10.5px] text-primary">
+                                  <span className="type-label text-primary">
                                     <CiteText text={step.ref} />
                                   </span>
                                 )}
                                 {step.owner && (
-                                  <Badge variant="outline" className="h-4 px-1.5 font-mono text-[9.5px]">
+                                  <Badge size="xs" variant="outline">
                                     {step.owner}
                                   </Badge>
                                 )}
                               </div>
-                              <p className="text-[11px] text-muted-foreground">
+                              <p className="type-label text-muted-foreground">
                                 <CiteText text={step.summary} />
                               </p>
                             </div>
@@ -1812,11 +1757,7 @@ export function AlignWorkbench({
                                 }))
                               }
                             >
-                              <SelectTrigger
-                                size="sm"
-                                className="h-6 w-28 font-mono text-[10px]"
-                                aria-label="Step status"
-                              >
+                              <SelectTrigger size="sm" className="h-6 w-28 " aria-label="Step status">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -1840,11 +1781,7 @@ export function AlignWorkbench({
                                 }))
                               }
                             >
-                              <SelectTrigger
-                                size="sm"
-                                className="h-6 w-28 font-mono text-[10px]"
-                                aria-label="Move to phase"
-                              >
+                              <SelectTrigger size="sm" className="h-6 w-28 " aria-label="Move to phase">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -1856,10 +1793,9 @@ export function AlignWorkbench({
                               </SelectContent>
                             </Select>
 
-                            <Button
+                            <IconButton
                               size="icon-xs"
-                              variant="ghost"
-                              className="size-6"
+                              variant="chrome-icon"
                               disabled={sIdx === 0}
                               title="Move step up"
                               onClick={() =>
@@ -1874,13 +1810,12 @@ export function AlignWorkbench({
                                   return { ...p, timelineSteps: all }
                                 })
                               }
-                            >
-                              <ArrowUpIcon className="size-3" />
-                            </Button>
-                            <Button
+                              label="Move step up"
+                              icon={<ArrowUpIcon className="size-3" />}
+                            />
+                            <IconButton
                               size="icon-xs"
-                              variant="ghost"
-                              className="size-6"
+                              variant="chrome-icon"
                               disabled={sIdx === steps.length - 1}
                               title="Move step down"
                               onClick={() =>
@@ -1895,9 +1830,9 @@ export function AlignWorkbench({
                                   return { ...p, timelineSteps: all }
                                 })
                               }
-                            >
-                              <ArrowDownIcon className="size-3" />
-                            </Button>
+                              label="Move step down"
+                              icon={<ArrowDownIcon className="size-3" />}
+                            />
                           </div>
                         </div>
                       ))}
@@ -1915,9 +1850,9 @@ export function AlignWorkbench({
             {/* Left Rail: Collections / Drop Pads List */}
             <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/40 p-3 lg:col-span-4">
               <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                <span className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                  Drop Pads &amp; Collections ({dropPads.length})
-                </span>
+                <div>
+                  <SectionLabel>Drop Pads &amp; Collections ({dropPads.length})</SectionLabel>
+                </div>
               </div>
 
               <div className="flex flex-col gap-1.5">
@@ -1926,35 +1861,35 @@ export function AlignWorkbench({
                     key={pad.id}
                     variant="ghost"
                     onClick={() => setSelectedPadId(pad.id)}
-                    className={`h-auto min-w-0 w-full flex-col items-start justify-start gap-1 overflow-hidden rounded-md border p-2.5 text-left whitespace-normal ${
+                    className={`h-auto min-w-0 w-full flex-col items-start justify-start gap-1 overflow-hidden  border  text-left whitespace-normal ${
                       pad.id === activePad.id
                         ? "border-primary/50 bg-primary/10 shadow-[inset_2px_0_0_var(--color-primary)]"
                         : "border-border/60 bg-background/40 hover:border-border"
                     }`}
                   >
                     <div className="flex min-w-0 w-full items-center justify-between gap-2">
-                      <span className="min-w-0 flex-1 truncate font-semibold text-foreground text-xs">{pad.title}</span>
-                      <Badge variant="outline" className="h-4 shrink-0 px-1 font-mono text-[9px] uppercase">
+                      <span className="min-w-0 flex-1 truncate text-foreground type-chrome">{pad.title}</span>
+                      <Badge size="xs" variant="outline" className=" shrink-0  uppercase">
                         {pad.mode === "collection" ? "collection" : pad.operation}
                       </Badge>
                     </div>
-                    <p className="w-full line-clamp-2 break-words font-normal text-[11px] text-muted-foreground leading-snug">
-                      {pad.summary}
-                    </p>
-                    <span className="font-mono text-[10px] text-primary">{pad.items.length} items on pad</span>
+                    <p className="w-full line-clamp-2 break-words type-label text-muted-foreground ">{pad.summary}</p>
+                    <span className="type-label text-primary">{pad.items.length} items on pad</span>
                   </Button>
                 ))}
               </div>
 
               {/* Create New Drop Pad */}
               <div className="mt-auto flex flex-col gap-1.5 border-t border-border/60 pt-2.5">
-                <span className="font-mono text-[10px] text-muted-foreground uppercase">New Collection / Drop Pad</span>
+                <div>
+                  <SectionLabel>New Collection / Drop Pad</SectionLabel>
+                </div>
                 <div className="flex items-center gap-1.5">
                   <Input
+                    controlSize="xs"
                     value={newPadTitle}
                     onChange={(e) => setNewPadTitle(e.target.value)}
                     placeholder="Collection title…"
-                    className="h-7 text-xs"
                   />
                   <Button
                     size="xs"
@@ -2010,12 +1945,12 @@ export function AlignWorkbench({
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="font-bold text-base text-foreground">{activePad.title}</h2>
-                    <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                    <h2 className="type-body text-foreground">{activePad.title}</h2>
+                    <Badge size="xs" variant="outline" className="uppercase">
                       droppad:{activePad.id}
                     </Badge>
                   </div>
-                  <p className="text-muted-foreground text-xs">{activePad.summary}</p>
+                  <p className="text-muted-foreground type-chrome">{activePad.summary}</p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -2030,7 +1965,7 @@ export function AlignWorkbench({
                       }))
                     }
                   >
-                    <SelectTrigger size="sm" className="h-7 w-40 font-mono text-xs" aria-label="Drop pad mode">
+                    <SelectTrigger size="sm" className="h-7 w-40 " aria-label="Drop pad mode">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -2043,7 +1978,7 @@ export function AlignWorkbench({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 gap-1 text-xs"
+                    className=" gap-1 "
                     onClick={() => {
                       const bundle = [
                         `# Drop Pad Collection: ${activePad.title} (droppad:${activePad.id})`,
@@ -2062,7 +1997,7 @@ export function AlignWorkbench({
                     <Button
                       size="sm"
                       variant="default"
-                      className="h-7 gap-1 text-xs"
+                      className=" gap-1 "
                       onClick={() => {
                         if (isLive) {
                           void (
@@ -2107,14 +2042,17 @@ export function AlignWorkbench({
               </div>
 
               {/* Target Destination Directory Bar */}
-              <div className="flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-muted/20 px-3 py-2 text-xs">
-                <span className="font-mono text-[10.5px] font-semibold text-muted-foreground uppercase">
-                  {activePad.operation === "reference" ? "Collection Scope / Root:" : "Target Destination Folder:"}
-                </span>
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-muted/20 px-3 py-2 type-chrome">
+                <div>
+                  <SectionLabel>
+                    {activePad.operation === "reference" ? "Collection Scope / Root:" : "Target Destination Folder:"}
+                  </SectionLabel>
+                </div>
                 <Input
+                  controlSize="xs"
                   value={activePad.targetDir}
                   onChange={(e) => updatePad(activePad.id, (d) => ({ ...d, targetDir: e.target.value }))}
-                  className="h-7 flex-1 font-mono text-xs"
+                  className=" flex-1 "
                 />
               </div>
 
@@ -2211,27 +2149,28 @@ export function AlignWorkbench({
               >
                 <FolderInputIcon className="size-6 text-primary" />
                 <div>
-                  <p className="font-semibold text-foreground text-xs">
-                    Drop Files, Folders, or Surface References Here
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-foreground type-chrome">Drop Files, Folders, or Surface References Here</p>
+                  <p className="type-label text-muted-foreground">
                     Drag files from Finder/Files or add a file path / Cite reference (e.g.{" "}
-                    <code className="font-mono">registry:project:surface</code>,{" "}
-                    <code className="font-mono">ops:...</code>, <code className="font-mono">/path/to/file</code>) below
+                    <Identifier className="type-identifier ">registry:project:surface</Identifier>,{" "}
+                    <Identifier className="type-identifier ">ops:...</Identifier>,{" "}
+                    <Identifier className="type-identifier ">/path/to/file</Identifier>) below
                   </p>
                 </div>
                 <div className="mt-1 flex w-full max-w-xl flex-wrap items-center gap-1.5">
                   <Input
+                    controlSize="xs"
                     value={newDropPath}
                     onChange={(e) => setNewDropPath(e.target.value)}
                     placeholder="File path or ref (e.g. /workspace/example/... or registry:project:surface)"
-                    className="h-7 flex-1 font-mono text-xs"
+                    className=" flex-1 "
                   />
                   <Input
+                    controlSize="xs"
                     value={newDropLabel}
                     onChange={(e) => setNewDropLabel(e.target.value)}
                     placeholder="Label (optional)"
-                    className="h-7 w-44 text-xs"
+                    className=" w-44 "
                   />
                   <Button
                     size="xs"
@@ -2275,21 +2214,21 @@ export function AlignWorkbench({
                       startCardDrag(e, "application/x-surface-droppad-item", item.pathOrRef, item.label, item.kind)
                     }
                     style={{ contain: "paint" }}
-                    className="relative isolate flex cursor-grab select-none flex-wrap items-center justify-between gap-2 overflow-hidden rounded-md border border-border/75 bg-card/80 px-3 py-2 text-xs active:cursor-grabbing"
+                    className="relative isolate flex cursor-grab select-none flex-wrap items-center justify-between gap-2 overflow-hidden rounded-md border border-border/75 bg-card/80 px-3 py-2 type-chrome active:cursor-grabbing"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                       <FileIcon className="size-4 shrink-0 text-primary" />
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate font-semibold text-foreground">{item.label}</span>
-                          <Badge variant="outline" className="h-4 px-1 font-mono text-[9px] uppercase">
+                          <Badge size="xs" variant="outline" className="  uppercase">
                             {item.kind}
                           </Badge>
                           {item.sizeOrMeta && (
-                            <span className="font-mono text-[10px] text-muted-foreground">{item.sizeOrMeta}</span>
+                            <span className="type-label text-muted-foreground">{item.sizeOrMeta}</span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-1.5 type-label text-muted-foreground">
                           <span className="min-w-0 truncate">
                             <CiteText text={item.pathOrRef} />
                           </span>
@@ -2305,8 +2244,9 @@ export function AlignWorkbench({
 
                     <div className="flex shrink-0 items-center gap-1.5">
                       <Badge
+                        size="xs"
                         variant="outline"
-                        className={`h-4 px-1.5 font-mono text-[9.5px] ${
+                        className={`  ${
                           item.status !== "staged"
                             ? "border-success/40 bg-success/10 text-success"
                             : "text-muted-foreground"
@@ -2314,10 +2254,9 @@ export function AlignWorkbench({
                       >
                         {item.status}
                       </Badge>
-                      <Button
+                      <IconButton
                         size="icon-xs"
-                        variant="ghost"
-                        className="size-6 text-muted-foreground hover:text-destructive"
+                        variant="chrome-icon"
                         onClick={() =>
                           updatePad(activePad.id, (d) => ({
                             ...d,
@@ -2325,9 +2264,9 @@ export function AlignWorkbench({
                           }))
                         }
                         title="Remove from Drop Pad"
-                      >
-                        <Trash2Icon className="size-3.5" />
-                      </Button>
+                        label="Remove from Drop Pad"
+                        icon={<Trash2Icon className="size-3.5" />}
+                      />
                     </div>
                   </div>
                 ))}
@@ -2365,7 +2304,7 @@ export function AlignProposalCardRenderer({ card, respond: send }: CardRendererP
       title={card.title || "Visual Alignment Proposal"}
       meta={
         <>
-          <Badge variant="outline" className="border-primary/40 bg-primary/10 font-mono text-[10px] text-primary">
+          <Badge size="xs" variant="outline" className="border-primary/40 bg-primary/10 text-primary">
             {subtype}
           </Badge>
           <CardStatus state={state} />

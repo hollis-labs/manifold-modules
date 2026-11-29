@@ -19,6 +19,8 @@
 import { type DragEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { DockHandle } from "@/components/ui/dock-handle"
+import { DropZone } from "@/components/ui/drop-zone"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,7 +28,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { IconButton } from "@/components/ui/icon-button"
 import { Input } from "@/components/ui/input"
+import { Item } from "@/components/ui/item"
 import { detectRefs } from "../cite/core/index"
 import { openCite, registry } from "../cite/store"
 import { iconFor } from "../cite/ui"
@@ -355,7 +359,7 @@ export function DropPadBarButton({ status }: { status: DropPadStatus }) {
       }}
     >
       {showCount && (
-        <Badge variant="secondary" className="h-4 px-1 font-mono text-[10px] leading-none">
+        <Badge size="xs" variant="secondary">
           {status.count > 99 ? "99+" : status.count}
         </Badge>
       )}
@@ -891,20 +895,15 @@ export function DropPadOverlay({
     if (place.dock && !narrow) {
       const dockClass =
         place.dock === "right"
-          ? "top-[40%] right-0 h-auto w-[22px] flex-col rounded-l-[6px] rounded-r-none border-r-0 px-0 py-[10px] [writing-mode:vertical-rl]"
+          ? "top-[40%] right-0"
           : place.dock === "left"
-            ? "top-[40%] left-0 h-auto w-[22px] flex-col rounded-r-[6px] rounded-l-none border-l-0 px-0 py-[10px] [writing-mode:vertical-rl]"
-            : "bottom-0 left-[46%] h-[22px] w-auto flex-row rounded-t-[6px] rounded-b-none border-b-0 px-3 py-0"
+            ? "top-[40%] left-0"
+            : "bottom-0 left-[46%]"
       return (
-        <Button
-          ref={padRef as unknown as React.RefObject<HTMLButtonElement>}
-          type="button"
-          variant="ghost"
-          size="xs"
+        <div
+          ref={padRef as unknown as React.RefObject<HTMLDivElement>}
           data-slot="droppad-handle"
-          aria-label={`Open the Drop Pad, ${items.length} items`}
           title="Open the Drop Pad"
-          onClick={() => updatePlace((prev) => ({ ...prev, hidden: false, open: true }))}
           onDragOver={(e) => {
             e.preventDefault()
             if (!hoverOpenTimer.current) {
@@ -921,15 +920,18 @@ export function DropPadOverlay({
             }
           }}
           onDrop={handleDrop}
-          className={`absolute z-40 flex items-center gap-1.5 border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_9%)] font-mono text-[11px] font-semibold transition-transform hover:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_12%)] ${dockClass} ${
-            hot
-              ? "scale-[1.08] border-primary text-primary shadow-[var(--glow)]"
-              : "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))] text-muted-foreground hover:text-foreground"
-          }`}
+          className={`absolute z-40 flex items-center gap-1 border border-border bg-card shadow-surface-popover ${dockClass}`}
         >
-          <Icon name="folder-down" size={14} className="shrink-0 text-chart-2" />
-          <span>{hot ? "Drop here" : `Drop Pad · ${items.length}`}</span>
-        </Button>
+          <DockHandle
+            side={place.dock}
+            expanded={false}
+            label={`Open the Drop Pad, ${items.length} items`}
+            onToggle={() => updatePlace((prev) => ({ ...prev, hidden: false, open: true }))}
+          />
+          <Badge size="xs" tone={hot ? "attention" : "neutral"}>
+            {items.length}
+          </Badge>
+        </div>
       )
     }
 
@@ -970,7 +972,7 @@ export function DropPadOverlay({
           }
         }}
         onDrop={handleDrop}
-        className={`absolute z-40 inline-flex h-[34px] min-w-[38px] items-center gap-1.5 rounded-[6px] border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_9%)] px-[9px] font-mono text-[12px] font-semibold shadow-[0_8px_20px_rgba(0,0,0,0.5)] transition-transform hover:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_12%)] ${
+        className={`absolute z-40 inline-flex  min-w-[38px] items-center gap-1.5  border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_9%)]  shadow-surface-overlay transition-transform hover:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_12%)] ${
           hot
             ? "scale-[1.08] border-primary text-primary shadow-[var(--glow)]"
             : "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))] text-foreground"
@@ -993,8 +995,6 @@ export function DropPadOverlay({
         : place.dock === "bottom"
           ? "right-[10px] bottom-[10px] left-[10px] h-[190px] w-auto flex-row"
           : "w-[300px] max-h-[min(460px,calc(100%-16px))] flex-col"
-
-  const ringColor = dragOver ? "var(--primary)" : "var(--chart-2)"
 
   return (
     <>
@@ -1069,6 +1069,7 @@ export function DropPadOverlay({
         className={`absolute z-40 flex outline-none ${containerPosClass}`}
       >
         <Input
+          controlSize="xs"
           ref={fileInputRef}
           type="file"
           multiple
@@ -1091,28 +1092,27 @@ export function DropPadOverlay({
         {/* Main Pad Box: opaque surface, 6px corner radius */}
         <div
           data-slot="droppad-box"
-          className={`relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_7%)] shadow-[0_16px_40px_rgba(0,0,0,0.55)] ${
+          className={`relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_7%)] shadow-surface-overlay ${
             narrow ? "rounded-t-[8px]" : "rounded-[6px]"
           } ${
             dragOver
-              ? "border-primary shadow-[var(--glow),0_16px_40px_rgba(0,0,0,0.55)]"
+              ? "border-primary shadow-surface-overlay"
               : "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))]"
           }`}
         >
           {/* Header: 32px tall, padding 0 4px 0 2px */}
-          <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border pr-1 pl-0.5 font-mono text-[12px]">
+          <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border pr-1 pl-0.5 type-chrome">
             {!narrow && (
-              <Button
+              <IconButton
                 type="button"
-                variant="ghost"
+                variant="chrome-icon"
                 size="icon-xs"
-                aria-label="Move the Drop Pad. Drag to an edge to dock."
                 title="Drag to move. Drag to an edge to dock."
                 onPointerDown={(e) => startDragMove(e, false)}
-                className="grid h-[26px] w-5 shrink-0 cursor-grab place-items-center rounded-[4px] p-0 text-muted-foreground hover:bg-transparent hover:text-foreground active:cursor-grabbing"
-              >
-                <Icon name="grip-vertical" size={14} />
-              </Button>
+                className="grid shrink-0 cursor-grab place-items-center active:cursor-grabbing"
+                label="Move the Drop Pad. Drag to an edge to dock."
+                icon={<Icon name="grip-vertical" size={14} />}
+              />
             )}
 
             <DropdownMenu>
@@ -1123,7 +1123,7 @@ export function DropPadOverlay({
                     variant="ghost"
                     size="xs"
                     aria-label={`Pad: ${activePad.title}. Switch pad`}
-                    className="inline-flex h-5 items-center gap-1 rounded-[4px] px-1.5 py-[3px] font-mono text-[12px] leading-none font-semibold text-foreground hover:bg-accent"
+                    className="inline-flex  items-center gap-1    text-foreground hover:bg-accent"
                   >
                     <Icon name="folder-down" size={14} className="shrink-0 text-chart-2" />
                     <span className="max-w-32 truncate">{activePad.title}</span>
@@ -1136,7 +1136,7 @@ export function DropPadOverlay({
                   <DropdownMenuItem key={p.id} onClick={() => updatePlace((prev) => ({ ...prev, activePadId: p.id }))}>
                     <Icon name="folder-down" size={13} className="text-chart-2" />
                     <span className="flex-1 truncate">{p.title}</span>
-                    <Badge variant="secondary" className="ml-2 h-4 px-1 font-mono text-[10px]">
+                    <Badge size="xs" variant="secondary" className="ml-2   ">
                       {p.items?.length ?? 0}
                     </Badge>
                   </DropdownMenuItem>
@@ -1155,9 +1155,10 @@ export function DropPadOverlay({
             </DropdownMenu>
 
             <Badge
+              size="xs"
               variant="outline"
               data-slot="droppad-count"
-              className="h-[18px] rounded-[4px] border-border bg-transparent px-1.5 py-0 font-mono text-[10.5px] leading-none font-normal text-muted-foreground"
+              className="  border-border bg-transparent   text-muted-foreground"
             >
               {items.length}
             </Badge>
@@ -1166,16 +1167,15 @@ export function DropPadOverlay({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button
+                  <IconButton
                     type="button"
-                    variant="ghost"
+                    variant="chrome-icon"
                     size="icon-xs"
-                    aria-label="Pad actions"
                     title="Pad actions"
-                    className="size-6 shrink-0 rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground"
-                  >
-                    <Icon name="ellipsis" size={14} />
-                  </Button>
+                    className="shrink-0"
+                    label="Pad actions"
+                    icon={<Icon name="ellipsis" size={14} />}
+                  />
                 }
               />
               <DropdownMenuContent align="end" className="min-w-48">
@@ -1222,8 +1222,9 @@ export function DropPadOverlay({
                 <DropdownMenuItem
                   disabled={items.length === 0}
                   onClick={() => {
-                    void persistPadItems(activePad, [])
-                    showObjectActionToast(`Cleared ${activePad.title}`)
+                    void persistPadItems(activePad, []).then((saved) => {
+                      if (saved) showObjectActionToast(`Cleared ${activePad.title}`)
+                    })
                   }}
                 >
                   <Icon name="trash" size={13} />
@@ -1232,17 +1233,12 @@ export function DropPadOverlay({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Minimise the Drop Pad"
-              title="Minimise (Esc)"
-              onClick={() => updatePlace((prev) => ({ ...prev, open: false }))}
-              className="size-6 shrink-0 rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <Icon name="minus" size={14} />
-            </Button>
+            <DockHandle
+              side={place.dock || "bottom"}
+              expanded
+              label="Minimise the Drop Pad"
+              onToggle={() => updatePlace((prev) => ({ ...prev, open: false }))}
+            />
           </div>
 
           {/* Inline New Pad / Rename / Stage File Operations Bar */}
@@ -1255,11 +1251,11 @@ export function DropPadOverlay({
               }}
             >
               <Input
+                controlSize="xs"
                 autoFocus
                 value={newPadTitle}
                 onChange={(e) => setNewPadTitle(e.target.value)}
                 placeholder="New pad name…"
-                className="h-6 text-xs"
               />
               <Button size="xs" type="submit" disabled={!newPadTitle.trim()}>
                 Create
@@ -1279,11 +1275,11 @@ export function DropPadOverlay({
               }}
             >
               <Input
+                controlSize="xs"
                 autoFocus
                 value={renamePadTitle}
                 onChange={(e) => setRenamePadTitle(e.target.value)}
                 placeholder="Pad title…"
-                className="h-6 text-xs"
               />
               <Button size="xs" type="submit" disabled={!renamePadTitle.trim()}>
                 Save
@@ -1295,8 +1291,8 @@ export function DropPadOverlay({
           )}
 
           {stagingOps && (
-            <div className="flex flex-col gap-1.5 border-b border-border bg-muted/40 p-2 text-xs">
-              <div className="flex items-center justify-between font-mono text-[11px] font-semibold">
+            <div className="flex flex-col gap-1.5 border-b border-border bg-muted/40 p-2 type-chrome">
+              <div className="flex items-center justify-between type-label ">
                 <span>Stage file operations for Requests approval</span>
                 <Button size="icon-xs" variant="ghost" onClick={() => setStagingOps(false)}>
                   <Icon name="x" size={12} />
@@ -1318,10 +1314,11 @@ export function DropPadOverlay({
                   Move
                 </Button>
                 <Input
+                  controlSize="xs"
                   value={targetDir}
                   onChange={(e) => setTargetDir(e.target.value)}
                   placeholder="Target directory…"
-                  className="h-6 flex-1 font-mono text-xs"
+                  className=" flex-1 "
                 />
               </div>
               <div className="flex justify-end gap-1">
@@ -1351,7 +1348,9 @@ export function DropPadOverlay({
                 const by = typeof it.metadata?.by === "string" ? it.metadata.by : undefined
                 const selected = selectedItemId === it.id
                 return (
-                  <div
+                  <Item
+                    size="dense"
+                    selected={selected}
                     key={it.id}
                     role="option"
                     tabIndex={0}
@@ -1375,9 +1374,7 @@ export function DropPadOverlay({
                     onDoubleClick={() =>
                       openCite({ kind: it.kind === "file" ? "path" : "ref", canonical: it.ref_or_path })
                     }
-                    className={`group flex h-[38px] min-w-0 cursor-grab items-center gap-2 rounded-[4px] border bg-muted py-[5px] pr-1 pl-[7px] transition-colors ${
-                      isDockedBottom ? "w-60" : "w-full"
-                    } ${selected ? "border-primary/55" : "border-border/60 hover:border-border"}`}
+                    className={`group flex-nowrap cursor-grab ${isDockedBottom ? "w-60" : "w-full"}`}
                   >
                     {by ? (
                       <span title={`Added by ${by}`} className="shrink-0 text-chart-3">
@@ -1387,8 +1384,8 @@ export function DropPadOverlay({
                       <ItemKindIcon item={it} />
                     )}
                     <div className="flex min-w-0 flex-1 flex-col gap-0">
-                      <span className="truncate font-mono text-[12px] leading-[14px] text-foreground">{it.label}</span>
-                      <span className="truncate font-mono text-[10.5px] leading-[12px] text-muted-foreground">
+                      <span className="truncate type-chrome text-foreground">{it.label}</span>
+                      <span className="truncate type-label text-muted-foreground">
                         {by ? `added by ${by} · ` : ""}
                         {sub}
                       </span>
@@ -1408,32 +1405,30 @@ export function DropPadOverlay({
                         size="icon-xs"
                         className="size-[22px] rounded-[4px]"
                       />
-                      <Button
+                      <IconButton
                         type="button"
-                        variant="ghost"
+                        variant="chrome-icon"
                         size="icon-xs"
-                        className="size-[22px] rounded-[4px] text-muted-foreground hover:bg-destructive/20 hover:text-destructive"
-                        aria-label={`Remove ${it.label}`}
                         title="Remove (Del)"
                         onClick={(e) => {
                           e.stopPropagation()
                           void removeItem(it.id)
                         }}
-                      >
-                        <Icon name="x" size={14} />
-                      </Button>
+                        label={`Remove ${it.label}`}
+                        icon={<Icon name="x" size={14} />}
+                      />
                     </div>
-                  </div>
+                  </Item>
                 )
               })}
             </div>
           ) : (
             <div
-              className={`grid flex-1 place-content-center gap-1 px-3.5 py-4 text-center text-[12.5px] ${
+              className={`grid flex-1 place-content-center gap-1 px-3.5 py-4 text-center type-body ${
                 dragOver ? "text-foreground" : "text-muted-foreground"
               }`}
             >
-              <strong className="font-mono text-[12.5px] font-semibold text-foreground">Nothing here yet</strong>
+              <strong className="type-body text-foreground">Nothing here yet</strong>
               <span>Drop onto the target, or paste with ⌘V.</span>
             </div>
           )}
@@ -1445,7 +1440,7 @@ export function DropPadOverlay({
               size="xs"
               disabled={items.length === 0}
               onClick={handleShareAllToFrontChat}
-              className="h-[22px] gap-[6px] rounded-[5px] px-[7px] font-mono text-[11.5px] font-medium disabled:opacity-45"
+              className=" gap-[6px]   disabled:opacity-45"
             >
               <Icon name="forward" size={14} />
               <span>Share with agent</span>
@@ -1456,7 +1451,7 @@ export function DropPadOverlay({
               size="xs"
               disabled={items.length === 0}
               onClick={handleCopyAllIds}
-              className="h-[22px] gap-[6px] rounded-[5px] px-[7px] font-mono text-[11.5px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-45"
+              className=" gap-[6px]   text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-45"
             >
               <Icon name="hash" size={14} />
               <span>Copy ids</span>
@@ -1468,7 +1463,7 @@ export function DropPadOverlay({
                 variant="ghost"
                 size="xs"
                 onClick={() => fileInputRef.current?.click()}
-                className="h-[22px] gap-[6px] rounded-[5px] px-[7px] font-mono text-[11.5px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                className=" gap-[6px]   text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 Add…
               </Button>
@@ -1482,7 +1477,7 @@ export function DropPadOverlay({
             data-slot="droppad-drawer"
             data-open={drawerOpen}
             data-over={dragOver || undefined}
-            className={`relative z-0 flex shrink-0 self-center overflow-hidden border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_4%)] shadow-[0_10px_22px_rgba(0,0,0,0.45)] ${
+            className={`relative z-0 flex shrink-0 self-center overflow-hidden border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_4%)] shadow-surface-overlay ${
               isDockedBottom
                 ? "-ml-px h-[90%] flex-row rounded-r-[8px] border-l-0"
                 : "-mt-px w-[90%] flex-col rounded-b-[8px] border-t-0"
@@ -1492,101 +1487,42 @@ export function DropPadOverlay({
                 : "border-[color-mix(in_oklab,var(--p-cyan)_30%,color-mix(in_oklab,var(--p-fg)_16%,var(--p-bg)))]"
             }`}
           >
-            {/* 10px shadow cast by the pad onto the drawer beneath it */}
-            <span
-              aria-hidden
-              data-slot="droppad-drawer-shadow"
-              className={`pointer-events-none absolute z-10 ${
-                isDockedBottom
-                  ? "inset-y-0 left-0 w-[10px] bg-linear-to-r from-black/55 to-transparent"
-                  : "inset-x-0 top-0 h-[10px] bg-linear-to-b from-black/55 to-transparent"
-              }`}
-            />
-
-            <Button
-              type="button"
-              variant="ghost"
-              data-slot="droppad-target"
-              tabIndex={drawerOpen ? 0 : -1}
-              aria-label="Drop target. Drop files, references, links or text here, or activate to choose files."
-              onClick={() => fileInputRef.current?.click()}
-              className={`group/target relative grid place-items-center overflow-hidden rounded-none p-0 transition-[height,width] duration-170 ease-out hover:bg-transparent ${
-                isDockedBottom
-                  ? drawerOpen
-                    ? "h-full w-[190px]"
-                    : "h-full w-0"
-                  : drawerOpen
-                    ? "h-[108px] w-full"
-                    : "h-0 w-full"
-              }`}
-            >
-              {/* Faint concentric rings (every 16px) + 1px crosshair + radial fade mask */}
-              <span
-                aria-hidden
-                data-slot="droppad-target-rings"
-                className={`pointer-events-none absolute inset-0 transition-opacity duration-120 ${
-                  dragOver ? "opacity-100" : "opacity-80 group-hover/target:opacity-100"
-                }`}
-                style={{
-                  backgroundImage: [
-                    `linear-gradient(color-mix(in oklab, ${ringColor} 12%, transparent), color-mix(in oklab, ${ringColor} 12%, transparent))`,
-                    `linear-gradient(color-mix(in oklab, ${ringColor} 12%, transparent), color-mix(in oklab, ${ringColor} 12%, transparent))`,
-                    `repeating-radial-gradient(circle at 50% 50%, transparent 0 15px, color-mix(in oklab, ${ringColor} 20%, transparent) 15px 16px)`,
-                  ].join(", "),
-                  backgroundPosition: "50% 50%, 50% 50%, 50% 50%",
-                  backgroundSize: "1px 100%, 100% 1px, 100% 100%",
-                  backgroundRepeat: "no-repeat, no-repeat, no-repeat",
-                  WebkitMaskImage: "radial-gradient(ellipse 62% 78% at 50% 50%, #000 25%, transparent 100%)",
-                  maskImage: "radial-gradient(ellipse 62% 78% at 50% 50%, #000 25%, transparent 100%)",
+            {drawerOpen && (
+              <div
+                data-slot="droppad-target"
+                className={isDockedBottom ? "w-48" : "w-full"}
+                onDrop={(event) => {
+                  if (event.dataTransfer.files.length) event.stopPropagation()
                 }}
-              />
-
-              {/* Centre bullseye dot */}
-              <span
-                aria-hidden
-                data-slot="droppad-target-bull"
-                className="relative size-2 rounded-full"
-                style={{
-                  background: dragOver ? "var(--primary)" : "color-mix(in oklab, var(--chart-2) 55%, var(--p-bg))",
-                  boxShadow: "0 0 0 4px color-mix(in oklab, var(--p-bg), var(--p-fg) 4%)",
-                }}
-              />
-
-              {/* Caption: 5px above the tab */}
-              <span
-                data-slot="droppad-target-caption"
-                className={`absolute inset-x-0 bottom-[5px] text-center font-mono text-[10.5px] leading-none font-normal ${
-                  dragOver ? "text-primary" : "text-muted-foreground"
-                }`}
               >
-                {dragOver
-                  ? `release to add to ${activePad.title}`
-                  : isDockedBottom
-                    ? "drop here"
-                    : "drop here · or click to choose files"}
-              </span>
-            </Button>
-
-            {/* Drawer Tab: 13px thick */}
-            <Button
-              type="button"
-              variant="ghost"
-              data-slot="droppad-tab"
-              aria-expanded={drawerOpen}
-              aria-label="Drop target"
-              title={drawerOpen ? "Close the drop target" : "Open the drop target"}
-              onClick={() =>
+                <DropZone
+                  state={dragOver ? "dragging" : "idle"}
+                  label="Choose files"
+                  description={`Drop files, references, links or text into ${activePad.title}.`}
+                  onFiles={(files) =>
+                    void addItemsToActivePad(
+                      files.map((file) => ({
+                        kind: "file" as const,
+                        ref_or_path: file.name,
+                        label: file.name,
+                        sub: `from your computer · ${Math.max(1, Math.round(file.size / 1024))} KB`,
+                      })),
+                    )
+                  }
+                />
+              </div>
+            )}
+            <DockHandle
+              side={isDockedBottom ? "right" : "bottom"}
+              expanded={drawerOpen}
+              label={drawerOpen ? "Close the drop target" : "Open the drop target"}
+              onToggle={() =>
                 updatePlace((prev) => ({
                   ...prev,
                   drawerPinned: drawerOpen ? (items.length > 0 ? null : false) : true,
                 }))
               }
-              className={`grid shrink-0 place-items-center rounded-none p-0 text-muted-foreground hover:bg-foreground/5 hover:text-foreground ${
-                isDockedBottom ? "h-full w-[13px]" : "h-[13px] w-full"
-              }`}
-            >
-              <span className={`block rounded-[1px] bg-current ${isDockedBottom ? "h-7 w-0.5" : "h-0.5 w-7"}`} />
-            </Button>
+            />
           </div>
         )}
       </section>

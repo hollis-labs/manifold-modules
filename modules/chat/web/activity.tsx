@@ -64,7 +64,7 @@ export const ActivityLine = memo(function ActivityLine({ store }: { store: Conve
         type="button"
         variant="ghost"
         size="xs"
-        className="h-7 w-full justify-start gap-2 rounded-none border-t border-border px-5 font-mono text-[11px] font-normal text-muted-foreground"
+        className=" w-full justify-start gap-2  border-t border-border  text-muted-foreground"
         title="Open the activity timeline"
         onClick={() => setOpen(true)}
       >
@@ -135,14 +135,14 @@ function Timeline({ store }: { store: ConversationStore }) {
   }, [])
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-      {turns.length === 0 && <p className="text-xs text-muted-foreground">No activity yet.</p>}
+      {turns.length === 0 && <p className="type-chrome text-muted-foreground">No activity yet.</p>}
       {turns.map((t, i) => (
         <section key={t.steps[0]} className="flex flex-col gap-1.5">
           {/* A turn: its number, what the owner asked, how many steps it took. */}
-          <h3 className="flex items-baseline gap-2 text-xs">
-            <span className="font-mono text-[10.5px] font-semibold text-chart-2">{String(i + 1).padStart(2, "0")}</span>
+          <h3 className="flex items-baseline gap-2 type-chrome">
+            <span className="type-label text-chart-2">{String(i + 1).padStart(2, "0")}</span>
             <span className="min-w-0 flex-1 truncate font-medium">{t.title || "Turn"}</span>
-            <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">
+            <span className="shrink-0 type-label text-muted-foreground">
               {t.steps.length === 1 ? "1 step" : `${t.steps.length} steps`}
             </span>
           </h3>
@@ -165,13 +165,13 @@ function Timeline({ store }: { store: ConversationStore }) {
 function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
   return (
     <Collapsible>
-      <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1 text-left text-xs text-muted-foreground hover:bg-accent/70">
+      <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1 text-left type-chrome text-muted-foreground hover:bg-accent/70">
         {streaming ? <Spinner className="size-3" /> : <Icon name="brain" size={12} />}
         <span className="min-w-0 flex-1 truncate">Thinking{text ? `: ${text.trim().split("\n")[0]}` : "…"}</span>
         <Icon name="chevron-down" size={12} />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <pre className="max-h-80 overflow-auto rounded-sm bg-muted p-2.5 font-mono text-[11px] leading-snug whitespace-pre-wrap">
+        <pre className="type-identifier max-h-80 overflow-auto rounded-sm bg-muted p-2.5 type-label whitespace-pre-wrap">
           {text || "(no text)"}
         </pre>
       </CollapsibleContent>

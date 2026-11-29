@@ -28,11 +28,18 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { IconButton } from "@/components/ui/icon-button"
+import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
+import { Item, ItemGroup } from "@/components/ui/item"
 import { MessageNotice } from "@/components/ui/message"
+import { Progress } from "@/components/ui/progress"
+import { SectionLabel } from "@/components/ui/section-label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ViewHeader } from "@/components/ui/view-header"
 import { CiteText } from "../cite/ui"
 import { ObjectActionsMenu, useEvent, type ViewProps } from "../sdk"
 import { call } from "../sdk/runtime"
@@ -578,57 +585,34 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
   }
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-x-hidden overscroll-x-none bg-background">
-      {/* Top Invariant Header */}
-      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card/40 px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <ListChecksIcon className="size-4 shrink-0 text-primary" />
-          <span className="font-semibold text-sm tracking-tight">Trackers</span>
-          {activeTracker && (
-            <>
-              <span className="text-border">/</span>
-              <Badge variant="outline" className="h-5 px-2 font-mono text-[11px] text-primary">
-                {activeTracker.title}
-              </Badge>
-            </>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="flex items-center gap-1 rounded-sm border border-border/75 bg-muted/30 p-0.5">
-            {(
-              [
-                { id: "category", label: "By Category" },
-                { id: "lifecycle", label: "By Status" },
-                { id: "tag", label: "By Tag" },
-              ] as const
-            ).map((g) => (
-              <Button
-                key={g.id}
-                size="xs"
-                variant={groupBy === g.id ? "secondary" : "ghost"}
-                className="h-6 px-2 font-mono text-[11px]"
-                onClick={() => setGroupBy(g.id)}
-              >
-                {g.label}
-              </Button>
-            ))}
-          </div>
-        </div>
-      </header>
+    <div className="@container/trackers flex h-full min-h-0 min-w-0 flex-col overflow-x-hidden overscroll-x-none bg-background">
+      <ViewHeader title="Trackers" icon={<ListChecksIcon />} description={activeTracker?.title}>
+        <ToggleGroup
+          size="sm"
+          value={[groupBy]}
+          onValueChange={(values: string[]) => {
+            if (values[0]) setGroupBy(values[0] as typeof groupBy)
+          }}
+          aria-label="Group trackers"
+        >
+          <ToggleGroupItem value="category">By category</ToggleGroupItem>
+          <ToggleGroupItem value="lifecycle">By status</ToggleGroupItem>
+          <ToggleGroupItem value="tag">By tag</ToggleGroupItem>
+        </ToggleGroup>
+      </ViewHeader>
 
       {/* Main Split View: Left Trackers List + Right Categorized Items */}
-      <div className="flex min-h-0 min-w-0 flex-1 overflow-x-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto @2xl/trackers:flex-row">
         {/* Left Rail: Tracker Initiatives */}
-        <aside className="flex w-72 shrink-0 flex-col justify-between border-r border-border/75 bg-card/25 p-2.5">
+        <aside className="flex max-h-72 w-full shrink-0 flex-col justify-between border-b border-border/75 bg-card/25 p-2.5 @2xl/trackers:max-h-none @2xl/trackers:w-72 @2xl/trackers:border-r @2xl/trackers:border-b-0">
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
             <div className="flex items-center justify-between px-1">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Active Trackers ({lists.length})
-              </span>
+              <div>
+                <SectionLabel>Active Trackers ({lists.length})</SectionLabel>
+              </div>
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            <ItemGroup density="dense">
               {lists.map((trk) => {
                 const tItems = items.filter((i) => i.tracker_id === trk.id)
                 const doneCount = tItems.filter((i) => i.lifecycle === "done").length
@@ -636,55 +620,57 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                 const active = trk.id === activeTracker?.id
 
                 return (
-                  <Button
+                  <Item
+                    as="button"
+                    size="dense"
+                    selected={active}
                     key={trk.id}
-                    variant="ghost"
                     onClick={() => {
                       setSelectedTrackerId(trk.id)
                       setTagFilter("all")
                     }}
-                    className={`h-auto w-full flex-col items-start justify-start gap-1.5 rounded-md border p-2.5 text-left transition-all ${
-                      active
-                        ? "border-primary/50 bg-primary/10 shadow-[inset_2px_0_0_var(--color-primary)]"
-                        : "border-border/60 bg-background/40 hover:border-border"
-                    }`}
+                    className="flex-col items-start text-left"
                   >
                     <div className="flex w-full items-center justify-between gap-1.5">
-                      <span className="truncate font-semibold text-foreground text-xs">{trk.title}</span>
-                      <Badge variant="outline" className="h-4 shrink-0 px-1 font-mono text-[9px]">
+                      <span className="truncate text-foreground type-chrome">{trk.title}</span>
+                      <Badge size="xs" variant="outline" className=" shrink-0  ">
                         {doneCount}/{tItems.length}
                       </Badge>
                     </div>
-                    <p className="line-clamp-2 text-[11px] text-muted-foreground leading-snug">{trk.summary}</p>
+                    <p className="line-clamp-2 type-label text-muted-foreground ">{trk.summary}</p>
                     <div className="flex w-full items-center gap-2 pt-0.5">
-                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-                        <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
-                      </div>
-                      <span className="font-mono text-[9.5px] text-muted-foreground">{trk.category}</span>
+                      <Progress
+                        value={pct}
+                        density="compact"
+                        className="flex-1"
+                        aria-label={`${trk.title} completion`}
+                      />
+                      <span className="type-label text-muted-foreground">{trk.category}</span>
                     </div>
-                  </Button>
+                  </Item>
                 )
               })}
-            </div>
+            </ItemGroup>
           </div>
 
           {/* Create New Tracker */}
           <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5">
-            <span className="font-mono text-[10px] font-semibold uppercase text-muted-foreground">
-              + New Tracker Group
-            </span>
+            <div>
+              <SectionLabel>+ New Tracker Group</SectionLabel>
+            </div>
             <Input
+              controlSize="xs"
               value={newTrackerTitle}
               onChange={(e) => setNewTrackerTitle(e.target.value)}
               placeholder="Tracker title (e.g. Q4 Launch)…"
-              className="h-7 text-xs"
             />
             <div className="flex items-center gap-1.5">
               <Input
+                controlSize="xs"
                 value={newTrackerCat}
                 onChange={(e) => setNewTrackerCat(e.target.value)}
                 placeholder="Category"
-                className="h-7 flex-1 text-xs"
+                className=" flex-1 "
               />
               <Button size="xs" disabled={!newTrackerTitle.trim()} onClick={() => void createTracker()}>
                 <PlusIcon className="size-3" />
@@ -729,11 +715,11 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                     </span>
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="font-bold text-base text-foreground">{activeTracker.title}</h2>
-                        <Badge variant="outline" className="font-mono text-[10px]">
+                        <h2 className="type-body text-foreground">{activeTracker.title}</h2>
+                        <Badge size="xs" variant="outline">
                           tracker:{activeTracker.slug}
                         </Badge>
-                        <Badge variant="secondary" className="font-mono text-[10px]">
+                        <Badge size="xs" variant="secondary">
                           {activeTracker.category}
                         </Badge>
                         <ObjectActionsMenu
@@ -745,7 +731,7 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                           }}
                         />
                       </div>
-                      <p className="text-muted-foreground text-xs">{activeTracker.summary}</p>
+                      <p className="text-muted-foreground type-chrome">{activeTracker.summary}</p>
                     </div>
                   </div>
 
@@ -772,7 +758,6 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                         key={f.id}
                         size="xs"
                         variant={statusFilter === f.id ? "secondary" : "ghost"}
-                        className="h-6 px-2 font-mono text-[11px]"
                         onClick={() => setStatusFilter(f.id)}
                       >
                         {f.label}
@@ -788,7 +773,6 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                     <Button
                       size="xs"
                       variant={tagFilter === "all" ? "secondary" : "ghost"}
-                      className="h-5 px-2 font-mono text-[10.5px]"
                       onClick={() => setTagFilter("all")}
                     >
                       All tags
@@ -798,7 +782,6 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                         key={t}
                         size="xs"
                         variant={tagFilter === t ? "secondary" : "ghost"}
-                        className="h-5 px-2 font-mono text-[10.5px]"
                         onClick={() => setTagFilter(tagFilter === t ? "all" : t)}
                       >
                         #{t}
@@ -809,10 +792,11 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                   <div className="relative w-56">
                     <SearchIcon className="absolute top-1.5 left-2 size-3.5 text-muted-foreground" />
                     <Input
+                      controlSize="xs"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder="Filter items, tags, category…"
-                      className="h-6 pl-7 text-xs"
+                      className=" pl-7 "
                     />
                   </div>
                 </div>
@@ -821,10 +805,11 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
               {/* Quick Add Tracker Item Bar */}
               <div className="flex flex-wrap items-center gap-2 rounded-md border border-border/75 bg-muted/20 px-3 py-2">
                 <Input
+                  controlSize="xs"
                   value={newItemTitle}
                   onChange={(e) => setNewItemTitle(e.target.value)}
                   placeholder="Add new task or topic to this tracker…"
-                  className="h-7 min-w-56 flex-1 text-xs"
+                  className=" min-w-56 flex-1 "
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && newItemTitle.trim()) {
                       void createItem()
@@ -832,16 +817,18 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                   }}
                 />
                 <Input
+                  controlSize="xs"
                   value={newItemCat}
                   onChange={(e) => setNewItemCat(e.target.value)}
                   placeholder="Category (e.g. Frontend)"
-                  className="h-7 w-36 text-xs"
+                  className=" w-36 "
                 />
                 <Input
+                  controlSize="xs"
                   value={newItemTags}
                   onChange={(e) => setNewItemTags(e.target.value)}
                   placeholder="Tags (comma-separated)"
-                  className="h-7 w-44 font-mono text-xs"
+                  className=" w-44 "
                 />
                 <Button size="xs" disabled={!newItemTitle.trim()} onClick={() => void createItem()}>
                   <PlusIcon className="size-3" />
@@ -862,10 +849,10 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                   {groupedItems.map(([groupName, groupList]) => (
                     <div key={groupName} className="flex flex-col gap-2">
                       <div className="flex items-center justify-between border-b border-border/60 px-1 pb-1">
-                        <span className="font-mono text-xs font-bold uppercase tracking-wider text-primary">
-                          {groupName}
-                        </span>
-                        <Badge variant="secondary" className="h-4 px-1.5 font-mono text-[10px]">
+                        <div>
+                          <SectionLabel>{groupName}</SectionLabel>
+                        </div>
+                        <Badge size="xs" variant="secondary">
                           {groupList.length}
                         </Badge>
                       </div>
@@ -915,23 +902,23 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span
-                                      className={`font-semibold text-xs ${
+                                      className={`type-chrome ${
                                         isDone ? "text-muted-foreground line-through" : "text-foreground"
                                       }`}
                                     >
                                       {item.title}
                                     </span>
-                                    <Badge variant="outline" className="h-4 px-1.5 font-mono text-[9.5px]">
+                                    <Badge size="xs" variant="outline">
                                       {item.category}
                                     </Badge>
                                     {item.tags.map((t) => (
-                                      <Badge key={t} variant="secondary" className="h-4 px-1.5 font-mono text-[9.5px]">
+                                      <Badge size="xs" key={t} variant="secondary">
                                         #{t}
                                       </Badge>
                                     ))}
                                   </div>
                                   {item.summary && (
-                                    <p className="text-[11px] text-muted-foreground">
+                                    <p className="type-label text-muted-foreground">
                                       <CiteText text={item.summary} />
                                     </p>
                                   )}
@@ -952,7 +939,7 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                                 >
                                   <SelectTrigger
                                     size="sm"
-                                    className={`h-6 w-28 font-mono text-[10px] ${sm.badge}`}
+                                    className={`h-6 w-28 ${sm.badge}`}
                                     aria-label="Lifecycle status"
                                   >
                                     <SelectValue />
@@ -966,16 +953,15 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                                   </SelectContent>
                                 </Select>
 
-                                <Button
+                                <IconButton
                                   size="icon-xs"
-                                  variant={hasMetaOrExtras || selected ? "secondary" : "ghost"}
-                                  className="size-6"
+                                  variant="bar"
+                                  data-on={hasMetaOrExtras || selected || undefined}
                                   onClick={() => openInspector(item)}
                                   title="Inspect item in aside"
-                                  aria-label="Inspect item in aside"
-                                >
-                                  <BracesIcon className="size-3.5" />
-                                </Button>
+                                  label="Inspect item in aside"
+                                  icon={<BracesIcon className="size-3.5" />}
+                                />
 
                                 <ObjectActionsMenu
                                   obj={{
@@ -986,15 +972,14 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                                   }}
                                 />
 
-                                <Button
+                                <IconButton
                                   size="icon-xs"
-                                  variant="ghost"
-                                  className="size-6 text-muted-foreground hover:text-destructive"
+                                  variant="chrome-icon"
                                   onClick={() => removeItem(item)}
                                   title="Delete item"
-                                >
-                                  <Trash2Icon className="size-3.5" />
-                                </Button>
+                                  label="Delete item"
+                                  icon={<Trash2Icon className="size-3.5" />}
+                                />
                               </div>
                             </div>
                           )
@@ -1014,14 +999,14 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
             <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-2.5">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex items-center gap-1.5">
-                  <Badge variant="outline" className="font-mono text-[10px] text-primary">
+                  <Badge size="xs" variant="outline" className="text-primary">
                     TRACKER ITEM
                   </Badge>
-                  <code className="truncate font-mono text-[10.5px] text-muted-foreground">
+                  <Identifier className="type-identifier truncate type-label text-muted-foreground">
                     tracker.item:{inspectedItem.id}
-                  </code>
+                  </Identifier>
                 </div>
-                <h3 className="font-semibold text-foreground text-sm">{inspectedItem.title}</h3>
+                <h3 className="text-foreground type-body">{inspectedItem.title}</h3>
               </div>
               <div className="flex items-center gap-1">
                 <ObjectActionsMenu
@@ -1032,49 +1017,48 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                     subtitle: inspectedItem.summary,
                   }}
                 />
-                <Button
+                <IconButton
                   size="icon-xs"
-                  variant="ghost"
-                  aria-label="Close inspector"
+                  variant="chrome-icon"
                   onClick={() => setInspectedItem(null)}
-                >
-                  <XIcon className="size-3.5" />
-                </Button>
+                  label="Close inspector"
+                  icon={<XIcon className="size-3.5" />}
+                />
               </div>
             </div>
 
             {inspectedItem.summary && (
-              <p className="text-muted-foreground text-xs">
+              <p className="text-muted-foreground type-chrome">
                 <CiteText text={inspectedItem.summary} />
               </p>
             )}
 
             <div className="flex flex-col gap-2">
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[10.5px] font-semibold uppercase text-muted-foreground">
-                  metadata (JSON Object)
-                </span>
+                <div>
+                  <SectionLabel>metadata (JSON Object)</SectionLabel>
+                </div>
                 <Textarea
                   value={metaDraft}
                   onChange={(e) => setMetaDraft(e.target.value)}
                   rows={7}
-                  className="font-mono text-xs"
+                  className="type-chrome"
                 />
               </div>
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[10.5px] font-semibold uppercase text-muted-foreground">
-                  extras (Agent Extras JSON Object)
-                </span>
+                <div>
+                  <SectionLabel>extras (Agent Extras JSON Object)</SectionLabel>
+                </div>
                 <Textarea
                   value={extrasDraft}
                   onChange={(e) => setExtrasDraft(e.target.value)}
                   rows={7}
-                  className="font-mono text-xs"
+                  className="type-chrome"
                 />
               </div>
             </div>
 
-            {jsonError && <p className="text-destructive text-xs">{jsonError}</p>}
+            {jsonError && <p className="text-destructive type-chrome">{jsonError}</p>}
 
             <div className="flex justify-end gap-2 pt-1">
               <Button size="xs" variant="ghost" onClick={() => setInspectedItem(null)}>

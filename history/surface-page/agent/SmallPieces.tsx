@@ -22,9 +22,11 @@
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { CardFrame } from "@/components/ui/card-frame"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
+import { SectionLabel } from "@/components/ui/section-label"
 import { Spinner } from "@/components/ui/spinner"
 import { describeOutcome } from "../cards/renderers"
 import { isLive, respond, type ServerCard, setOpenedFromChat } from "../cards/store"
@@ -330,7 +332,7 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
     return (
       <div
         data-slot="chat-status-pill"
-        className="my-1 inline-flex items-center gap-2 self-start rounded-xs border border-border/70 bg-muted/60 px-2.5 py-1 font-mono text-[11.5px]"
+        className="my-1 inline-flex items-center gap-2 self-start rounded-xs border border-border/70 bg-muted/60 px-2.5 py-1 type-chrome"
       >
         {isDone ? <span className="text-success">✓</span> : <Spinner className="size-3 text-primary" />}
         <span>
@@ -355,21 +357,20 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
       showObjectActionToast(`Added ${refs.length} references to Drop Pad`)
     }
     return (
-      <div data-slot="chat-piece-tray" className="my-1 flex flex-col gap-1.5 border-l-2 border-border pl-2.5 text-xs">
-        <div className="font-mono text-[9.5px] text-muted-foreground uppercase tracking-wider">Reference tray</div>
+      <div
+        data-slot="chat-piece-tray"
+        className="my-1 flex flex-col gap-1.5 border-l-2 border-border pl-2.5 type-chrome"
+      >
+        <div>
+          <SectionLabel>Reference tray</SectionLabel>
+        </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {refs.map((r) => (
             <span key={r} className="inline-flex items-center">
               <CiteText text={r} />
             </span>
           ))}
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            className="h-6 gap-1 px-2 font-mono text-[11px]"
-            onClick={addAllToDropPad}
-          >
+          <Button type="button" size="xs" variant="ghost" className=" gap-1  " onClick={addAllToDropPad}>
             <Icon name="folder-plus" size={12} />
             Add all to Drop Pad
           </Button>
@@ -400,7 +401,7 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
     return (
       <div
         data-slot="chat-module-stub"
-        className="my-1 flex items-center gap-2.5 rounded-md border border-border bg-background/90 px-2.5 py-2 text-xs"
+        className="my-1 flex items-center gap-2.5 rounded-md border border-border bg-background/90 px-2.5 py-2 type-chrome"
       >
         <span className={`grid size-6.5 shrink-0 place-items-center rounded-sm ${toneCls}`}>
           <Icon name={icon} size={14} />
@@ -409,21 +410,20 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
           <span className="truncate font-semibold text-foreground">
             {card.title || (typeof p.question === "string" ? p.question : "Request")}
           </span>
-          <span className="truncate font-mono text-[11px] text-muted-foreground">
+          <span className="truncate type-label text-muted-foreground">
             {label}
             {card.risk ? ` · ${card.risk} risk` : ""}
             {typeof p.summary === "string" ? ` · ${p.summary}` : ""}
           </span>
         </div>
         <Badge
+          size="xs"
           variant={outcome ? "secondary" : "default"}
-          className={`h-5 shrink-0 px-1.5 font-mono text-[10px] ${
-            outcome ? "border-success/40 bg-success/10 text-success" : ""
-          }`}
+          className={` shrink-0  ${outcome ? "border-success/40 bg-success/10 text-success" : ""}`}
         >
           {outcome || "waiting on you"}
         </Badge>
-        <Button type="button" size="xs" variant="outline" className="h-6 shrink-0" onClick={openTarget}>
+        <Button type="button" size="xs" variant="outline" className=" shrink-0" onClick={openTarget}>
           Open in Requests
         </Button>
       </div>
@@ -437,7 +437,7 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
     return (
       <div
         data-slot="chat-piece-receipt"
-        className={`my-1 flex min-h-5.5 flex-wrap items-center gap-x-2 gap-y-0.5 border-l-2 pl-2.5 font-mono text-muted-foreground text-xs ${submitted ? "border-success/60" : "border-border"}`}
+        className={`my-1 flex min-h-5.5 flex-wrap items-center gap-x-2 gap-y-0.5 border-l-2 pl-2.5 text-muted-foreground type-chrome ${submitted ? "border-success/60" : "border-border"}`}
       >
         <span className={submitted ? "text-success" : "text-muted-foreground"}>{submitted ? "✓" : "—"}</span>
         <span>{label}</span>
@@ -455,177 +455,188 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
     <div
       data-slot="chat-small-piece"
       data-current={isCurrentWaiting || undefined}
-      className={`my-1 flex flex-col gap-1.5 border-l-2 pl-2.5 text-xs ${
+      className={`my-1 flex flex-col gap-1.5 border-l-2 pl-2.5 type-chrome ${
         isCurrentWaiting ? "border-chart-3" : "border-border"
       }`}
     >
-      <div
-        className={`flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider ${
-          isCurrentWaiting ? "text-chart-3" : "text-muted-foreground"
-        }`}
-      >
-        <span>{label}</span>
-        {isCurrentWaiting && <span>· answer with ⌥ keys</span>}
-      </div>
-
-      {questionText && <div className="font-medium text-foreground text-xs">{questionText}</div>}
-
-      {pieceKind === "confirm" && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            type="button"
-            size="xs"
-            disabled={busy}
-            onClick={() => {
-              const yesLabel = typeof p.confirm_label === "string" ? p.confirm_label : "Yes"
-              void submitAnswer(yesLabel, {
-                status: "submitted",
-                answers: [{ questionId: "confirm", value: true }],
-              })
-            }}
-          >
-            {typeof p.confirm_label === "string" ? p.confirm_label : "Yes"}
-            <Kbd className="ml-1 text-[10px]">⌥⏎</Kbd>
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              const noLabel = typeof p.cancel_label === "string" ? p.cancel_label : "No"
-              void submitAnswer(noLabel, {
-                status: "canceled",
-              })
-            }}
-          >
-            {typeof p.cancel_label === "string" ? p.cancel_label : "No"}
-            <Kbd className="ml-1 text-[10px]">⌥2</Kbd>
-          </Button>
-          {card.risk && (
-            <Badge variant="outline" className="h-4.5 font-mono text-[10px] text-warning">
-              {card.risk} risk
-            </Badge>
-          )}
-          {typeof p.detail === "string" && (
-            <span className="font-mono text-[11px] text-muted-foreground">{p.detail}</span>
-          )}
+      <CardFrame density="inline" title={questionText || undefined} tone={isCurrentWaiting ? "warning" : "default"}>
+        <div
+          className={`flex items-center gap-1.5 type-label uppercase ${
+            isCurrentWaiting ? "text-chart-3" : "text-muted-foreground"
+          }`}
+        >
+          <span>{label}</span>
+          {isCurrentWaiting && <span>· answer with ⌥ keys</span>}
         </div>
-      )}
 
-      {pieceKind === "pick" && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {options.map((opt, idx) => (
-            <Button
-              key={opt.id}
-              type="button"
-              size="xs"
-              variant={idx === 0 ? "default" : "outline"}
-              disabled={busy}
-              onClick={() =>
-                void submitAnswer(opt.label, {
-                  status: "submitted",
-                  answers: [{ questionId: "choice", value: opt.id }],
-                })
-              }
-            >
-              {opt.label}
-              <Kbd className="ml-1 text-[10px]">⌥{idx + 1}</Kbd>
-            </Button>
-          ))}
-        </div>
-      )}
-
-      {pieceKind === "check" && (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex flex-col gap-1">
-            {options.map((opt, idx) => {
-              const checked = checkedIndices.includes(idx)
-              return (
-                <div
-                  key={opt.id}
-                  className="flex cursor-pointer items-center gap-2 py-0.5 text-xs"
-                  onClick={() =>
-                    setCheckedIndices((prev) =>
-                      prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx].sort(),
-                    )
-                  }
-                >
-                  <Checkbox checked={checked} aria-label={opt.label} />
-                  <span>{opt.label}</span>
-                </div>
-              )
-            })}
-          </div>
-          <div className="flex items-center gap-1.5">
+        {pieceKind === "confirm" && (
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               type="button"
               size="xs"
               disabled={busy}
               onClick={() => {
-                const picked = checkedIndices.map((i) => options[i]).filter(Boolean)
-                const text = picked.map((o) => o.label).join(", ") || "none"
-                void submitAnswer(text, {
+                const yesLabel = typeof p.confirm_label === "string" ? p.confirm_label : "Yes"
+                void submitAnswer(yesLabel, {
                   status: "submitted",
-                  answers: [{ questionId: "choice", value: picked.map((o) => o.id) }],
+                  answers: [{ questionId: "confirm", value: true }],
                 })
               }}
             >
-              Send {checkedIndices.length} of {options.length}
-              <Kbd className="ml-1 text-[10px]">⌥⏎</Kbd>
+              {typeof p.confirm_label === "string" ? p.confirm_label : "Yes"}
+              <Kbd size="xs" className="ml-1 ">
+                ⌥⏎
+              </Kbd>
             </Button>
-          </div>
-        </div>
-      )}
-
-      {pieceKind === "field" && (
-        <form
-          className="flex flex-wrap items-center gap-1.5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!fieldValue.trim()) return
-            void submitAnswer(fieldValue.trim(), {
-              status: "submitted",
-              answers: [{ questionId: "answer", value: fieldValue.trim() }],
-            })
-          }}
-        >
-          <Input
-            value={fieldValue}
-            onChange={(e) => setFieldValue(e.target.value)}
-            placeholder={typeof p.placeholder === "string" ? p.placeholder : "Value…"}
-            className="h-6.5 w-44 font-mono text-xs"
-            aria-label={questionText || "Value"}
-          />
-          <Button type="submit" size="xs" disabled={busy || !fieldValue.trim()}>
-            Send
-            <Kbd className="ml-1 text-[10px]">⌥⏎</Kbd>
-          </Button>
-        </form>
-      )}
-
-      {pieceKind === "actions" && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {actionsList.map((act, idx) => (
             <Button
-              key={act.id}
               type="button"
               size="xs"
               variant="outline"
               disabled={busy}
-              onClick={() =>
-                void submitAnswer(act.label, {
-                  status: "submitted",
-                  answers: [{ questionId: "action", value: act.id }],
+              onClick={() => {
+                const noLabel = typeof p.cancel_label === "string" ? p.cancel_label : "No"
+                void submitAnswer(noLabel, {
+                  status: "canceled",
                 })
-              }
+              }}
             >
-              {act.label}
-              <Kbd className="ml-1 text-[10px]">⌥{idx + 1}</Kbd>
+              {typeof p.cancel_label === "string" ? p.cancel_label : "No"}
+              <Kbd size="xs" className="ml-1 ">
+                ⌥2
+              </Kbd>
             </Button>
-          ))}
-        </div>
-      )}
+            {card.risk && (
+              <Badge size="xs" variant="outline" className=" text-warning">
+                {card.risk} risk
+              </Badge>
+            )}
+            {typeof p.detail === "string" && <span className="type-label text-muted-foreground">{p.detail}</span>}
+          </div>
+        )}
+
+        {pieceKind === "pick" && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {options.map((opt, idx) => (
+              <Button
+                key={opt.id}
+                type="button"
+                size="xs"
+                variant={idx === 0 ? "default" : "outline"}
+                disabled={busy}
+                onClick={() =>
+                  void submitAnswer(opt.label, {
+                    status: "submitted",
+                    answers: [{ questionId: "choice", value: opt.id }],
+                  })
+                }
+              >
+                {opt.label}
+                <Kbd size="xs" className="ml-1 ">
+                  ⌥{idx + 1}
+                </Kbd>
+              </Button>
+            ))}
+          </div>
+        )}
+
+        {pieceKind === "check" && (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1">
+              {options.map((opt, idx) => {
+                const checked = checkedIndices.includes(idx)
+                return (
+                  <div
+                    key={opt.id}
+                    className="flex cursor-pointer items-center gap-2 py-0.5 type-chrome"
+                    onClick={() =>
+                      setCheckedIndices((prev) =>
+                        prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx].sort(),
+                      )
+                    }
+                  >
+                    <Checkbox checked={checked} aria-label={opt.label} />
+                    <span>{opt.label}</span>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="xs"
+                disabled={busy}
+                onClick={() => {
+                  const picked = checkedIndices.map((i) => options[i]).filter(Boolean)
+                  const text = picked.map((o) => o.label).join(", ") || "none"
+                  void submitAnswer(text, {
+                    status: "submitted",
+                    answers: [{ questionId: "choice", value: picked.map((o) => o.id) }],
+                  })
+                }}
+              >
+                Send {checkedIndices.length} of {options.length}
+                <Kbd size="xs" className="ml-1 ">
+                  ⌥⏎
+                </Kbd>
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {pieceKind === "field" && (
+          <form
+            className="flex flex-wrap items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!fieldValue.trim()) return
+              void submitAnswer(fieldValue.trim(), {
+                status: "submitted",
+                answers: [{ questionId: "answer", value: fieldValue.trim() }],
+              })
+            }}
+          >
+            <Input
+              controlSize="xs"
+              value={fieldValue}
+              onChange={(e) => setFieldValue(e.target.value)}
+              placeholder={typeof p.placeholder === "string" ? p.placeholder : "Value…"}
+              className=" w-44 "
+              aria-label={questionText || "Value"}
+            />
+            <Button type="submit" size="xs" disabled={busy || !fieldValue.trim()}>
+              Send
+              <Kbd size="xs" className="ml-1 ">
+                ⌥⏎
+              </Kbd>
+            </Button>
+          </form>
+        )}
+
+        {pieceKind === "actions" && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {actionsList.map((act, idx) => (
+              <Button
+                key={act.id}
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void submitAnswer(act.label, {
+                    status: "submitted",
+                    answers: [{ questionId: "action", value: act.id }],
+                  })
+                }
+              >
+                {act.label}
+                <Kbd size="xs" className="ml-1 ">
+                  ⌥{idx + 1}
+                </Kbd>
+              </Button>
+            ))}
+          </div>
+        )}
+      </CardFrame>
     </div>
   )
 }
@@ -673,7 +684,7 @@ export function ReplyChipsRow({ chips, onSelectChip }: { chips: string[]; onSele
           type="button"
           size="xs"
           variant="outline"
-          className="h-6 rounded-full px-2.5 font-normal text-muted-foreground text-xs hover:border-chart-2/50 hover:text-foreground"
+          className=" rounded-full  text-muted-foreground hover:border-chart-2/50 hover:text-foreground"
           onClick={() => {
             setUsed(true)
             onSelectChip(chip)
