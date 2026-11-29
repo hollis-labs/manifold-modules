@@ -1299,10 +1299,18 @@ export function AlignWorkbench({
                                 {outgoing.map((edge) => {
                                   const target = (activeProposal.archNodes ?? []).find((n) => n.id === edge.to)
                                   return (
-                                    <Badge size="xs" key={edge.id} variant="outline" className=" gap-1  text-primary">
+                                    <Badge
+                                      size="xs"
+                                      key={edge.id}
+                                      tone="info"
+                                      className="min-w-0 max-w-full gap-1"
+                                      title={`${target?.label ?? edge.to}${edge.label ? ` (${edge.label})` : ""}`}
+                                    >
                                       <ArrowRightIcon className="size-2.5" />
-                                      {target?.label ?? edge.to}
-                                      {edge.label ? ` (${edge.label})` : ""}
+                                      <span className="min-w-0 truncate">
+                                        {target?.label ?? edge.to}
+                                        {edge.label ? ` (${edge.label})` : ""}
+                                      </span>
                                     </Badge>
                                   )
                                 })}
