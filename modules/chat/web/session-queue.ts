@@ -15,7 +15,7 @@ export function createSessionQueue(store: {
     // Run-end listeners fire before the store clears its active run.
     scheduled = setTimeout(() => {
       scheduled = undefined
-      void flush()
+      if (pendingRuns.size) void flush()
     }, 0)
   }
   const listeners = new Set<() => void>()

@@ -166,3 +166,15 @@ test("pending completion does not spin after a refused send and explicit retry r
   assert.equal(f.queue.get().length, 0)
   f.queue.dispose()
 })
+
+test("a refused send cancels completion work whose timer has not fired yet", async () => {
+  const f = deferredFixture()
+  const first = f.queue.flush()
+  f.end("before-refusal")
+  f.finish(false)
+  await first
+  await tick()
+  assert.deepEqual(f.sent, ["first"])
+  assert.equal(f.queue.get().length, 2)
+  f.queue.dispose()
+})
