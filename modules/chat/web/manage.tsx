@@ -166,6 +166,8 @@ export function SeatDetails({
               </div>
             ))}
         </dl>
+        <h3 className="border-b border-[var(--color-border)] pb-1 text-xs font-medium">Use, last 7 days</h3>
+        <SeatUsage api={api} seat={seat.seat} />
         <h3 className="border-b border-[var(--color-border)] pb-1 text-xs font-medium">
           Archived sessions ({archived.length})
         </h3>
@@ -294,33 +296,129 @@ interface Usage {
 const money = (n: number | null | undefined) => (n == null ? "–" : `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`)
 const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n))
 
-/** What the session has cost and how full its context is, refreshed after each turn. */
-export function UsageStrip({ api, session, refresh }: { api: ModuleAPI; session: string; refresh: number }) {
-  const [u, setU] = useState<Usage | null>(null)
+interface Priced {
+  usd: number | null
+  priced: boolean
+  error?: string
+  basis: string
+  models: { model: string; usd: number | null; turns: number; partial?: boolean }[]
+}
+
+interface Subscription {
+  account: string
+  plan?: string
+  window: { id: string; group?: string; used_percent?: number | null; resets_at?: string }
+  seat_share?: number
+  seat_usd?: number
+  basis: string
+}
+
+interface PricedUsage {
+  usage: Usage
+  api_equivalent: Priced
+  subscription?: Subscription
+}
+
+const pct = (n: number) => `${n < 10 ? n.toFixed(1).replace(/\.0$/, "") : Math.round(n)}%`
+
+function resets(at?: string) {
+  if (!at) return ""
+  const d = new Date(at)
+  return Number.isNaN(d.getTime())
+    ? ""
+    : `resets ${d.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}`
+}
+
+function pricedTitle(p: Priced) {
+  const lines = p.models.map(
+    (m) =>
+      `${m.model || "unknown model"}: ${m.usd == null ? "no price" : money(m.usd)}${m.partial ? " (some tokens unpriced)" : ""}`,
+  )
+  return [p.basis, ...lines, p.error ? `Prices: ${p.error}` : ""].filter(Boolean).join("\n")
+}
+
+/** What the session has used: tokens priced at API rates (the agents run on subscriptions, so
+ * this is what the same work would have cost), the runtime's subscription window, the context. */
+export function UsageStrip({
+  api,
+  session,
+  seat,
+  refresh,
+}: {
+  api: ModuleAPI
+  session: string
+  seat: string
+  refresh: number
+}) {
+  const [r, setR] = useState<PricedUsage | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: refresh is the signal to read again
   useEffect(() => {
     void api
-      .get<Usage>(`h/sessions/${enc(session)}/usage`)
-      .then(setU)
-      .catch(() => setU(null))
-  }, [api, session, refresh])
+      .get<PricedUsage>(`usage/sessions/${enc(session)}?seat=${enc(seat)}`)
+      .then(setR)
+      .catch(() => setR(null))
+  }, [api, session, seat, refresh])
+  const u = r?.usage
   if (!u || u.turns === 0) return null
-  const pct = u.context_size ? Math.round(((u.context_used ?? 0) / u.context_size) * 100) : null
+  const ctx = u.context_size ? Math.round(((u.context_used ?? 0) / u.context_size) * 100) : null
+  const api$ = r.api_equivalent
+  const sub = r.subscription
   return (
     <div
       className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[var(--color-muted-foreground)]"
       title={`Tokens over ${u.turns} turns: ${tokens(u.input_tokens)} in, ${tokens(u.output_tokens)} out, ${tokens(u.cache_read_tokens)} cache read, ${tokens(u.cache_write_tokens)} cache write`}
     >
-      <span>
-        <Icon name="coins" size={11} /> {money(u.cost)} session
-      </span>
-      <span>last turn {money(u.turn_cost)}</span>
-      {pct !== null && (
+      {api$.priced ? (
+        <span title={pricedTitle(api$)}>
+          <Icon name="coins" size={11} /> ≈{money(api$.usd)} at API rates
+        </span>
+      ) : (
+        <span title={api$.error ? `No API prices: ${api$.error}` : "The agent's own estimate"}>
+          <Icon name="coins" size={11} /> {money(u.cost)} session
+        </span>
+      )}
+      {sub && sub.window.used_percent != null && (
+        <span title={sub.basis}>
+          {sub.account}
+          {sub.plan ? ` ${sub.plan}` : ""} {sub.window.group || sub.window.id} {pct(sub.window.used_percent)} used
+          {sub.seat_share != null && ` · this seat ~${pct(sub.seat_share * 100)} of seat use`}
+          {resets(sub.window.resets_at) && ` · ${resets(sub.window.resets_at)}`}
+        </span>
+      )}
+      {ctx !== null && (
         <span>
-          context {pct}% ({tokens(u.context_used ?? 0)}/{tokens(u.context_size ?? 0)})
+          context {ctx}% ({tokens(u.context_used ?? 0)}/{tokens(u.context_size ?? 0)})
         </span>
       )}
       <span>{u.turns} turns</span>
+    </div>
+  )
+}
+
+/** A seat's use over the last 7 days, priced at API rates. */
+function SeatUsage({ api, seat }: { api: ModuleAPI; seat: string }) {
+  const [r, setR] = useState<{ usage: Usage; api_equivalent: Priced } | null | undefined>(undefined)
+  useEffect(() => {
+    const since = new Date(Date.now() - 7 * 864e5).toISOString()
+    void api
+      .get<{ seats: Record<string, { usage: Usage; api_equivalent: Priced }> }>(`usage/seats?since=${enc(since)}`)
+      .then((x) => setR(x.seats[seat] ?? null))
+      .catch(() => setR(null))
+  }, [api, seat])
+  if (r === undefined) return <p className="text-xs text-[var(--color-muted-foreground)]">Loading…</p>
+  if (!r || r.usage.turns === 0)
+    return <p className="text-xs text-[var(--color-muted-foreground)]">No turns in the last 7 days.</p>
+  const p = r.api_equivalent
+  return (
+    <div className="flex flex-col gap-0.5 text-xs" title={p.basis}>
+      <span>
+        {r.usage.turns} turns · {p.priced ? `≈${money(p.usd)} at API rates` : "no API prices"}
+      </span>
+      {p.models.map((m) => (
+        <span key={m.model} className="font-mono text-[11px] text-[var(--color-muted-foreground)]">
+          {m.model || "unknown model"}: {m.turns} turns · {m.usd == null ? "no price" : money(m.usd)}
+        </span>
+      ))}
     </div>
   )
 }

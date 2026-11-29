@@ -8,6 +8,7 @@
 //
 //	GET  /status        whether the host is configured and answers
 //	*    /h/...         only the explicit browser routes in proxy_routes.go
+//	GET  /usage/...     usage priced at API rates, and subscription windows (usage.go)
 package chat
 
 import (
@@ -40,7 +41,8 @@ const (
 
 type mod struct {
 	module.Base
-	h module.Host
+	h  module.Host
+	uc *usageCache
 }
 
 func (m *mod) Manifest() module.Manifest {
@@ -69,6 +71,14 @@ func (m *mod) Manifest() module.Manifest {
 				Type: module.SettingString, Default: defaultKeyFile, Owner: true},
 			{Key: "surface_mcp_url", Title: "This app's MCP endpoint for new sessions", About: "Set it on a second copy of the app (a dev copy) so the seat host's new sessions send their cards and tool calls here, e.g. http://127.0.0.1:8191/mcp. Empty: the seat host's own default (the main app). Loopback addresses only.",
 				Type: module.SettingString, Default: "", Owner: true},
+			{Key: settingGatewayURL, Title: "Price catalog (llm-gateway) URL", About: "Base URL of the llm-gateway whose catalog prices the agents' tokens at API rates (its /v1/catalog). Empty: no API-equivalent cost.",
+				Type: module.SettingString, Default: "", Owner: true},
+			{Key: settingGatewayKeyFile, Title: "Price catalog key file", About: "File holding an llm-gateway key with llm-gateway.models.read. Empty: no API-equivalent cost. Never sent to the browser.",
+				Type: module.SettingString, Default: "", Owner: true},
+			{Key: settingUsageURL, Title: "Subscriptions (usage-monitor) URL", About: "Base URL of the usage-monitor API (its /capacity) with the owner's subscription windows (5-hour, weekly). Empty: none shown.",
+				Type: module.SettingString, Default: "", Owner: true},
+			{Key: settingUsageKeyFile, Title: "Subscriptions key file", About: "File holding a usage-monitor key with usage-monitor.read. Empty: no subscription windows. Never sent to the browser.",
+				Type: module.SettingString, Default: "", Owner: true},
 			{Key: "history_messages", Title: "Messages to load", About: "How many recent messages a chat draws when opened (a turn is your message and the reply); older ones load as you scroll up.",
 				Type: module.SettingInt, Default: 25},
 			{Key: "recent_minutes", Title: "Recently active (minutes)", About: "A seat that answered within this many minutes sits at the top of the roster, most recent first.",
@@ -91,6 +101,7 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 	m.h = h
 	h.Handle("GET /status", http.HandlerFunc(m.status))
 	h.Handle("/h/", http.HandlerFunc(m.proxy))
+	m.mountUsage()
 	return nil
 }
 
