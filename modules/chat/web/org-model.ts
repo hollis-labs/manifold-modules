@@ -266,13 +266,26 @@ export function resolveManager(
 /** What deleting an object does, in the host's terms, for the confirmation. */
 export function deleteConsequence(t: Target): string {
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  const agentsStay = "The agents themselves are not deleted; they stay on the seat host."
   if (t.level === "agency") {
     const cells = t.agency.divisions.reduce((n, d) => n + d.cells.length, 0)
-    return `This deletes ${t.name}, its ${plural(t.agency.divisions.length, "division", "divisions")} and ${plural(cells, "cell", "cells")}. The agents themselves are not deleted; they stay on the seat host.`
+    const held = [
+      t.agency.divisions.length ? plural(t.agency.divisions.length, "division", "divisions") : "",
+      cells ? plural(cells, "cell", "cells") : "",
+    ].filter(Boolean)
+    return `This deletes ${t.name}${held.length ? `, its ${held.join(" and ")}` : ""}. ${agentsStay}`
   }
-  if (t.level === "division")
-    return `This deletes ${t.name} and its ${plural(t.division.cells.length, "cell", "cells")}. The agents themselves are not deleted; they stay on the seat host.`
+  if (t.level === "division") {
+    const cells = t.division.cells.length
+    return `This deletes ${t.name}${cells ? ` and its ${plural(cells, "cell", "cells")}` : ""}. ${agentsStay}`
+  }
+  if (!t.members.length) return `This deletes ${t.name} from ${t.division.name}. It has no agents.`
   return `This deletes ${t.name} from ${t.division.name}. Its ${plural(t.members.length, "agent stays", "agents stay")} on the seat host.`
+}
+
+/** Reloads everything a refresh covers (the seats and the structure); one failing never stops the others. */
+export async function refreshAll(...loads: (() => Promise<unknown>)[]): Promise<void> {
+  await Promise.allSettled(loads.map(async (load) => load()))
 }
 
 /** Members after removing one; a cell's lead is cleared when the lead leaves. */

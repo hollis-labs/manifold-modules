@@ -81,7 +81,7 @@ import {
   SessionMenu,
   UsageMeter,
 } from "./manage"
-import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, useRosterOrg } from "./org"
+import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg } from "./org"
 import { movePin, orderRoster, parsePins } from "./roster"
 import { createSessionQueue, createSessionRuntimeRegistry, type SessionQueue } from "./session-queue"
 
@@ -480,7 +480,7 @@ function ChatView({ win, desk, api }: ViewProps) {
           variant="chrome-icon"
           size="icon-xs"
           title="Refresh"
-          onClick={() => void reload()}
+          onClick={() => void refreshAll(reload, org.reload)}
           label="Refresh the roster"
           icon={<Icon name="refresh-cw" size={12} />}
         />

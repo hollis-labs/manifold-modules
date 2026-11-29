@@ -74,7 +74,7 @@ import {
   withoutMember,
 } from "./org-model"
 
-export { kindOf } from "./org-model"
+export { kindOf, refreshAll } from "./org-model"
 
 /** The structure as the seat host has it, and whether it has one at all. */
 export function useOrg(api: ModuleAPI) {
@@ -221,7 +221,14 @@ function hiddenLine(off: OrgSeat[]): string {
 export function RosterScopeControls({ org, host, onManage }: { org: RosterOrg; host: string; onManage: () => void }) {
   return (
     <>
-      <ScopePicker scope={org.scope} agencies={org.agencies} host={host} onPick={org.pickScope} onManage={onManage} />
+      <ScopePicker
+        scope={org.scope}
+        agencies={org.agencies}
+        host={host}
+        onPick={org.pickScope}
+        onManage={onManage}
+        onOpen={() => void org.reload()}
+      />
       <KindFilter hidden={org.kindsOff} counts={org.kindCounts} onToggle={org.toggleKind} />
     </>
   )
@@ -286,17 +293,20 @@ export function ScopePicker({
   host,
   onPick,
   onManage,
+  onOpen,
 }: {
   scope: Scope
   agencies: Agency[]
   host: string
   onPick: (scope: Scope) => void
   onManage: () => void
+  /** The menu opened: read the structure again, so changes made elsewhere show. */
+  onOpen?: () => void
 }) {
   // The menu lists one agency's divisions and cells; the agency is switched in its own submenu.
   const agency = agencyOf(scope, agencies) ?? agencies[0]
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => open && onOpen?.()}>
       <DropdownMenuTrigger
         render={
           <Button
@@ -359,7 +369,7 @@ export function ScopePicker({
               ))}
             </DropdownMenuGroup>
           ))}
-          <DropdownMenuSeparator />
+          {agency && <DropdownMenuSeparator />}
           <DropdownMenuRadioItem value="all" closeOnClick>
             All agents, every agency
           </DropdownMenuRadioItem>

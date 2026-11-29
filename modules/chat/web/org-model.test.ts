@@ -9,6 +9,7 @@ import {
   openManagerOn,
   orgFailure,
   outsideScope,
+  refreshAll,
   resolveManager,
   scopeMembers,
   scopeName,
@@ -183,4 +184,57 @@ test("members: the first agent in a leaderless cell leads; removing the lead cle
   assert.deepEqual(withMember(release, "solo"), { members: ["release", "solo"] })
   assert.deepEqual(withMember({ ...release, members: [] }, "solo"), { members: ["solo"], lead: "solo" })
   assert.deepEqual(withoutMember(eng, "solo"), { members: [] })
+})
+
+test("delete confirmations leave out what is not there and count one as one", () => {
+  const empty: Agency[] = [
+    {
+      id: "agy_new",
+      name: "New Co",
+      divisions: [
+        { id: "div_bare", name: "Platform", members: [], cells: [] },
+        { id: "div_one", name: "Ops", members: [], cells: [{ id: "cel_empty", name: "Night", members: [] }] },
+      ],
+    },
+    { id: "agy_bare", name: "Bare", divisions: [] },
+  ]
+  const t = (agencyId: string, picked: string) => {
+    const r = resolveManager({ ...emptyManager(agencyId), picked }, empty).target
+    assert.ok(r)
+    return deleteConsequence(r)
+  }
+  assert.equal(
+    t("agy_new", "division:div_bare"),
+    "This deletes Platform. The agents themselves are not deleted; they stay on the seat host.",
+  )
+  assert.match(t("agy_new", "division:div_one"), /^This deletes Ops and its 1 cell\. /)
+  assert.match(t("agy_new", "agency:agy_new"), /^This deletes New Co, its 2 divisions and 1 cell\. /)
+  assert.match(t("agy_bare", "agency:agy_bare"), /^This deletes Bare\. The agents themselves/)
+  assert.equal(t("agy_new", "cell:cel_empty"), "This deletes Night from Ops. It has no agents.")
+  assert.doesNotMatch(
+    [t("agy_new", "division:div_bare"), t("agy_bare", "agency:agy_bare"), t("agy_new", "cell:cel_empty")].join(" "),
+    /\b0 /,
+  )
+})
+
+test("a refresh reloads the seats and the structure, and one failing never stops the other", async () => {
+  const done: string[] = []
+  await refreshAll(
+    async () => {
+      throw new Error("seats down")
+    },
+    async () => {
+      done.push("agencies")
+    },
+  )
+  assert.deepEqual(done, ["agencies"])
+  await refreshAll(
+    () => {
+      throw new Error("thrown at once")
+    },
+    async () => {
+      done.push("agencies again")
+    },
+  )
+  assert.deepEqual(done, ["agencies", "agencies again"])
 })
