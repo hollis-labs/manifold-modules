@@ -26,6 +26,7 @@ import { MessageNotice } from "@/components/ui/message"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ViewHeader } from "@/components/ui/view-header"
 import { WorkstreamActions } from "./actions"
 import { BoardActivity } from "./activity"
 import { BoardAgents } from "./agents"
@@ -379,7 +380,7 @@ export function Board({ win, desk, api }: ViewProps) {
 
   const unknownLane = unknown.length > 0 && (
     <section aria-label="Unknown stage" className="flex min-w-72 flex-col gap-2 p-2">
-      <h3 className="font-semibold text-sm">Unknown stage</h3>
+      <h3 className="type-title">Unknown stage</h3>
       {unknown.map(card)}
     </section>
   )
@@ -391,13 +392,15 @@ export function Board({ win, desk, api }: ViewProps) {
       className="flex min-w-0 flex-col gap-1.5 rounded-lg border-2 border-primary/40 border-dashed bg-background p-2 data-[over=true]:border-primary"
       {...laneProps("queued", (e) => dropInBand(e))}
     >
-      <h3 className="flex items-center gap-1.5 px-1 font-semibold text-sm">
+      <h3 className="flex items-center gap-1.5 px-1 type-title">
         <Icon name="list" size={14} />
         Queued, in launch order
         <Badge variant="secondary">{queued.length}</Badge>
       </h3>
-      <p className="px-1 text-muted-foreground text-xs">Advisory: the order does not drive dispatch.</p>
-      {queued.length === 0 && <p className="px-1 text-muted-foreground text-xs">Drag a workstream here to queue it.</p>}
+      <p className="px-1 text-muted-foreground type-body">Advisory: the order does not drive dispatch.</p>
+      {queued.length === 0 && (
+        <p className="px-1 text-muted-foreground type-body">Drag a workstream here to queue it.</p>
+      )}
       <ul className="flex flex-col gap-1.5">
         {queued.map((w, i) => (
           <li
@@ -465,7 +468,7 @@ export function Board({ win, desk, api }: ViewProps) {
         className={`flex min-w-0 flex-col gap-1.5 rounded-md bg-muted/40 p-1.5 data-[over=true]:ring-2 data-[over=true]:ring-ring ${wide ? "" : "w-64 shrink-0"}`}
         {...laneProps(s, (e) => dropOnLane(e, s))}
       >
-        <h3 className="flex items-center gap-1.5 px-1 font-medium text-sm">
+        <h3 className="flex items-center gap-1.5 px-1 type-title">
           {stageLabel(s)}
           <Badge variant="secondary">{list.length}</Badge>
         </h3>
@@ -484,24 +487,14 @@ export function Board({ win, desk, api }: ViewProps) {
         <span className="flex size-7 shrink-0 items-center justify-center rounded-sm border border-primary/30 bg-primary/10 text-primary">
           <Icon name={layout === "cards" ? "layout-grid" : "columns-3"} size={14} />
         </span>
-        <nav aria-label="Level" className="flex min-w-0 flex-wrap items-center gap-1 text-xs">
-          <Button
-            size="xs"
-            variant={parent ? "ghost" : "secondary"}
-            className="h-6 px-2 font-mono text-[11px]"
-            onClick={() => go({ parent: "" })}
-          >
+        <nav aria-label="Level" className="flex min-w-0 flex-wrap items-center gap-1 type-chrome">
+          <Button size="xs" variant={parent ? "ghost" : "secondary"} onClick={() => go({ parent: "" })}>
             All Workstreams
           </Button>
           {path.map((p) => (
             <span key={p.id} className="flex items-center gap-1">
               <Icon name="chevron-right" size={12} className="text-muted-foreground" />
-              <Button
-                size="xs"
-                variant={p.id === parent ? "secondary" : "ghost"}
-                className="h-6 px-2 font-mono text-[11px]"
-                onClick={() => go({ parent: p.id })}
-              >
+              <Button size="xs" variant={p.id === parent ? "secondary" : "ghost"} onClick={() => go({ parent: p.id })}>
                 {p.title}
               </Button>
             </span>
@@ -510,7 +503,6 @@ export function Board({ win, desk, api }: ViewProps) {
             <Button
               size="icon-xs"
               variant="ghost"
-              className="size-6"
               onClick={(e) => open(parent, e.metaKey || e.ctrlKey || e.shiftKey)}
               onAuxClick={(e) => {
                 if (e.button === 1) {
@@ -526,13 +518,10 @@ export function Board({ win, desk, api }: ViewProps) {
           )}
         </nav>
         <div className="hidden items-center gap-1.5 sm:flex">
-          <Badge
-            variant="outline"
-            className="h-4 border-primary/40 bg-primary/10 px-1.5 font-mono text-[10px] text-primary"
-          >
+          <Badge variant="outline" size="xs">
             {inFlightCount} in flight
           </Badge>
-          <Badge variant="secondary" className="h-4 px-1.5 font-mono text-[10px]">
+          <Badge variant="secondary" size="xs">
             {level.length} shown
           </Badge>
         </div>
@@ -542,7 +531,7 @@ export function Board({ win, desk, api }: ViewProps) {
         <Button
           size="xs"
           variant={showDone ? "secondary" : "ghost"}
-          className="h-6 gap-1 px-2 font-mono text-[11px]"
+          className="gap-1"
           onClick={() =>
             go({
               show_done: !showDone ? true : undefined,
@@ -559,7 +548,7 @@ export function Board({ win, desk, api }: ViewProps) {
         <Button
           size="xs"
           variant={making ? "secondary" : "outline"}
-          className="h-6 gap-1 px-2 font-mono text-[11px]"
+          className="gap-1"
           onClick={() => setMaking((v) => !v)}
         >
           <Icon name="plus" size={12} />
@@ -568,7 +557,7 @@ export function Board({ win, desk, api }: ViewProps) {
         <Button
           size="xs"
           variant="outline"
-          className="h-6 gap-1 px-2 font-mono text-[11px]"
+          className="gap-1"
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) void desk.run("ops.seed")
             else go({ seed: true })
@@ -607,83 +596,69 @@ export function Board({ win, desk, api }: ViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {/* Invariant Top Subnav Bar — fixed layout across all views so tabs never jump */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b bg-card/30 px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Icon name="radar" className="size-4 shrink-0 text-primary" />
-          {headerCrumbs.length > 1 ? (
-            <WindowBreadcrumbs crumbs={headerCrumbs} />
-          ) : (
-            <>
-              <span className="font-semibold text-sm tracking-tight">Operations</span>
-              <span className="text-border">/</span>
-              <Badge variant="outline" className="h-5 px-2 font-mono text-[11px] text-muted-foreground">
-                {layoutLabel}
-              </Badge>
-            </>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <EventBusHeaderMonitor activeCount={inFlightCount} />
-          <ToggleGroup
-            size="sm"
-            spacing={0}
-            value={[layout]}
-            onValueChange={(v: string[]) =>
-              v[0] &&
-              go({
-                layout: v[0],
-                view_workstream: undefined,
-                workstream_page: undefined,
-                workstream_trail: undefined,
-              })
-            }
-            aria-label="Layout"
+      <ViewHeader
+        title="Operations"
+        description={layoutLabel}
+        icon={<Icon name="radar" size={16} />}
+        breadcrumbs={headerCrumbs.length > 1 ? <WindowBreadcrumbs crumbs={headerCrumbs} /> : undefined}
+        actions={[
+          {
+            id: "refresh",
+            label: "Refresh operations",
+            icon: <Icon name="refresh-cw" size={14} />,
+            onSelect: () => void load(true),
+            disabled: busy,
+            pending: busy,
+          },
+        ]}
+      >
+        <EventBusHeaderMonitor activeCount={inFlightCount} />
+        <ToggleGroup
+          size="sm"
+          spacing={0}
+          value={[layout]}
+          onValueChange={(v: string[]) =>
+            v[0] &&
+            go({
+              layout: v[0],
+              view_workstream: undefined,
+              workstream_page: undefined,
+              workstream_trail: undefined,
+            })
+          }
+          aria-label="Layout"
+        >
+          <ToggleGroupItem value="kanban" aria-label="Kanban" title="Kanban Board">
+            <Icon name="columns-3" size={14} />
+          </ToggleGroupItem>
+          <ToggleGroupItem value="cards" aria-label="Cards" title="Cards Grid">
+            <Icon name="layout-grid" size={14} />
+          </ToggleGroupItem>
+          <ToggleGroupItem value="activity" aria-label="Activity" title="Activity Stream">
+            <Icon name="activity" size={14} />
+          </ToggleGroupItem>
+          <ToggleGroupItem value="fleet" aria-label="Fleet" title="Fleet Telemetry">
+            <Icon name="server" size={14} />
+          </ToggleGroupItem>
+          <ToggleGroupItem value="agents" aria-label="Agents" title="Agents & Sessions">
+            <Icon name="bot" size={14} />
+          </ToggleGroupItem>
+          <ToggleGroupItem value="usage" aria-label="Usage" title="Provider Usage & Quotas">
+            <Icon name="gauge" size={14} />
+          </ToggleGroupItem>
+          <ToggleGroupItem
+            value="followups"
+            aria-label="Follow-ups"
+            title={`Follow-ups${(data?.followups.length ?? 0) > 0 ? ` (${data?.followups.length})` : ""}`}
+            className="relative"
           >
-            <ToggleGroupItem value="kanban" aria-label="Kanban" title="Kanban Board" className="size-7 p-0">
-              <Icon name="columns-3" size={14} />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="cards" aria-label="Cards" title="Cards Grid" className="size-7 p-0">
-              <Icon name="layout-grid" size={14} />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="activity" aria-label="Activity" title="Activity Stream" className="size-7 p-0">
-              <Icon name="activity" size={14} />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="fleet" aria-label="Fleet" title="Fleet Telemetry" className="size-7 p-0">
-              <Icon name="server" size={14} />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="agents" aria-label="Agents" title="Agents & Sessions" className="size-7 p-0">
-              <Icon name="bot" size={14} />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="usage" aria-label="Usage" title="Provider Usage & Quotas" className="size-7 p-0">
-              <Icon name="gauge" size={14} />
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="followups"
-              aria-label="Follow-ups"
-              title={`Follow-ups${(data?.followups.length ?? 0) > 0 ? ` (${data?.followups.length})` : ""}`}
-              className="relative size-7 p-0"
-            >
-              <Icon name="bookmark-check" size={14} />
-              {(data?.followups.length ?? 0) > 0 && (
-                <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
-              )}
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            className="size-7"
-            aria-label="Refresh"
-            title="Refresh"
-            onClick={() => void load(true)}
-            disabled={busy}
-          >
-            {busy ? <Spinner /> : <Icon name="refresh-cw" size={14} />}
-          </Button>
-        </div>
-      </div>
+            <Icon name="bookmark-check" size={14} />
+            {(data?.followups.length ?? 0) > 0 && (
+              <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+            )}
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </ViewHeader>
       {error && layout !== "agents" && (
         <div className="flex shrink-0 items-center justify-between border-b bg-destructive/10 px-3 py-1.5">
           <MessageNotice tone="error">{error}</MessageNotice>
@@ -837,15 +812,15 @@ function NewForm({
           })
       }}
     >
-      <Label className="flex flex-col items-start gap-1 text-xs">
+      <Label className="flex flex-col items-start gap-1 ">
         Title
         <Input value={title} onChange={(e) => setTitle(e.target.value)} className="w-72" autoFocus />
       </Label>
-      <Label className="flex flex-col items-start gap-1 text-xs">
+      <Label className="flex flex-col items-start gap-1 ">
         Id (never changes)
-        <Input value={slug} onChange={(e) => setID(e.target.value)} className="w-56 font-mono" />
+        <Input value={slug} onChange={(e) => setID(e.target.value)} className="w-56" />
       </Label>
-      <Label className="flex flex-col items-start gap-1 text-xs">
+      <Label className="flex flex-col items-start gap-1 ">
         Owner
         <Input value={owner} onChange={(e) => setOwner(e.target.value)} className="w-40" />
       </Label>

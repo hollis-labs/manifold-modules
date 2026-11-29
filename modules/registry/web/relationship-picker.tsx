@@ -213,12 +213,12 @@ export function RelationshipLinkerModal({
       <DialogContent className="max-h-[86vh] overflow-y-auto overflow-x-hidden overscroll-x-none sm:max-w-3xl lg:max-w-4xl">
         <DialogHeader>
           <div className="flex items-center gap-2">
-            <Badge variant="outline" className="border-cyan-500/40 bg-cyan-500/10 font-mono text-[11px] text-cyan-300">
+            <Badge variant="outline" size="xs" tone="info">
               KNOWLEDGE GRAPH LINKER
             </Badge>
-            <span className="font-mono text-xs text-muted-foreground">registry:{detail.brief.id}</span>
+            <span className="type-chrome text-muted-foreground">registry:{detail.brief.id}</span>
           </div>
-          <DialogTitle className="text-lg">Relationships & Correlations · {detail.brief.name}</DialogTitle>
+          <DialogTitle className="">Relationships & Correlations · {detail.brief.name}</DialogTitle>
           <DialogDescription>
             Search and select objects across the Registry to link or unlink relationships, or bind external Operations,
             Torque, Cerberus, and Caster identifiers.
@@ -245,9 +245,7 @@ export function RelationshipLinkerModal({
           <TabsContent value="link-objects" className="flex flex-col gap-3 pt-3">
             <div className="grid grid-cols-1 gap-2 rounded-lg border border-border/70 bg-muted/20 p-3 sm:grid-cols-[13rem_11rem_1fr]">
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                  Relationship Type
-                </span>
+                <span className="type-meta tracking-wider text-muted-foreground uppercase">Relationship Type</span>
                 <Select value={predicate} onValueChange={(v) => v && setPredicate(String(v))}>
                   <SelectTrigger size="sm" aria-label="Relationship predicate">
                     <SelectValue />
@@ -263,9 +261,7 @@ export function RelationshipLinkerModal({
               </div>
 
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                  Target Domain Kind
-                </span>
+                <span className="type-meta tracking-wider text-muted-foreground uppercase">Target Domain Kind</span>
                 <Select value={kindFilter} onValueChange={(v) => v && setKindFilter(String(v))}>
                   <SelectTrigger size="sm" aria-label="Target domain kind">
                     <SelectValue>{(v: string) => (v === "*all*" ? "All Domains" : getKindMeta(v).plural)}</SelectValue>
@@ -281,21 +277,19 @@ export function RelationshipLinkerModal({
               </div>
 
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                  Search Objects to Link
-                </span>
+                <span className="type-meta tracking-wider text-muted-foreground uppercase">Search Objects to Link</span>
                 <div className="relative flex items-center">
                   <Input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Filter by name, ID, owner, or summary (e.g. hollis-labs, surface, ops-host)…"
-                    className="pr-8 text-xs"
+                    className="pr-8"
                   />
                   {query ? (
                     <Button
                       size="xs"
                       variant="ghost"
-                      className="absolute right-1 size-6 p-0"
+                      className="absolute right-1"
                       onClick={() => setQuery("")}
                       aria-label="Clear search"
                     >
@@ -307,9 +301,9 @@ export function RelationshipLinkerModal({
             </div>
 
             {allowedKinds && allowedKinds.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5 px-1 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-1.5 px-1 type-chrome text-muted-foreground">
                 <span>Recommended target kinds for</span>
-                <Badge variant="outline" className="font-mono text-[11px] text-cyan-300">
+                <Badge variant="outline" size="xs" tone="info">
                   {predicate}
                 </Badge>
                 <span>:</span>
@@ -318,7 +312,6 @@ export function RelationshipLinkerModal({
                     key={ak}
                     size="xs"
                     variant={kindFilter === ak ? "secondary" : "ghost"}
-                    className="h-5 px-2 font-mono text-[11px]"
                     onClick={() => setKindFilter(kindFilter === ak ? "*all*" : ak)}
                   >
                     {ak}
@@ -329,7 +322,7 @@ export function RelationshipLinkerModal({
 
             <div className="max-h-[22rem] overflow-y-auto rounded-lg border border-border/70 bg-background/50 p-2">
               {candidates.length === 0 ? (
-                <div className="flex h-32 flex-col items-center justify-center gap-1 text-center text-xs text-muted-foreground">
+                <div className="flex h-32 flex-col items-center justify-center gap-1 text-center type-chrome text-muted-foreground">
                   <span>
                     {searching ? "Searching Registry knowledge graph…" : "No matching Registry objects found."}
                   </span>
@@ -356,15 +349,15 @@ export function RelationshipLinkerModal({
                       >
                         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <div className="flex items-center gap-1.5">
-                            <Badge variant="outline" className={`px-1.5 py-0 font-mono text-[10px] ${meta.tone}`}>
+                            <Badge variant="outline" className={`px-1.5 py-0  ${meta.tone}`}>
                               {meta.label}
                             </Badge>
-                            <span className="truncate text-xs font-semibold text-foreground">
+                            <span className="truncate type-chrome text-foreground">
                               {formatHumanObjectName(cand.id, catalogMap)}
                             </span>
                           </div>
                           {cand.summary ? (
-                            <p className="line-clamp-1 text-[11px] text-muted-foreground">{cand.summary}</p>
+                            <p className="line-clamp-1 type-body text-muted-foreground">{cand.summary}</p>
                           ) : null}
                         </div>
 
@@ -373,7 +366,6 @@ export function RelationshipLinkerModal({
                             <Button
                               size="xs"
                               variant="secondary"
-                              className="border border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-destructive/20 hover:text-destructive"
                               onClick={() => onRemoveEdge(existingEdge.id)}
                               title="Click to unlink relationship"
                             >
@@ -405,12 +397,12 @@ export function RelationshipLinkerModal({
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/30 p-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  <span className="type-chrome tracking-wider text-muted-foreground uppercase">
                     Outgoing Relations ({detail.outgoing.length})
                   </span>
                 </div>
                 {detail.outgoing.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No outgoing relationships.</p>
+                  <p className="type-body text-muted-foreground">No outgoing relationships.</p>
                 ) : (
                   <div className="flex flex-col gap-1.5">
                     {detail.outgoing.map((e) => (
@@ -419,13 +411,12 @@ export function RelationshipLinkerModal({
                         className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5"
                       >
                         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                          <Badge variant="outline" className="font-mono text-[10px] text-cyan-300">
+                          <Badge variant="outline" size="xs" tone="info">
                             {humanizePredicate(e.relation.type)}
                           </Badge>
                           <Button
                             size="xs"
                             variant="ghost"
-                            className="h-5 px-1.5 text-xs font-medium text-foreground hover:text-cyan-300"
                             onClick={() => {
                               onSelectRecord(e.relation.to.id)
                               onOpenChange(false)
@@ -435,7 +426,7 @@ export function RelationshipLinkerModal({
                             {formatHumanObjectName(e.relation.to.id, catalogMap)}
                           </Button>
                           {e.relation.status ? (
-                            <Badge variant="secondary" className="text-[10px]">
+                            <Badge variant="secondary" size="xs">
                               {e.relation.status}
                             </Badge>
                           ) : null}
@@ -443,7 +434,6 @@ export function RelationshipLinkerModal({
                         <Button
                           size="xs"
                           variant="ghost"
-                          className="size-6 p-0 text-muted-foreground hover:text-destructive"
                           onClick={() => onRemoveEdge(e.id)}
                           aria-label={`Remove relation to ${e.relation.to.id}`}
                           title="Unlink relationship"
@@ -458,12 +448,12 @@ export function RelationshipLinkerModal({
 
               <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/30 p-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  <span className="type-chrome tracking-wider text-muted-foreground uppercase">
                     Incoming Relations ({detail.incoming.length})
                   </span>
                 </div>
                 {detail.incoming.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No incoming relationships.</p>
+                  <p className="type-body text-muted-foreground">No incoming relationships.</p>
                 ) : (
                   <div className="flex flex-col gap-1.5">
                     {detail.incoming.map((e) => (
@@ -472,13 +462,12 @@ export function RelationshipLinkerModal({
                         className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5"
                       >
                         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                          <Badge variant="outline" className="font-mono text-[10px] text-emerald-300">
+                          <Badge variant="outline" size="xs" tone="success">
                             {humanizePredicate(e.inverse || `${e.relation.type} (in)`)}
                           </Badge>
                           <Button
                             size="xs"
                             variant="ghost"
-                            className="h-5 px-1.5 text-xs font-medium text-foreground hover:text-emerald-300"
                             onClick={() => {
                               onSelectRecord(e.relation.from.id)
                               onOpenChange(false)
@@ -491,7 +480,6 @@ export function RelationshipLinkerModal({
                         <Button
                           size="xs"
                           variant="ghost"
-                          className="size-6 p-0 text-muted-foreground hover:text-destructive"
                           onClick={() => onRemoveEdge(e.id)}
                           aria-label={`Remove incoming relation from ${e.relation.from.id}`}
                           title="Unlink relationship"
@@ -509,10 +497,10 @@ export function RelationshipLinkerModal({
           {/* TAB 3: CROSS-SYSTEM CORRELATIONS */}
           <TabsContent value="correlations" className="flex flex-col gap-3 pt-3">
             <div className="rounded-lg border border-border/70 bg-muted/20 p-3">
-              <span className="font-mono text-xs font-semibold tracking-wider text-foreground uppercase">
+              <span className="type-chrome tracking-wider text-foreground uppercase">
                 Bind External Operational Entity (Ops / Torque / Cerberus / Caster)
               </span>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <p className="mt-0.5 type-body text-muted-foreground">
                 Connect this Registry record to an active Operations workstream, Torque project or task, Cerberus host,
                 or Caster plan document.
               </p>
@@ -537,19 +525,16 @@ export function RelationshipLinkerModal({
                   value={corrKind}
                   onChange={(e) => setCorrKind(e.target.value)}
                   placeholder="Role (e.g. task, host)"
-                  className="text-xs"
                 />
                 <Input
                   value={corrRef}
                   onChange={(e) => setCorrRef(e.target.value)}
                   placeholder="Ref ID (e.g. CW-20261121-0178 or PRJ-...)"
-                  className="font-mono text-xs"
                 />
                 <Input
                   value={corrLabel}
                   onChange={(e) => setCorrLabel(e.target.value)}
                   placeholder="Display label (optional)"
-                  className="text-xs"
                 />
                 <Button
                   size="sm"
@@ -575,7 +560,7 @@ export function RelationshipLinkerModal({
             </div>
 
             <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-card/30 p-3">
-              <span className="font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <span className="type-chrome tracking-wider text-muted-foreground uppercase">
                 Active Correlation Bindings ({synthesizeWikiData(detail, overrides).correlationBindings.length})
               </span>
               {synthesizeWikiData(detail, overrides).correlationBindings.map((cb) => (
@@ -584,16 +569,15 @@ export function RelationshipLinkerModal({
                   className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <Badge variant="outline" className="font-mono text-[10px] text-emerald-300">
+                    <Badge variant="outline" size="xs" tone="success">
                       {cb.authority}:{cb.kind}
                     </Badge>
-                    <span className="font-mono text-xs text-foreground">{cb.ref}</span>
-                    <span className="truncate text-xs text-muted-foreground">{cb.label}</span>
+                    <span className="type-chrome text-foreground">{cb.ref}</span>
+                    <span className="truncate type-chrome text-muted-foreground">{cb.label}</span>
                   </div>
                   <Button
                     size="xs"
                     variant="ghost"
-                    className="size-6 p-0 text-muted-foreground hover:text-destructive"
                     onClick={() => onRemoveCorrelation(cb.id)}
                     aria-label={`Remove correlation ${cb.label}`}
                   >

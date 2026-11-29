@@ -11,6 +11,8 @@
 import { Icon } from "@hollis-labs/surface-page/sdk"
 import { useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
+import { Identifier } from "@/components/ui/identifier"
+import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   COST_KIND_META,
@@ -60,7 +62,7 @@ function SeriesCurveChart({ series, showOverlay }: { series: WindowSeries; showO
   const latestVal = isBalance ? latest?.remaining : latest?.used
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border/80 bg-card/75 p-3.5 text-xs">
+    <div className="flex flex-col gap-2 rounded-lg border border-border/80 bg-card/75 p-3.5 type-chrome">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -68,23 +70,25 @@ function SeriesCurveChart({ series, showOverlay }: { series: WindowSeries; showO
             <span className="text-muted-foreground">·</span>
             <span className="font-medium text-primary">{series.model || series.window_id}</span>
             {series.group && (
-              <Badge variant="secondary" className="h-4 px-1.5 font-mono text-[9.5px] uppercase">
+              <Badge variant="secondary" className="uppercase" size="xs">
                 {series.group}
               </Badge>
             )}
-            <Badge variant="outline" className="h-4 px-1.5 font-mono text-[9.5px]">
+            <Badge variant="outline" size="xs">
               {series.kind} · step {series.step}
             </Badge>
           </div>
-          <code className="font-mono text-[10px] text-muted-foreground">
-            {series.account_id} / {series.window_id}
-          </code>
+          <span className="text-muted-foreground">
+            <Identifier>
+              {series.account_id} / {series.window_id}
+            </Identifier>
+          </span>
         </div>
-        <div className="text-right font-mono">
-          <div className="font-bold text-foreground text-sm">
+        <div className="text-right ">
+          <div className="text-foreground type-body">
             {formatValueWithUnit(latestVal, series.unit)} {isBalance ? "remaining" : "used"}
           </div>
-          <div className="text-[10px] text-muted-foreground">
+          <div className="type-meta text-muted-foreground">
             {cur.length} points{showOverlay && prev.length > 0 ? ` · ${prev.length} prior overlay` : ""}
           </div>
         </div>
@@ -132,7 +136,7 @@ function SeriesCurveChart({ series, showOverlay }: { series: WindowSeries; showO
         </svg>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 type-meta text-muted-foreground">
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1">
             <span className={`inline-block h-0.5 w-3 ${isBalance ? "bg-chart-2" : "bg-primary"}`} />
@@ -235,10 +239,10 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
   return (
     <div className="flex flex-col gap-5">
       {/* Top Filter & Endpoint Source Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/80 bg-card/65 px-3.5 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/80 bg-card/65 px-3.5 py-2.5 type-chrome">
         <div className="flex flex-wrap items-center gap-2">
           <Select value={accountFilter} onValueChange={(v) => setAccountFilter(String(v))}>
-            <SelectTrigger size="sm" aria-label="Account filter" className="h-7 min-w-44 text-xs">
+            <SelectTrigger size="sm" aria-label="Account filter" className="min-w-44">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -252,7 +256,7 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
           </Select>
 
           <Select value={showOverlay ? "overlay" : "current"} onValueChange={(v) => setShowOverlay(v === "overlay")}>
-            <SelectTrigger size="sm" aria-label="Period overlay" className="h-7 min-w-44 text-xs">
+            <SelectTrigger size="sm" aria-label="Period overlay" className="min-w-44">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -263,7 +267,7 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
         </div>
 
         {/* Endpoint Source Provenance Badges */}
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+        <div className="flex flex-wrap items-center gap-1.5 type-meta">
           <Badge
             variant="outline"
             className={
@@ -302,11 +306,11 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
         <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
           <div className="flex items-center gap-2">
             <Icon name="trending-up" size={14} className="text-primary" />
-            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
+            <h3 className="type-title uppercase tracking-wider text-foreground">
               Per-Window Usage Curves Across Periods ({quotaSeries.length})
             </h3>
           </div>
-          <span className="font-mono text-[11px] text-muted-foreground">
+          <span className="type-label text-muted-foreground">
             Current window trajectory overlaid against prior completed period
           </span>
         </div>
@@ -322,11 +326,11 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
         <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
           <div className="flex items-center gap-2">
             <Icon name="layers" size={14} className="text-success" />
-            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
+            <h3 className="type-title uppercase tracking-wider text-foreground">
               Captured vs. Forfeited Subscription Capacity by Period ({filteredPeriods.length})
             </h3>
           </div>
-          <span className="font-mono text-[11px] text-muted-foreground">
+          <span className="type-label text-muted-foreground">
             Forfeited = 100% − used at reset (0% for rolling or parent-blocked windows)
           </span>
         </div>
@@ -338,7 +342,7 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
             return (
               <div
                 key={`${p.account_id}:${p.window_id}:${p.period_start}:${p.period_end}`}
-                className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-background/60 p-2.5 text-xs"
+                className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-background/60 p-2.5 type-chrome"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -346,29 +350,26 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
                     <span className="text-muted-foreground">·</span>
                     <span className="font-medium text-primary">{p.model || p.window_id}</span>
                     {p.group && (
-                      <Badge variant="secondary" className="h-4 px-1.5 font-mono text-[9.5px] uppercase">
+                      <Badge variant="secondary" className="uppercase" size="xs">
                         {p.group}
                       </Badge>
                     )}
-                    <span className="font-mono text-[10.5px] text-muted-foreground">
+                    <span className="type-meta text-muted-foreground">
                       {formatLocalTimestamp(p.period_start)} → {formatLocalTimestamp(p.period_end)}
                     </span>
                     {p.rolling && (
-                      <Badge variant="outline" className="h-4 px-1 font-mono text-[9px] text-chart-2">
+                      <Badge variant="outline" size="xs" tone="info">
                         rolling (0% forfeited)
                       </Badge>
                     )}
                     {p.parent_blocked && (
-                      <Badge
-                        variant="outline"
-                        className="h-4 border-warning/40 bg-warning/10 px-1 font-mono text-[9px] text-warning"
-                      >
+                      <Badge variant="outline" size="xs" tone="warning">
                         parent-blocked
                       </Badge>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-3 font-mono text-xs">
+                  <div className="flex items-center gap-3 type-chrome">
                     <span className="text-success">Captured: {formatPct(cap)}</span>
                     <span
                       className={forf != null && forf >= 30 ? "font-semibold text-warning" : "text-muted-foreground"}
@@ -376,7 +377,7 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
                       Forfeited: {formatPct(forf)}
                     </span>
                     {p.hours_exhausted != null && p.hours_exhausted > 0 && (
-                      <Badge variant="destructive" className="h-4.5 px-1.5 font-mono text-[9.5px]">
+                      <Badge variant="destructive" size="xs">
                         Exhausted early ({formatNum(p.hours_exhausted, 1)}h blocked)
                       </Badge>
                     )}
@@ -411,14 +412,14 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-1.5">
           <div className="flex items-center gap-2">
             <Icon name="activity" size={14} className="text-chart-2" />
-            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
+            <h3 className="type-title uppercase tracking-wider text-foreground">
               Spend Breakdown Split Strictly by Cost Kind
             </h3>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Select value={activeCostKind} onValueChange={(v) => setCostKindFilter(String(v))}>
-              <SelectTrigger size="sm" aria-label="Cost kind" className="h-7 min-w-52 font-mono text-xs">
+              <SelectTrigger size="sm" aria-label="Cost kind" className="min-w-52">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -431,7 +432,7 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
             </Select>
 
             <Select value={spendGroupBy} onValueChange={(v) => setSpendGroupBy(v as "provider" | "model")}>
-              <SelectTrigger size="sm" aria-label="Group spend by" className="h-7 min-w-36 text-xs">
+              <SelectTrigger size="sm" aria-label="Group spend by" className="min-w-36">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -443,19 +444,16 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
         </div>
 
         <div className="flex flex-col gap-2 rounded-lg border border-border/80 bg-card/75 p-3.5">
-          <div className="flex items-center justify-between border-b border-border/50 pb-2 text-xs">
+          <div className="flex items-center justify-between border-b border-border/50 pb-2 type-chrome">
             <div className="flex items-center gap-2">
-              <Badge
-                variant="outline"
-                className={`font-mono text-[10px] ${(COST_KIND_META[activeCostKind] ?? COST_KIND_META.unclassified).badgeClass}`}
-              >
+              <Badge size="xs" tone={(COST_KIND_META[activeCostKind] ?? COST_KIND_META.unclassified).tone}>
                 {activeCostKind}
               </Badge>
               <span className="text-muted-foreground">
                 {(COST_KIND_META[activeCostKind] ?? COST_KIND_META.unclassified).description}
               </span>
             </div>
-            <span className="font-mono text-[10.5px] text-muted-foreground">
+            <span className="type-meta text-muted-foreground">
               Isolated cost_kind view — never combined with other cost kinds
             </span>
           </div>
@@ -467,12 +465,12 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
               return (
                 <div
                   key={row.key}
-                  className="flex flex-col gap-1 rounded-md border border-border/65 bg-background/60 p-2.5 text-xs"
+                  className="flex flex-col gap-1 rounded-md border border-border/65 bg-background/60 p-2.5 type-chrome"
                 >
-                  <div className="flex items-center justify-between gap-2 font-mono">
+                  <div className="flex items-center justify-between gap-2 ">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-foreground">{row.key}</span>
-                      <span className="text-[10.5px] text-muted-foreground">
+                      <span className="type-meta text-muted-foreground">
                         {row.events.toLocaleString()} events · {row.tokens.toLocaleString()} tokens
                       </span>
                     </div>
@@ -481,9 +479,7 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
                     </span>
                   </div>
                   {row.known_cost_usd != null && (
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60">
-                      <div className="h-full rounded-full bg-chart-2" style={{ width: `${pct}%` }} />
-                    </div>
+                    <Progress value={pct} tone="info" density="compact" aria-label="Spend share" />
                   )}
                 </div>
               )
@@ -498,11 +494,11 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
           <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
             <div className="flex items-center gap-2">
               <Icon name="wallet" size={14} className="text-chart-2" />
-              <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
+              <h3 className="type-title uppercase tracking-wider text-foreground">
                 Prepaid &amp; Credit Balance Burn-Down ({balanceSeries.length})
               </h3>
             </div>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="type-label text-muted-foreground">
               Remaining balance trajectory across observation buckets
             </span>
           </div>

@@ -108,12 +108,12 @@ export function FieldsInspectorModal({
       <DialogContent className="max-h-[86vh] overflow-y-auto overflow-x-hidden overscroll-x-none sm:max-w-3xl lg:max-w-4xl">
         <DialogHeader>
           <div className="flex items-center gap-2">
-            <Badge variant="outline" className="border-cyan-500/40 bg-cyan-500/10 font-mono text-[11px] text-cyan-300">
+            <Badge variant="outline" size="xs" tone="info">
               STRUCTURED FIELDS & PAYLOAD
             </Badge>
-            <span className="font-mono text-xs text-muted-foreground">registry:{b.id}</span>
+            <span className="type-chrome text-muted-foreground">registry:{b.id}</span>
           </div>
-          <DialogTitle className="text-lg">Fields & Raw Record · {b.name}</DialogTitle>
+          <DialogTitle className="">Fields & Raw Record · {b.name}</DialogTitle>
           <DialogDescription>
             Click any field value below to edit it inline, add a structured attribute, or inspect the raw Registry JSON
             envelope.
@@ -151,14 +151,14 @@ export function FieldsInspectorModal({
                   const formatted = typeof v === "string" ? v : JSON.stringify(v)
                   return (
                     <TableRow key={k}>
-                      <TableCell className="align-top font-mono text-xs font-medium text-cyan-300">{k}</TableCell>
-                      <TableCell className="align-top font-mono text-xs break-all whitespace-pre-wrap">
+                      <TableCell className="align-top   text-cyan-300">{k}</TableCell>
+                      <TableCell className="align-top  break-all whitespace-pre-wrap">
                         {isEditing ? (
                           <div className="flex items-center gap-1.5">
                             <Input
                               value={editVal}
                               onChange={(e) => setEditVal(e.target.value)}
-                              className="h-7 font-mono text-xs"
+                              controlSize="xs"
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") commitField(k, editVal)
                                 if (e.key === "Escape") setEditingKey(null)
@@ -197,18 +197,20 @@ export function FieldsInspectorModal({
             </Table>
 
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/20 p-2.5">
-              <span className="font-mono text-[11px] font-semibold text-muted-foreground uppercase">+ Add Field:</span>
+              <span className="type-label text-muted-foreground uppercase">+ Add Field:</span>
               <Input
                 value={newKey}
                 onChange={(e) => setNewKey(e.target.value)}
                 placeholder="field_name (e.g. endpoint, tier)"
-                className="h-7 w-44 font-mono text-xs"
+                className="w-44"
+                controlSize="xs"
               />
               <Input
                 value={newVal}
                 onChange={(e) => setNewVal(e.target.value)}
                 placeholder="Field value or JSON"
-                className="h-7 min-w-48 flex-1 font-mono text-xs"
+                className="min-w-48 flex-1"
+                controlSize="xs"
               />
               <Button
                 size="xs"
@@ -226,22 +228,22 @@ export function FieldsInspectorModal({
           </TabsContent>
 
           <TabsContent value="record-body" className="flex flex-col gap-3 pt-3">
-            <div className="grid grid-cols-2 gap-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-xs sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 rounded-lg border border-border/70 bg-muted/20 p-3 type-chrome sm:grid-cols-4">
               <div>
                 <span className="text-muted-foreground">Key</span>
-                <p className="truncate font-mono text-foreground">{b.key ?? b.id}</p>
+                <p className="truncate text-foreground">{b.key ?? b.id}</p>
               </div>
               <div>
                 <span className="text-muted-foreground">Authority</span>
-                <p className="truncate font-mono text-foreground">{b.authority ?? "registry"}</p>
+                <p className="truncate text-foreground">{b.authority ?? "registry"}</p>
               </div>
               <div>
                 <span className="text-muted-foreground">Revision ID</span>
-                <p className="truncate font-mono text-foreground">{b.revision_id ?? "working"}</p>
+                <p className="truncate text-foreground">{b.revision_id ?? "working"}</p>
               </div>
               <div>
                 <span className="text-muted-foreground">Version Token</span>
-                <p className="truncate font-mono text-foreground">{b.version_token ?? "draft"}</p>
+                <p className="truncate text-foreground">{b.version_token ?? "draft"}</p>
               </div>
             </div>
             <RecordBody body={payloadJson} />
@@ -321,13 +323,10 @@ export function SchemaInspectorModal({
         <DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
             <div className="flex items-center gap-2">
-              <Badge
-                variant="outline"
-                className="border-violet-500/40 bg-violet-500/10 font-mono text-[11px] text-violet-300"
-              >
+              <Badge variant="outline" size="xs" tone="attention">
                 ONTOLOGY & SCHEMA SPECIFICATION
               </Badge>
-              <Badge variant="secondary" className="font-mono text-xs">
+              <Badge variant="secondary" size="xs">
                 {schema || `${selectedKind}/1`}
               </Badge>
             </div>
@@ -360,7 +359,7 @@ export function SchemaInspectorModal({
               ) : null}
             </div>
           </div>
-          <DialogTitle className="text-lg">
+          <DialogTitle className="">
             {getKindMeta(selectedKind).label} Ontology ({selectedKind})
           </DialogTitle>
           <DialogDescription>{getKindMeta(selectedKind).description}</DialogDescription>
@@ -374,7 +373,7 @@ export function SchemaInspectorModal({
           </TabsList>
 
           <TabsContent value="fields" className="pt-3">
-            {error ? <p className="text-xs text-destructive">{error}</p> : null}
+            {error ? <p className="type-body text-destructive">{error}</p> : null}
             {doc === null && !error ? (
               <div className="grid h-24 place-items-center">
                 <Spinner />
@@ -390,17 +389,17 @@ export function SchemaInspectorModal({
                 <TableBody>
                   {props.map(([name, p]) => (
                     <TableRow key={name}>
-                      <TableCell className="font-mono text-xs whitespace-normal">
+                      <TableCell className="  whitespace-normal">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-foreground">{name}</span>
                           {required.has(name) ? (
-                            <Badge variant="secondary" className="text-[10px]">
+                            <Badge variant="secondary" size="xs">
                               required
                             </Badge>
                           ) : null}
                         </div>
                       </TableCell>
-                      <TableCell className="font-mono text-xs break-all whitespace-normal text-muted-foreground">
+                      <TableCell className="  break-all whitespace-normal text-muted-foreground">
                         {describeProp(p)}
                       </TableCell>
                     </TableRow>
@@ -412,13 +411,13 @@ export function SchemaInspectorModal({
 
           <TabsContent value="edges" className="flex flex-col gap-4 pt-3">
             <div>
-              <h4 className="mb-1.5 font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <h4 className="mb-1.5 type-title tracking-wider text-muted-foreground uppercase">
                 Outgoing Predicates (From {selectedKind})
               </h4>
               <EdgeSpecsTable specs={out} side="TargetKinds" />
             </div>
             <div>
-              <h4 className="mb-1.5 font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <h4 className="mb-1.5 type-title tracking-wider text-muted-foreground uppercase">
                 Incoming Predicates (To {selectedKind})
               </h4>
               <EdgeSpecsTable specs={into} side="SourceKinds" />
@@ -435,7 +434,7 @@ export function SchemaInspectorModal({
 }
 
 function EdgeSpecsTable({ specs, side }: { specs: EdgeSpec[]; side: "SourceKinds" | "TargetKinds" }) {
-  if (specs.length === 0) return <p className="text-xs text-muted-foreground">None.</p>
+  if (specs.length === 0) return <p className="type-body text-muted-foreground">None.</p>
   return (
     <Table>
       <TableHeader>
@@ -448,9 +447,9 @@ function EdgeSpecsTable({ specs, side }: { specs: EdgeSpec[]; side: "SourceKinds
       <TableBody>
         {specs.map((s) => (
           <TableRow key={`${side}-${s.Type}`}>
-            <TableCell className="font-mono text-xs text-cyan-300">{s.Type}</TableCell>
-            <TableCell className="font-mono text-xs text-muted-foreground">{s.Inverse || "—"}</TableCell>
-            <TableCell className="text-xs">{s[side]?.join(", ") ?? "any kind"}</TableCell>
+            <TableCell className="  text-cyan-300">{s.Type}</TableCell>
+            <TableCell className="  text-muted-foreground">{s.Inverse || "—"}</TableCell>
+            <TableCell className="">{s[side]?.join(", ") ?? "any kind"}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -510,17 +509,12 @@ export function HistoryAndGovernanceModal({
       <DialogContent className="max-h-[86vh] overflow-y-auto overflow-x-hidden overscroll-x-none sm:max-w-3xl lg:max-w-4xl">
         <DialogHeader>
           <div className="flex items-center gap-2">
-            <Badge
-              variant="outline"
-              className="border-emerald-500/40 bg-emerald-500/10 font-mono text-[11px] text-emerald-300"
-            >
+            <Badge variant="outline" size="xs" tone="success">
               PROVENANCE, REVISIONS & GOVERNANCE
             </Badge>
-            {detail ? (
-              <span className="font-mono text-xs text-muted-foreground">registry:{detail.brief.id}</span>
-            ) : null}
+            {detail ? <span className="type-chrome text-muted-foreground">registry:{detail.brief.id}</span> : null}
           </div>
-          <DialogTitle className="text-lg">
+          <DialogTitle className="">
             {detail ? `History & Governance · ${detail.brief.name}` : "Registry Governance & Diagnostics"}
           </DialogTitle>
           <DialogDescription>
@@ -561,16 +555,14 @@ export function HistoryAndGovernanceModal({
                 <TableBody>
                   {revisions.map((r) => (
                     <TableRow key={r.revision_id}>
-                      <TableCell className="font-mono text-xs">{r.sequence}</TableCell>
-                      <TableCell className="text-xs" title={r.updated_at}>
+                      <TableCell className=" ">{r.sequence}</TableCell>
+                      <TableCell className="" title={r.updated_at}>
                         {ago(r.updated_at)}
                       </TableCell>
                       <TableCell>
                         {r.lifecycle ? <Badge variant={tone(r.lifecycle)}>{r.lifecycle}</Badge> : null}
                       </TableCell>
-                      <TableCell className="max-w-56 truncate font-mono text-xs text-muted-foreground">
-                        {r.revision_id}
-                      </TableCell>
+                      <TableCell className="max-w-56 truncate  text-muted-foreground">{r.revision_id}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -578,9 +570,7 @@ export function HistoryAndGovernanceModal({
 
               {revisions.length >= 2 ? (
                 <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 p-3">
-                  <span className="font-mono text-xs font-semibold text-muted-foreground uppercase">
-                    Compare Revisions
-                  </span>
+                  <span className="type-chrome text-muted-foreground uppercase">Compare Revisions</span>
                   <div className="flex items-center gap-2">
                     <Select value={from} onValueChange={(v) => setFrom(String(v ?? ""))} items={items}>
                       <SelectTrigger size="sm" aria-label="Older revision" className="min-w-0 flex-1">
@@ -617,10 +607,12 @@ export function HistoryAndGovernanceModal({
                       Compare
                     </Button>
                   </div>
-                  {error ? <p className="text-xs text-destructive">{error}</p> : null}
+                  {error ? <p className="type-body text-destructive">{error}</p> : null}
                   {changes !== null ? (
                     changes.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">No field differences between selected revisions.</p>
+                      <p className="type-body text-muted-foreground">
+                        No field differences between selected revisions.
+                      </p>
                     ) : (
                       <Table className="table-fixed">
                         <TableHeader>
@@ -633,7 +625,7 @@ export function HistoryAndGovernanceModal({
                         <TableBody>
                           {changes.map((c) => (
                             <TableRow key={c.path}>
-                              <TableCell className="align-top font-mono text-xs break-all whitespace-normal">
+                              <TableCell className="align-top  break-all whitespace-normal">
                                 <Badge
                                   variant={
                                     c.op === "removed" ? "destructive" : c.op === "added" ? "default" : "secondary"
@@ -643,12 +635,10 @@ export function HistoryAndGovernanceModal({
                                 </Badge>{" "}
                                 {c.path}
                               </TableCell>
-                              <TableCell className="align-top text-xs break-all whitespace-pre-wrap text-muted-foreground line-through">
+                              <TableCell className="align-top  break-all whitespace-pre-wrap text-muted-foreground line-through">
                                 {c.before}
                               </TableCell>
-                              <TableCell className="align-top text-xs break-all whitespace-pre-wrap">
-                                {c.after}
-                              </TableCell>
+                              <TableCell className="align-top  break-all whitespace-pre-wrap">{c.after}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -663,10 +653,10 @@ export function HistoryAndGovernanceModal({
           <TabsContent value="review" className="flex flex-col gap-3 pt-3">
             {detail?.brief.review ? (
               <div className="rounded-lg border border-border/70 bg-muted/20 p-3">
-                <span className="font-mono text-xs font-semibold text-foreground uppercase">
+                <span className="type-chrome text-foreground uppercase">
                   Active Record Review State · {detail.brief.id}
                 </span>
-                <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+                <div className="mt-2 grid grid-cols-2 gap-2 type-chrome sm:grid-cols-3">
                   <div>
                     <span className="text-muted-foreground">State</span>
                     <p>
@@ -675,22 +665,22 @@ export function HistoryAndGovernanceModal({
                   </div>
                   <div>
                     <span className="text-muted-foreground">Queue</span>
-                    <p className="font-mono">{detail.brief.review.queue_state ?? "—"}</p>
+                    <p className="">{detail.brief.review.queue_state ?? "—"}</p>
                   </div>
                   <div>
                     <span className="text-muted-foreground">Reviewed By</span>
-                    <p className="font-mono">{detail.brief.review.reviewed_by ?? "unreviewed"}</p>
+                    <p className="">{detail.brief.review.reviewed_by ?? "unreviewed"}</p>
                   </div>
                 </div>
               </div>
             ) : null}
 
             <div className="flex flex-col gap-2">
-              <span className="font-mono text-xs font-semibold text-muted-foreground uppercase">
+              <span className="type-chrome text-muted-foreground uppercase">
                 Global Pending Review Queue ({overview.reviews.length})
               </span>
               {overview.reviews.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No tools or records are currently waiting for review.</p>
+                <p className="type-body text-muted-foreground">No tools or records are currently waiting for review.</p>
               ) : (
                 <div className="flex flex-col gap-1.5">
                   {overview.reviews.map((r) => (
@@ -699,8 +689,8 @@ export function HistoryAndGovernanceModal({
                       className="flex items-center justify-between rounded-md border border-border/60 bg-card/40 px-3 py-2"
                     >
                       <div className="flex min-w-0 flex-col">
-                        <span className="truncate text-xs font-semibold">{r.name}</span>
-                        <span className="truncate font-mono text-[11px] text-muted-foreground">
+                        <span className="truncate type-chrome">{r.name}</span>
+                        <span className="truncate type-label text-muted-foreground">
                           {r.id} · {r.review?.state ?? "pending"}
                         </span>
                       </div>
@@ -725,28 +715,28 @@ export function HistoryAndGovernanceModal({
             {d ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-lg border border-border/70 bg-card/40 p-3">
-                  <span className="font-mono text-[10px] text-muted-foreground uppercase">Gateway Status</span>
+                  <span className="type-meta text-muted-foreground uppercase">Gateway Status</span>
                   <div className="mt-1">
                     <Badge variant={d.ready ? "default" : "destructive"}>{d.ready ? "READY" : "NOT READY"}</Badge>
                   </div>
                 </div>
                 <div className="rounded-lg border border-border/70 bg-card/40 p-3">
-                  <span className="font-mono text-[10px] text-muted-foreground uppercase">Storage Engine</span>
-                  <p className="mt-1 font-mono text-sm font-semibold">{d.storage ?? "sqlite"}</p>
+                  <span className="type-meta text-muted-foreground uppercase">Storage Engine</span>
+                  <p className="mt-1 type-body">{d.storage ?? "sqlite"}</p>
                 </div>
                 <div className="rounded-lg border border-border/70 bg-card/40 p-3">
-                  <span className="font-mono text-[10px] text-muted-foreground uppercase">Registered Schemas</span>
-                  <p className="mt-1 font-mono text-sm font-semibold">{d.schemas?.length ?? 0}</p>
+                  <span className="type-meta text-muted-foreground uppercase">Registered Schemas</span>
+                  <p className="mt-1 type-body">{d.schemas?.length ?? 0}</p>
                 </div>
                 <div className="rounded-lg border border-border/70 bg-card/40 p-3">
-                  <span className="font-mono text-[10px] text-muted-foreground uppercase">Last Write Snapshot</span>
-                  <p className="mt-1 font-mono text-xs">
+                  <span className="type-meta text-muted-foreground uppercase">Last Write Snapshot</span>
+                  <p className="mt-1 type-body">
                     {overview.as_of && !overview.as_of.startsWith("1970") ? ago(overview.as_of) : "working copy"}
                   </p>
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-muted-foreground">Diagnostics unavailable.</p>
+              <p className="type-body text-muted-foreground">Diagnostics unavailable.</p>
             )}
           </TabsContent>
         </Tabs>
@@ -801,11 +791,11 @@ export function CreateRecordModal({
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <div className="flex items-center gap-2">
-            <Badge variant="outline" className="border-cyan-500/40 bg-cyan-500/10 font-mono text-[11px] text-cyan-300">
+            <Badge variant="outline" size="xs" tone="info">
               NEW KNOWLEDGE GRAPH NODE
             </Badge>
           </div>
-          <DialogTitle className="text-lg">Create Wiki Record</DialogTitle>
+          <DialogTitle className="">Create Wiki Record</DialogTitle>
           <DialogDescription>
             Bootstrap a new entity in the Registry knowledge graph. It will open directly in inline-edit mode so you can
             author its wiki sections and link relationships in place.
@@ -815,7 +805,7 @@ export function CreateRecordModal({
         <div className="flex flex-col gap-3 pt-2">
           <div className="grid grid-cols-2 gap-2.5">
             <div className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] font-semibold text-muted-foreground uppercase">Domain Kind</span>
+              <span className="type-meta text-muted-foreground uppercase">Domain Kind</span>
               <Select value={kind} onValueChange={(v) => v && setKind(String(v))}>
                 <SelectTrigger size="sm" aria-label="Kind">
                   <SelectValue />
@@ -831,7 +821,7 @@ export function CreateRecordModal({
             </div>
 
             <div className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] font-semibold text-muted-foreground uppercase">Lifecycle</span>
+              <span className="type-meta text-muted-foreground uppercase">Lifecycle</span>
               <Select value={lifecycle} onValueChange={(v) => v && setLifecycle(String(v))}>
                 <SelectTrigger size="sm" aria-label="Lifecycle">
                   <SelectValue />
@@ -849,32 +839,22 @@ export function CreateRecordModal({
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] font-semibold text-muted-foreground uppercase">Display Name</span>
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Tachyon Event Bus"
-                className="text-xs"
-              />
+              <span className="type-meta text-muted-foreground uppercase">Display Name</span>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tachyon Event Bus" />
             </div>
 
             <div className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] font-semibold text-muted-foreground uppercase">
-                Canonical ID ({kind}:…)
-              </span>
+              <span className="type-meta text-muted-foreground uppercase">Canonical ID ({kind}:…)</span>
               <Input
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
                 placeholder={computedSlug || "tachyon-event-bus"}
-                className="font-mono text-xs"
               />
             </div>
           </div>
 
           <div className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] font-semibold text-muted-foreground uppercase">
-              Governance Owner (Agency or Agent)
-            </span>
+            <span className="type-meta text-muted-foreground uppercase">Governance Owner (Agency or Agent)</span>
             <Select value={owner} onValueChange={(v) => v && setOwner(String(v))}>
               <SelectTrigger size="sm" aria-label="Owner">
                 <SelectValue />
@@ -895,14 +875,11 @@ export function CreateRecordModal({
           </div>
 
           <div className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] font-semibold text-muted-foreground uppercase">
-              One-Line Summary / Purpose
-            </span>
+            <span className="type-meta text-muted-foreground uppercase">One-Line Summary / Purpose</span>
             <Input
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               placeholder="Concise operational purpose of this system entity…"
-              className="text-xs"
             />
           </div>
 

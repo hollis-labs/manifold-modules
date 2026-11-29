@@ -25,6 +25,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { type Card, message, type OpsClient, stageLabel } from "./api"
@@ -337,16 +338,16 @@ function FollowupCard({
           <div className={`flex size-7 shrink-0 items-center justify-center rounded-full ${meta.circleClass}`}>
             <Icon name={meta.icon} size={14} />
           </div>
-          <Badge variant="outline" className={`h-4.5 px-1.5 font-mono text-[10px] ${meta.badgeClass}`}>
+          <Badge variant="outline" className={`h-4.5 px-1.5  ${meta.badgeClass}`}>
             {meta.label}
           </Badge>
           {rec.priority === "needs_you" && (
-            <Badge variant="default" className="h-4.5 px-1.5 font-mono text-[10px]">
+            <Badge variant="default" size="xs">
               Needs You
             </Badge>
           )}
           {rec.timestamp && (
-            <span className="font-mono text-[11px] text-muted-foreground" title="Recorded timestamp">
+            <span className="type-label text-muted-foreground" title="Recorded timestamp">
               {rec.timestamp}
             </span>
           )}
@@ -369,22 +370,22 @@ function FollowupCard({
         </div>
 
         {/* Title */}
-        <h3 className="line-clamp-2 font-semibold text-foreground text-xs leading-snug">{rec.title}</h3>
+        <h3 className="line-clamp-2 text-foreground type-title">{rec.title}</h3>
 
         {/* Shaded Action Preview or Summary Preview */}
         {rec.actionNeeded ? (
-          <div className="rounded-sm border border-border/60 bg-muted/50 px-2.5 py-1.5 text-[11px]">
+          <div className="rounded-sm border border-border/60 bg-muted/50 px-2.5 py-1.5 type-label">
             <span className={`font-semibold ${meta.calloutTitleClass}`}>Action: </span>
             <span className="line-clamp-2 text-foreground/90">{rec.actionNeeded}</span>
           </div>
         ) : (
-          <p className="line-clamp-2 text-[11px] text-muted-foreground leading-relaxed">{rec.summary}</p>
+          <p className="line-clamp-2 type-body text-muted-foreground">{rec.summary}</p>
         )}
       </div>
 
       {/* Bottom Aspect Strip */}
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
-        <span className="font-mono text-[10px] text-muted-foreground/80">#{rec.index + 1}</span>
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2 type-label text-muted-foreground">
+        <span className="type-meta text-muted-foreground/80">#{rec.index + 1}</span>
         {rec.actor && (
           <>
             <span className="text-border">|</span>
@@ -397,7 +398,7 @@ function FollowupCard({
             <Button
               variant="link"
               size="xs"
-              className="h-auto p-0 font-mono text-[11px] text-primary"
+              className="h-auto"
               onClick={(e) => {
                 e.stopPropagation()
                 onOpenWorkstream(rec.matchedWorkstream?.id ?? "", e.metaKey || e.ctrlKey || e.shiftKey)
@@ -409,13 +410,13 @@ function FollowupCard({
           </>
         )}
         {rec.taskIds.slice(0, 2).map((tid) => (
-          <Badge key={tid} variant="secondary" className="h-4 px-1 font-mono text-[9.5px]">
+          <Badge key={tid} variant="secondary" size="xs">
             {tid}
           </Badge>
         ))}
-        {rec.refs.length > 2 && <span className="font-mono text-[10px]">+{rec.refs.length - 2} refs</span>}
+        {rec.refs.length > 2 && <span className="type-meta">+{rec.refs.length - 2} refs</span>}
         {marks.length > 0 && (
-          <span className="ml-auto inline-flex items-center gap-0.5 text-[10px] text-primary">
+          <span className="ml-auto inline-flex items-center gap-0.5 type-meta text-primary">
             <Icon name="message-square-text" size={10} />
             {marks.length}
           </span>
@@ -545,7 +546,7 @@ export function FollowupsView({
           />
         }
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4 text-xs">
+      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4 type-chrome">
         <div className="flex flex-col gap-1.5 border-b border-dashed border-border/80 pb-3">
           <div className="flex flex-wrap items-center gap-2">
             <div
@@ -553,24 +554,16 @@ export function FollowupsView({
             >
               <Icon name={KIND_META[selected.kind].icon} size={14} />
             </div>
-            <Badge
-              variant="outline"
-              className={`h-5 px-2 font-mono text-[10.5px] ${KIND_META[selected.kind].badgeClass}`}
-            >
+            <Badge variant="outline" className={`h-5 px-2  ${KIND_META[selected.kind].badgeClass}`}>
               {KIND_META[selected.kind].label}
             </Badge>
-            <Badge
-              variant={selected.priority === "needs_you" ? "default" : "secondary"}
-              className="font-mono text-[10.5px]"
-            >
+            <Badge variant={selected.priority === "needs_you" ? "default" : "secondary"} size="xs">
               priority: {selected.priority}
             </Badge>
-            {selected.timestamp && (
-              <span className="font-mono text-muted-foreground text-xs">at {selected.timestamp}</span>
-            )}
+            {selected.timestamp && <span className="text-muted-foreground type-chrome">at {selected.timestamp}</span>}
           </div>
-          <h3 className="mt-1 font-semibold text-foreground text-sm leading-snug">{selected.title}</h3>
-          <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+          <h3 className="mt-1 text-foreground type-title">{selected.title}</h3>
+          <div className="flex flex-wrap items-center gap-2 text-muted-foreground type-chrome">
             <span>Source: caster://ops/followups</span>
             {selected.actor && (
               <>
@@ -623,7 +616,7 @@ export function FollowupsView({
         {/* Extracted References & Citations */}
         {selected.refs.length > 0 && (
           <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-card/60 p-3">
-            <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+            <span className="type-label text-muted-foreground uppercase tracking-wider">
               Referenced Objects ({selected.refs.length})
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -635,7 +628,7 @@ export function FollowupsView({
                 ) : r.startsWith("ops:") ? (
                   <OpsChip key={r} id={r.slice(4)} />
                 ) : (
-                  <Badge key={r} variant="outline" className="font-mono text-[11px]">
+                  <Badge key={r} variant="outline" size="xs">
                     <CiteText text={r} />
                   </Badge>
                 ),
@@ -647,16 +640,14 @@ export function FollowupsView({
         {/* Attach / Route to Workstream */}
         <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-card/60 p-3">
           <div className="flex items-center justify-between">
-            <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+            <span className="type-label text-muted-foreground uppercase tracking-wider">
               Route / Attach to Workstream Notes
             </span>
-            {selected.matchReason && (
-              <span className="font-mono text-[10.5px] text-primary">{selected.matchReason}</span>
-            )}
+            {selected.matchReason && <span className="type-meta text-primary">{selected.matchReason}</span>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Select value={targetWs} onValueChange={(v) => setTargetWs(String(v))}>
-              <SelectTrigger size="sm" className="h-7 min-w-52 flex-1 text-xs" aria-label="Target workstream">
+              <SelectTrigger size="sm" className="min-w-52 flex-1" aria-label="Target workstream">
                 <SelectValue>
                   {(v: string) => {
                     const w = workstreams.find((x) => x.id === v)
@@ -675,7 +666,6 @@ export function FollowupsView({
             <Button
               size="sm"
               variant="secondary"
-              className="h-7 text-xs"
               disabled={!targetWs || attaching}
               onClick={() => void attachToWorkstream(selected)}
             >
@@ -686,7 +676,6 @@ export function FollowupsView({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 text-xs"
                 onClick={() => {
                   const wsId = targetWs
                   setSelectedId(null)
@@ -698,12 +687,12 @@ export function FollowupsView({
               </Button>
             )}
           </div>
-          {attachNotice && <p className="text-[11px] text-primary">{attachNotice}</p>}
+          {attachNotice && <p className="type-body text-primary">{attachNotice}</p>}
         </div>
 
         {/* Inline Comments / Notes via Surface Marks */}
         <div className="rounded-md border border-border/70 bg-card/60 p-3">
-          <span className="mb-1.5 block font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+          <span className="mb-1.5 block type-label text-muted-foreground uppercase tracking-wider">
             Triage Notes & Comments
           </span>
           <UnitNotesInline targetRef={`ops:followup:${selected.id}`} />
@@ -711,10 +700,10 @@ export function FollowupsView({
 
         {/* Structured Template Representation */}
         <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/30 p-3">
-          <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+          <span className="type-label text-muted-foreground uppercase tracking-wider">
             Formatted Template Record (ops/followup/v1)
           </span>
-          <pre className="overflow-x-auto rounded-sm border border-border/60 bg-background/70 p-2 font-mono text-[11px] text-foreground/85 whitespace-pre-wrap">
+          <pre className="overflow-x-auto rounded-sm border border-border/60 bg-background/70 p-2 type-label text-foreground/85 whitespace-pre-wrap">
             {formatFollowupAsTemplate(selected)}
           </pre>
         </div>
@@ -729,37 +718,39 @@ export function FollowupsView({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-border/80 pb-3">
             <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="font-semibold text-foreground text-lg tracking-tight">Operations</h2>
+                <h2 className="text-foreground type-title tracking-tight">Operations</h2>
                 <Icon name="arrow-left-right" size={16} className="text-muted-foreground" />
-                <span className="font-semibold text-lg text-primary tracking-tight">Follow-ups & Triage</span>
-                <Badge variant="secondary" className="font-mono text-xs">
+                <span className="type-title text-primary tracking-tight">Follow-ups & Triage</span>
+                <Badge variant="secondary" size="xs">
                   {records.length} items
                 </Badge>
-                <code className="font-mono text-muted-foreground text-xs">caster://ops/followups</code>
+                <span className="text-muted-foreground">
+                  <Identifier>caster://ops/followups</Identifier>
+                </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-muted-foreground type-chrome">
                 <span>
-                  Needs You / Decisions: <strong className="font-mono text-chart-3">{counts.decision ?? 0}</strong>
+                  Needs You / Decisions: <strong className=" text-chart-3">{counts.decision ?? 0}</strong>
                 </span>
                 <span className="text-border">|</span>
                 <span>
-                  Incidents: <strong className="font-mono text-destructive">{counts.incident ?? 0}</strong>
+                  Incidents: <strong className=" text-destructive">{counts.incident ?? 0}</strong>
                 </span>
                 <span className="text-border">|</span>
                 <span>
-                  To Get To / Backlog: <strong className="font-mono text-warning">{counts.backlog ?? 0}</strong>
+                  To Get To / Backlog: <strong className=" text-warning">{counts.backlog ?? 0}</strong>
                 </span>
                 <span className="text-border">|</span>
                 <span>
-                  Policy / Stance: <strong className="font-mono text-primary">{counts.policy ?? 0}</strong>
+                  Policy / Stance: <strong className=" text-primary">{counts.policy ?? 0}</strong>
                 </span>
                 <span className="text-border">|</span>
                 <span>
-                  State Snapshots: <strong className="font-mono text-chart-2">{counts.state ?? 0}</strong>
+                  State Snapshots: <strong className=" text-chart-2">{counts.state ?? 0}</strong>
                 </span>
                 <span className="text-border">|</span>
                 <span>
-                  Workstream-Linked: <strong className="font-mono text-foreground">{counts.matched ?? 0}</strong>
+                  Workstream-Linked: <strong className=" text-foreground">{counts.matched ?? 0}</strong>
                 </span>
               </div>
             </div>
@@ -777,7 +768,7 @@ export function FollowupsView({
           </div>
 
           {showTemplate && (
-            <div className="flex flex-col gap-2.5 rounded-md border border-border/70 bg-muted/45 p-3.5 text-xs">
+            <div className="flex flex-col gap-2.5 rounded-md border border-border/70 bg-muted/45 p-3.5 type-chrome">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Icon name="braces" size={14} className="text-primary" />
@@ -796,19 +787,16 @@ export function FollowupsView({
                 />
               </div>
               <p className="text-muted-foreground leading-relaxed">
-                Follow-ups in <code className="font-mono">caster://ops/followups</code> are formatted with a leading{" "}
-                <code className="font-mono">[KIND]</code> tag (<code className="font-mono">DECISION</code>,{" "}
-                <code className="font-mono">INCIDENT</code>, <code className="font-mono">POLICY</code>,{" "}
-                <code className="font-mono">BACKLOG</code>, <code className="font-mono">STATE</code>,{" "}
-                <code className="font-mono">TASK</code>), pipe-separated metadata aspects (
-                <code className="font-mono">at</code>, <code className="font-mono">priority</code>,{" "}
-                <code className="font-mono">owner</code>, <code className="font-mono">workstream</code>,{" "}
-                <code className="font-mono">refs</code>), and <code className="font-mono">::</code> clauses for{" "}
-                <code className="font-mono">Summary</code>, <code className="font-mono">Action</code>, and{" "}
-                <code className="font-mono">Evidence</code>. Existing tracker lines are automatically parsed into this
-                template.
+                Follow-ups in <Identifier>caster://ops/followups</Identifier> are formatted with a leading{" "}
+                <Identifier>[KIND]</Identifier> tag (<Identifier>DECISION</Identifier>,{" "}
+                <Identifier>INCIDENT</Identifier>, <Identifier>POLICY</Identifier>, <Identifier>BACKLOG</Identifier>,{" "}
+                <Identifier>STATE</Identifier>, <Identifier>TASK</Identifier>), pipe-separated metadata aspects (
+                <Identifier>at</Identifier>, <Identifier>priority</Identifier>, <Identifier>owner</Identifier>,{" "}
+                <Identifier>workstream</Identifier>, <Identifier>refs</Identifier>), and <Identifier>::</Identifier>{" "}
+                clauses for <Identifier>Summary</Identifier>, <Identifier>Action</Identifier>, and{" "}
+                <Identifier>Evidence</Identifier>. Existing tracker lines are automatically parsed into this template.
               </p>
-              <pre className="overflow-x-auto rounded-sm border border-border/60 bg-background/80 p-2.5 font-mono text-[11px] text-foreground/90 whitespace-pre-wrap">
+              <pre className="overflow-x-auto rounded-sm border border-border/60 bg-background/80 p-2.5 type-label text-foreground/90 whitespace-pre-wrap">
                 {FOLLOWUP_TEMPLATE_SPEC}
                 {"\n\n"}
                 {FOLLOWUP_TEMPLATE_EXAMPLE}
@@ -833,11 +821,11 @@ export function FollowupsView({
                 key={tab.id}
                 size="xs"
                 variant={filterKind === tab.id ? "secondary" : "ghost"}
-                className="h-6 gap-1.5 px-2.5 text-xs"
+                className="gap-1.5"
                 onClick={() => setFilterKind(tab.id)}
               >
                 <span>{tab.label}</span>
-                <Badge variant="outline" className="h-4 px-1 font-mono text-[10px]">
+                <Badge variant="outline" size="xs">
                   {tab.count}
                 </Badge>
               </Button>
@@ -845,7 +833,8 @@ export function FollowupsView({
 
             <div className="ml-auto flex items-center gap-1.5">
               <Input
-                className="h-7 w-56 text-xs"
+                className="w-56"
+                controlSize="xs"
                 placeholder="Filter follow-ups, CW-id, owner…"
                 aria-label="Filter follow-ups"
                 value={search}

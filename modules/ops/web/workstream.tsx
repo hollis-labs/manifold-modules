@@ -124,7 +124,7 @@ export function WorkstreamView({
 
   if (!d) {
     return (
-      <div className="flex h-full items-center justify-center p-4 text-sm">
+      <div className="flex h-full items-center justify-center p-4 type-body">
         {error ? <span className="text-destructive">{error}</span> : <Spinner />}
       </div>
     )
@@ -155,7 +155,7 @@ export function WorkstreamView({
             {/* Row 1: Breadcrumb (if nested) + Title, Stage, Progress & Compact Actions */}
             <div className="flex flex-wrap items-center gap-1.5">
               {(d.path?.length ?? 0) > 0 && (
-                <nav aria-label="Inside" className="flex items-center gap-1 text-muted-foreground text-xs">
+                <nav aria-label="Inside" className="flex items-center gap-1 text-muted-foreground type-chrome">
                   {d.path?.map((p) => (
                     <span key={p.id} className="flex items-center gap-1">
                       <OpsChip id={p.id} />
@@ -164,33 +164,31 @@ export function WorkstreamView({
                   ))}
                 </nav>
               )}
-              <h2 className="truncate font-semibold text-[15px] tracking-tight text-foreground">{w.title}</h2>
-              <span className="rounded-xs bg-muted/70 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                ops:{w.id}
-              </span>
+              <h2 className="truncate type-title tracking-tight text-foreground">{w.title}</h2>
+              <span className="rounded-xs bg-muted/70 px-1.5 py-0.5 type-label text-muted-foreground">ops:{w.id}</span>
               <StageBadge stage={w.stage} />
               {workProgress.total > 0 && (
                 <Badge
                   variant={workProgress.done === workProgress.total ? "default" : "secondary"}
-                  className="h-4.5 px-1.5 font-mono text-[10.5px]"
+                  size="xs"
                   title={`${workProgress.done} of ${workProgress.total} units of work complete`}
                 >
                   {workProgress.done}/{workProgress.total}
                 </Badge>
               )}
               {w.stage_since && (
-                <span className="font-mono text-[11px] text-muted-foreground" title={w.stage_since}>
+                <span className="type-label text-muted-foreground" title={w.stage_since}>
                   · {age(w.stage_since)}
                 </span>
               )}
-              {w.owner && <span className="font-mono text-[11px] text-muted-foreground">· {w.owner}</span>}
+              {w.owner && <span className="type-label text-muted-foreground">· {w.owner}</span>}
 
               <div className="ml-auto flex flex-wrap items-center gap-1">
                 <WorkstreamActions w={w} ops={ops} refresh={() => void load()} />
                 <Button
                   size="xs"
                   variant="outline"
-                  className="h-6 gap-1 px-2 font-mono text-[10.5px]"
+                  className="gap-1"
                   disabled={rolling}
                   onClick={() => requestWorkstreamStatus(`ops:${w.id}`, w.title, () => void loadRoll(true))}
                   title="Refresh live activity and request status update"
@@ -203,7 +201,6 @@ export function WorkstreamView({
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    className="size-6 text-muted-foreground hover:text-foreground"
                     onClick={() => void desk.run("ops.open", { id: w.id })}
                     title="Pop out workstream into its own window"
                     aria-label="Open workstream in new window"
@@ -225,40 +222,35 @@ export function WorkstreamView({
             {/* Row 2: Integrated TabsList + Compact Checklist/Hold/Suggestion Pills */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
               <TabsList variant="line" className="h-7 border-b-0 p-0">
-                <TabsTrigger value="overview" className="px-2.5 py-1 text-xs">
+                <TabsTrigger value="overview" className="px-2.5 py-1 ">
                   Overview
                 </TabsTrigger>
-                <TabsTrigger value="tasks" className="px-2.5 py-1 text-xs">
+                <TabsTrigger value="tasks" className="px-2.5 py-1 ">
                   Tasks{roll ? ` (${roll.tasks.length})` : ""}
                 </TabsTrigger>
-                <TabsTrigger value="activity" className="px-2.5 py-1 text-xs">
+                <TabsTrigger value="activity" className="px-2.5 py-1 ">
                   Activity
                 </TabsTrigger>
-                <TabsTrigger value="history" className="px-2.5 py-1 text-xs">
+                <TabsTrigger value="history" className="px-2.5 py-1 ">
                   History
                 </TabsTrigger>
               </TabsList>
 
               <div className="flex flex-wrap items-center gap-1.5 pb-1">
                 {w.held && (
-                  <span className="inline-flex items-center gap-1 rounded-xs border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 font-mono text-[10.5px] text-destructive">
+                  <span className="inline-flex items-center gap-1 rounded-xs border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 type-meta text-destructive">
                     <Icon name="octagon-pause" size={11} />
                     <span className="max-w-48 truncate" title={w.held.reason}>
                       Held: {w.held.reason}
                     </span>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      className="h-4 px-1 text-[10px] text-destructive hover:text-destructive"
-                      onClick={() => void act(() => ops.update(id, { held: "" }))}
-                    >
+                    <Button size="xs" variant="ghost" onClick={() => void act(() => ops.update(id, { held: "" }))}>
                       Clear
                     </Button>
                   </span>
                 )}
                 {roll?.suggest && (
                   <span
-                    className="inline-flex items-center gap-1 rounded-xs border border-warning/40 bg-warning/10 px-1.5 py-0.5 font-mono text-[10.5px] text-warning"
+                    className="inline-flex items-center gap-1 rounded-xs border border-warning/40 bg-warning/10 px-1.5 py-0.5 type-meta text-warning"
                     title={roll.suggest_why}
                   >
                     <Icon name="lightbulb" size={11} />
@@ -266,7 +258,6 @@ export function WorkstreamView({
                     <Button
                       size="xs"
                       variant="ghost"
-                      className="h-4 px-1 text-[10px] text-warning hover:text-foreground"
                       onClick={() => void act(() => ops.move(id, roll.suggest ?? "", `suggested: ${roll.suggest_why}`))}
                     >
                       Move →
@@ -276,7 +267,7 @@ export function WorkstreamView({
                 <Button
                   size="xs"
                   variant={checksOpen ? "secondary" : "ghost"}
-                  className="h-5.5 gap-1 px-2 font-mono text-[10.5px] text-muted-foreground hover:text-foreground"
+                  className="gap-1"
                   onClick={() => setChecksOpen((v) => !v)}
                   title="Toggle 'Complete when' exit criteria checklist"
                 >
@@ -294,16 +285,15 @@ export function WorkstreamView({
             {checksOpen && (
               <section
                 aria-label="Complete when"
-                className="mb-2 flex flex-col gap-1.5 rounded-md border border-border/75 bg-card/90 px-3 py-2 text-xs"
+                className="mb-2 flex flex-col gap-1.5 rounded-md border border-border/75 bg-card/90 px-3 py-2 type-chrome"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <span className="type-meta uppercase tracking-wider text-muted-foreground">
                     Complete when ({done}/{w.active_when.length})
                   </span>
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    className="size-5"
                     onClick={() => setChecksOpen(false)}
                     aria-label="Close checklist"
                   >
@@ -311,7 +301,7 @@ export function WorkstreamView({
                   </Button>
                 </div>
                 {w.active_when.map((c, i) => (
-                  <span key={c.text} className="flex items-center gap-2 text-xs">
+                  <span key={c.text} className="flex items-center gap-2 type-chrome">
                     <Checkbox
                       checked={c.done}
                       aria-label={c.text}
@@ -332,7 +322,7 @@ export function WorkstreamView({
               </section>
             )}
 
-            {error && <p className="pb-1.5 text-destructive text-xs">{error}</p>}
+            {error && <p className="pb-1.5 text-destructive type-body">{error}</p>}
           </div>
         </header>
 
@@ -400,7 +390,13 @@ function MoveControl({ stage, move }: { stage: string; move: (stage: string, why
       </Select>
       {to !== stage && (
         <>
-          <Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Why?" className="h-7 w-48" />
+          <Input
+            value={why}
+            onChange={(e) => setWhy(e.target.value)}
+            placeholder="Why?"
+            className="w-48"
+            controlSize="xs"
+          />
           <Button size="sm" type="submit">
             Move
           </Button>
@@ -424,7 +420,8 @@ function AddLine({ placeholder, add }: { placeholder: string; add: (text: string
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={placeholder}
-        className="h-7 max-w-md"
+        className="max-w-md"
+        controlSize="xs"
       />
       {text.trim() && (
         <Button size="sm" variant="ghost" type="submit">
@@ -466,16 +463,16 @@ function Overview({
   const [held, setHeld] = useState("")
   const doneChecks = w.active_when.filter((c) => c.done).length
   return (
-    <div className="mx-auto flex w-[90%] flex-col gap-4 py-1 text-sm">
+    <div className="mx-auto flex w-[90%] flex-col gap-4 py-1 type-body">
       <section
         aria-label="Complete when"
         className="flex flex-col gap-1.5 border-b border-dashed border-border/75 pb-3"
       >
-        <span className="font-mono text-muted-foreground text-xs uppercase tracking-wider">
+        <span className="text-muted-foreground type-chrome uppercase tracking-wider">
           Complete when ({doneChecks}/{w.active_when.length})
         </span>
         {w.active_when.map((c, i) => (
-          <span key={c.text} className="flex items-center gap-2 text-sm">
+          <span key={c.text} className="flex items-center gap-2 type-body">
             <Checkbox
               checked={c.done}
               aria-label={c.text}
@@ -496,7 +493,7 @@ function Overview({
       </section>
       {d.children.length > 0 && (
         <section aria-label="Inside">
-          <h3 className="mb-1 font-medium">Inside ({d.children.length})</h3>
+          <h3 className="mb-1 ">Inside ({d.children.length})</h3>
           <div className="flex flex-col gap-1">
             {d.children.map((c) => (
               <div
@@ -504,11 +501,11 @@ function Overview({
                 onClick={(e) => onOpenWorkstream?.(c.id, e.metaKey || e.ctrlKey || e.shiftKey)}
                 className="group flex cursor-pointer items-center gap-2 rounded-sm px-1.5 py-0.5 hover:bg-accent"
               >
-                <span className="font-mono text-primary text-xs">ops:{c.id}</span>
+                <span className="text-primary type-chrome">ops:{c.id}</span>
                 <span className="font-medium">{c.title}</span>
                 <StageBadge stage={c.stage} />
                 {c.held && <Badge variant="destructive">held</Badge>}
-                {c.children > 0 && <span className="text-muted-foreground text-xs">{c.children} inside</span>}
+                {c.children > 0 && <span className="text-muted-foreground type-chrome">{c.children} inside</span>}
                 <Button
                   size="icon-xs"
                   variant="ghost"
@@ -528,16 +525,16 @@ function Overview({
         </section>
       )}
       <section aria-label="Links">
-        <h3 className="mb-1 font-medium">Links</h3>
+        <h3 className="mb-1 ">Links</h3>
         {roles.length === 0 && (
-          <p className="text-muted-foreground text-xs">
+          <p className="text-muted-foreground type-body">
             No links yet. Ask the agent to link a task, an epic, a design or the Planner item it came from.
           </p>
         )}
         <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1.5">
           {roles.map((r) => (
             <div key={r} className="contents">
-              <dt className="text-muted-foreground text-xs capitalize">{r}</dt>
+              <dt className="text-muted-foreground type-chrome capitalize">{r}</dt>
               <dd className="flex flex-wrap items-center gap-1.5">
                 {groups.get(r)?.map((l) => (
                   <span key={`${l.kind}:${l.id}`} className="inline-flex items-center">
@@ -563,7 +560,8 @@ function Overview({
             value={held}
             onChange={(e) => setHeld(e.target.value)}
             placeholder="Hold it: why?"
-            className="h-7 max-w-sm"
+            className="max-w-sm"
+            controlSize="xs"
           />
           <Button
             size="sm"
@@ -578,17 +576,15 @@ function Overview({
       {(["purpose", "active_means", "notes"] as const).map((k) =>
         w[k]?.trim() ? (
           <section key={k} aria-label={k}>
-            <h3 className="mb-1 font-medium">
-              {k === "active_means" ? "Complete means" : k === "purpose" ? "Purpose" : "Notes"}
-            </h3>
+            <h3 className="mb-1 ">{k === "active_means" ? "Complete means" : k === "purpose" ? "Purpose" : "Notes"}</h3>
             <Markdown {...citeMarkdownExtensions}>{w[k] ?? ""}</Markdown>
           </section>
         ) : null,
       )}
       {w.correlation.labels?.length ? (
-        <p className="text-muted-foreground text-xs">Answers to labels: {w.correlation.labels.join(", ")}</p>
+        <p className="text-muted-foreground type-body">Answers to labels: {w.correlation.labels.join(", ")}</p>
       ) : null}
-      <p className="text-muted-foreground text-xs">
+      <p className="text-muted-foreground type-body">
         caster://ops/ws.{w.id} · revision {w.rev}
         {w.problem ? ` · ${w.problem}` : ""}
         <Button
@@ -622,15 +618,17 @@ function Tasks({
   if (!roll) return <Spinner />
   const counts = Object.entries(roll.counts).sort((a, b) => b[1] - a[1])
   return (
-    <div className="mx-auto flex w-[90%] flex-col gap-3 py-1 text-sm">
+    <div className="mx-auto flex w-[90%] flex-col gap-3 py-1 type-body">
       <div className="flex flex-wrap items-center gap-1.5">
         {counts.map(([s, n]) => (
           <Badge key={s} variant={s === "doing" ? "default" : "secondary"}>
             {n} {s}
           </Badge>
         ))}
-        {counts.length === 0 && <span className="text-muted-foreground text-xs">No tasks linked, here or inside.</span>}
-        <span className="ml-auto text-muted-foreground text-xs">read {age(roll.fetched_at)} ago</span>
+        {counts.length === 0 && (
+          <span className="text-muted-foreground type-chrome">No tasks linked, here or inside.</span>
+        )}
+        <span className="ml-auto text-muted-foreground type-chrome">read {age(roll.fetched_at)} ago</span>
         <Button size="icon-xs" variant="ghost" aria-label="Read again" onClick={refresh} disabled={busy}>
           {busy ? <Spinner /> : <Icon name="refresh-cw" />}
         </Button>
@@ -644,7 +642,7 @@ function Tasks({
 function Problems({ roll }: { roll: Rollup }) {
   if (!roll.errors?.length) return null
   return (
-    <ul className="text-warning text-xs">
+    <ul className="text-warning type-chrome">
       {roll.errors.map((e) => (
         <li key={e}>{e}</li>
       ))}
@@ -693,28 +691,28 @@ function Activity({
   const toStageLabel = stageLabel(workstream.stage)
 
   return (
-    <div className="mx-auto flex w-[90%] flex-col gap-4 py-1 text-sm">
+    <div className="mx-auto flex w-[90%] flex-col gap-4 py-1 type-body">
       {/* Flight-Itinerary Style Header for this Workstream */}
       <header className="flex flex-col gap-2 border-b border-dashed border-border/80 pb-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-base text-muted-foreground">{fromStageLabel}</span>
+            <span className="type-body text-muted-foreground">{fromStageLabel}</span>
             <Icon name="arrow-left-right" size={15} className="text-muted-foreground" />
-            <span className="font-semibold text-base text-primary">{toStageLabel}</span>
+            <span className="type-body text-primary">{toStageLabel}</span>
             <span className="text-border">·</span>
-            <span className="font-semibold text-base text-foreground">{workstream.title}</span>
+            <span className="type-body text-foreground">{workstream.title}</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-muted-foreground text-xs">read {age(roll.fetched_at)} ago</span>
+            <span className="text-muted-foreground type-chrome">read {age(roll.fetched_at)} ago</span>
             <Button size="icon-xs" variant="outline" aria-label="Read again" onClick={refresh} disabled={busy}>
               {busy ? <Spinner /> : <Icon name="refresh-cw" />}
             </Button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-muted-foreground type-chrome">
           <span>
-            Workstream: <strong className="font-mono text-foreground">ops:{id}</strong>
+            Workstream: <strong className=" text-foreground">ops:{id}</strong>
           </span>
           {workstream.owner && (
             <>
@@ -729,7 +727,7 @@ function Activity({
               <span className="text-border">|</span>
               <span>
                 Units:{" "}
-                <strong className="font-mono text-foreground">
+                <strong className=" text-foreground">
                   {workProgress.done} of {workProgress.total}
                 </strong>
               </span>
@@ -761,7 +759,7 @@ function Activity({
 
       {/* Distinct Shaded Callout Div for Hold or Stage Suggestion */}
       {(workstream.held || roll.suggest) && (
-        <div className="rounded-md border border-border/50 bg-muted/45 px-3.5 py-2.5 text-xs">
+        <div className="rounded-md border border-border/50 bg-muted/45 px-3.5 py-2.5 type-chrome">
           <span className="font-semibold text-warning">
             {workstream.held
               ? "Hold / Blocker on Workstream"
@@ -778,7 +776,7 @@ function Activity({
         </div>
       )}
 
-      {rows.length === 0 && <p className="py-6 text-center text-muted-foreground text-xs">Nothing yet.</p>}
+      {rows.length === 0 && <p className="py-6 text-center text-muted-foreground type-body">Nothing yet.</p>}
 
       <div className="flex flex-col gap-4">
         {episodes.map((ep) => {
@@ -853,16 +851,16 @@ function HistoryTab({
       .then(([a, b]) => setDiff(lineDiff(b.content, a.content)))
       .catch((e) => setError(message(e)))
   }, [ops, id, pick])
-  if (!h) return error ? <p className="text-destructive text-xs">{error}</p> : <Spinner />
+  if (!h) return error ? <p className="text-destructive type-body">{error}</p> : <Spinner />
   const reversedMoves = [...h.transitions].reverse()
   return (
-    <div className="mx-auto flex w-[90%] flex-col gap-4 py-1 text-sm">
+    <div className="mx-auto flex w-[90%] flex-col gap-4 py-1 type-body">
       {h.settled_at && (
         <section
           aria-label="Settlement"
-          className="rounded-md border border-border/50 bg-muted/45 px-3.5 py-2.5 text-xs"
+          className="rounded-md border border-border/50 bg-muted/45 px-3.5 py-2.5 type-chrome"
         >
-          <h3 className="font-semibold text-primary">
+          <h3 className=" text-primary">
             Settled {time(h.settled_at)} by {h.settled_by}
           </h3>
           <p className="mt-1 text-foreground/90">{h.settled_summary}</p>
@@ -885,26 +883,26 @@ function HistoryTab({
                 key={`${t.at}:${t.from}:${t.to}`}
                 className="grid grid-cols-[4.5rem_1.75rem_1fr] items-stretch gap-x-2"
               >
-                <div className="flex flex-col items-end pr-1 pt-0.5 text-right font-mono">
-                  <span className="font-semibold text-foreground text-xs leading-5" title={time(t.at)}>
+                <div className="flex flex-col items-end pr-1 pt-0.5 text-right ">
+                  <span className="text-foreground type-chrome" title={time(t.at)}>
                     {clockTime(t.at)}
                   </span>
-                  <span className="mt-2 text-[11px] text-muted-foreground">{delta}</span>
+                  <span className="mt-2 type-label text-muted-foreground">{delta}</span>
                 </div>
                 <div className="relative flex flex-col items-center">
                   <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border/80" />
                   <span className="relative z-10 mt-1.5 size-2.5 shrink-0 rounded-full border-2 border-primary bg-background" />
                 </div>
                 <div className="flex flex-col gap-1.5 pb-3.5 pt-0.5">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="font-mono text-muted-foreground">{time(t.at)}</span>
+                  <div className="flex flex-wrap items-center gap-1.5 type-chrome">
+                    <span className=" text-muted-foreground">{time(t.at)}</span>
                     {t.from ? <StageBadge stage={t.from} /> : <span className="text-muted-foreground">created</span>}
                     <Icon name="arrow-right" size={12} />
                     <StageBadge stage={t.to} />
                     {t.by && <span className="text-muted-foreground">({t.by})</span>}
                   </div>
                   {t.why && (
-                    <div className="max-w-xl rounded-md border border-border/50 bg-muted/45 px-3 py-2 text-xs">
+                    <div className="max-w-xl rounded-md border border-border/50 bg-muted/45 px-3 py-2 type-chrome">
                       <span className="font-semibold text-primary">Transition Note</span>
                       <ul className="mt-0.5 list-disc pl-4 text-foreground/90">
                         <li>{t.why}</li>
@@ -918,8 +916,8 @@ function HistoryTab({
         </ol>
       </section>
       <section aria-label="Revisions" className="flex flex-col gap-2 border-t border-dashed border-border/80 pt-3">
-        <h3 className="font-semibold text-xs uppercase tracking-wider text-muted-foreground">Revisions in Caster</h3>
-        {h.error && <p className="text-warning text-xs">{h.error}</p>}
+        <h3 className="type-title uppercase tracking-wider text-muted-foreground">Revisions in Caster</h3>
+        {h.error && <p className="text-warning type-body">{h.error}</p>}
         <div className="flex flex-wrap gap-1.5">
           {h.revisions.map((r) => (
             <Button
@@ -935,7 +933,7 @@ function HistoryTab({
         </div>
         {pick && !diff && <Spinner />}
         {pick && diff && (
-          <pre className="mt-2 max-h-96 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs">
+          <pre className="mt-2 max-h-96 overflow-auto rounded-md border bg-muted/40 p-2 type-chrome">
             {diff.map((l) => (
               <div
                 key={l.n}

@@ -403,7 +403,7 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
             .map((s) => s?.trim())
             .filter(Boolean)
             .join("\n")
-        await navigator.clipboard?.writeText(readable || ref).catch(() => {})
+        await copyText(readable || ref)
         ctx.notify("Copied content")
       },
     },
@@ -425,7 +425,7 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
         } catch {
           rawText = JSON.stringify(obj, null, 2)
         }
-        await navigator.clipboard?.writeText(rawText).catch(() => {})
+        await copyText(rawText)
         ctx.notify("Copied raw record")
       },
     },
@@ -442,7 +442,7 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
             : typeof window !== "undefined"
               ? `${window.location.origin}/?cite=${encodeURIComponent(ref)}`
               : `tach:${obj.kind}/${obj.id}`
-        await navigator.clipboard?.writeText(link).catch(() => {})
+        await copyText(link)
         ctx.notify("Copied link")
       },
     },
@@ -454,7 +454,7 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
       order: 40,
       quick: true,
       run: async (_, ctx) => {
-        await navigator.clipboard?.writeText(ref).catch(() => {})
+        await copyText(ref)
         ctx.notify(`Copied ${ref}`)
       },
     },
@@ -468,14 +468,7 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
       order: 10,
       quick: true,
       run: async (_, ctx) => {
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(
-            new CustomEvent("surface:add-to-context", {
-              detail: { ref, kind: obj.kind, id: obj.id, title: obj.title || obj.id },
-            }),
-          )
-        }
-        void desk.run("agent.toggle", { open: true })
+        await attachAgentContext([{ ref, title: obj.title || obj.id }])
         ctx.notify(`Added ${ref} to agent context`)
       },
     },
@@ -584,11 +577,9 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
           icon: "sticky-note",
           run: async (_, ctx) => {
             const snippet = `\n- **${obj.title || ref}** (\`${ref}\`)${obj.subtitle ? ` — ${obj.subtitle}` : ""}\n`
-            await call<{ text?: string }>("GET", "/api/m/scratch/pad")
-              .then((cur) =>
-                call("PUT", "/api/m/scratch/pad", { text: `${(cur.text ?? "").replace(/\s+$/, "")}\n${snippet}` }),
-              )
-              .catch(() => {})
+            await call<{ text?: string }>("GET", "/api/m/scratch/pad").then((cur) =>
+              call("PUT", "/api/m/scratch/pad", { text: `${(cur.text ?? "").replace(/\s+$/, "")}\n${snippet}` }),
+            )
             void desk.open("scratch")
             ctx.notify("Sent to Scratchpad")
           },
@@ -599,7 +590,7 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
           icon: "zap",
           run: async (_, ctx) => {
             const line = `${obj.title ? `${obj.title} — ` : ""}${ref}${obj.subtitle ? `\n${obj.subtitle}` : ""}`
-            await call("PUT", "/api/m/frag/draft", { content: line, tags: obj.kind.split(".")[0] }).catch(() => {})
+            await call("PUT", "/api/m/frag/draft", { content: line, tags: obj.kind.split(".")[0] })
             void desk.open("frag")
             ctx.notify("Sent to Frag Capture")
           },
@@ -667,5 +658,25 @@ export function createObjectActionContext(notify: (msg: string) => void = () => 
     openView: desk.open,
     runCommand: desk.run,
     notify,
+  }
+}
+
+async function copyText(text: string): Promise<void> {
+  if (!navigator.clipboard) throw new Error("Clipboard is unavailable.")
+  await navigator.clipboard.writeText(text)
+}
+
+/** Open the receiving composer and wait for it to accept each reference. */
+export async function attachAgentContext(items: { ref: string; title?: string }[]): Promise<void> {
+  await desk.run("agent.toggle", { open: true })
+  for (const item of items) {
+    let accepted = false
+    for (let attempt = 0; attempt < 20 && !accepted; attempt++) {
+      const event = new CustomEvent("surface:add-to-context", { detail: item, cancelable: true })
+      window.dispatchEvent(event)
+      accepted = event.defaultPrevented
+      if (!accepted) await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    if (!accepted) throw new Error("The agent composer did not accept the reference. Open it and try again.")
   }
 }

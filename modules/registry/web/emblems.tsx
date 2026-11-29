@@ -240,11 +240,11 @@ export function KnowledgeGraphCanvas({
       <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-4 py-2">
         <div className="flex items-center gap-2">
           <span className="size-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-          <span className="font-mono text-xs font-semibold tracking-wider text-foreground uppercase">
+          <span className="type-chrome tracking-wider text-foreground uppercase">
             Knowledge Graph Constellation · {center.name}
           </span>
         </div>
-        <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-3 type-label text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <span className="size-2 rounded-full bg-cyan-400" /> Portfolio
           </span>
@@ -324,14 +324,7 @@ export function KnowledgeGraphCanvas({
                   strokeWidth="0.7"
                   strokeOpacity="0.45"
                 />
-                <text
-                  x={mx}
-                  y={my + 3}
-                  textAnchor="middle"
-                  fill="#94a3b8"
-                  fontSize="9"
-                  fontFamily="ui-monospace, SFMono-Regular, monospace"
-                >
+                <text x={mx} y={my + 3} textAnchor="middle" fill="#94a3b8" className="type-meta">
                   {n.predicate.length > 14 ? `${n.predicate.slice(0, 13)}…` : n.predicate}
                 </text>
               </g>
@@ -352,18 +345,10 @@ export function KnowledgeGraphCanvas({
               >
                 <circle cx={nx} cy={ny} r="24" fill="#0b111e" stroke={col} strokeWidth="1.6" />
                 <circle cx={nx} cy={ny} r="19" fill={col} fillOpacity="0.12" />
-                <text
-                  x={nx}
-                  y={ny - 2}
-                  textAnchor="middle"
-                  fill={col}
-                  fontSize="8.5"
-                  fontWeight="600"
-                  fontFamily="ui-monospace, SFMono-Regular, monospace"
-                >
+                <text x={nx} y={ny - 2} textAnchor="middle" fill={col} className="type-meta">
                   {meta.label.toUpperCase()}
                 </text>
-                <text x={nx} y={ny + 8} textAnchor="middle" fill="#e2e8f0" fontSize="8">
+                <text x={nx} y={ny + 8} textAnchor="middle" fill="#e2e8f0" className="type-meta">
                   {n.direction === "out" ? "→ out" : n.direction === "in" ? "← in" : "↔ bi"}
                 </text>
                 <rect
@@ -378,7 +363,7 @@ export function KnowledgeGraphCanvas({
                   strokeWidth="0.7"
                   strokeOpacity="0.4"
                 />
-                <text x={nx} y={ny + 39} textAnchor="middle" fill="#f1f5f9" fontSize="10" fontWeight="500">
+                <text x={nx} y={ny + 39} textAnchor="middle" fill="#f1f5f9" className="type-meta">
                   {n.name.length > 18 ? `${n.name.slice(0, 17)}…` : n.name}
                 </text>
               </g>
@@ -389,28 +374,13 @@ export function KnowledgeGraphCanvas({
           <g>
             <circle cx={cx} cy={cy} r="44" fill="#090d16" stroke={centerColor} strokeWidth="2.2" />
             <circle cx={cx} cy={cy} r="37" fill={centerColor} fillOpacity="0.15" />
-            <text
-              x={cx}
-              y={cy - 10}
-              textAnchor="middle"
-              fill={centerColor}
-              fontSize="9.5"
-              fontWeight="700"
-              fontFamily="ui-monospace, SFMono-Regular, monospace"
-            >
+            <text x={cx} y={cy - 10} textAnchor="middle" fill={centerColor} className="type-meta">
               {center.kind.toUpperCase()}
             </text>
-            <text x={cx} y={cy + 5} textAnchor="middle" fill="#f8fafc" fontSize="12" fontWeight="700">
+            <text x={cx} y={cy + 5} textAnchor="middle" fill="#f8fafc" className="type-meta">
               {center.name.length > 14 ? `${center.name.slice(0, 13)}…` : center.name}
             </text>
-            <text
-              x={cx}
-              y={cy + 19}
-              textAnchor="middle"
-              fill="#94a3b8"
-              fontSize="8.5"
-              fontFamily="ui-monospace, SFMono-Regular, monospace"
-            >
+            <text x={cx} y={cy + 19} textAnchor="middle" fill="#94a3b8" className="type-meta">
               {neighbors.length} linked
             </text>
           </g>

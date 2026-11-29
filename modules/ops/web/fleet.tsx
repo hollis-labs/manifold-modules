@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { MessageNotice } from "@/components/ui/message"
+import { Progress } from "@/components/ui/progress"
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -727,20 +728,15 @@ function ServerLineArt({
   )
 }
 
-/** 10-cell segmented bar for visual Memory / Disk / CPU density inside the 3 telemetry boxes. */
-function SegmentedMeter({ percent, segments = 10 }: { percent: number; segments?: number }) {
-  const filled = Math.round((Math.min(100, Math.max(0, percent)) / 100) * segments)
-  const tone = metricTone(percent)
-  const indices = Array.from({ length: segments }, (_, i) => i)
+/** Shared telemetry meter; the registry owns track geometry and status tones. */
+function SegmentedMeter({ percent }: { percent: number; segments?: number }) {
   return (
-    <div className="grid grid-cols-10 gap-0.5" aria-hidden="true">
-      {indices.map((slot) => (
-        <span
-          key={`seg-${slot}`}
-          className={`h-2 rounded-[1px] transition-colors ${slot < filled ? tone.bar : "bg-muted/70"}`}
-        />
-      ))}
-    </div>
+    <Progress
+      value={Math.min(100, Math.max(0, percent))}
+      density="compact"
+      tone={percent >= 88 ? "destructive" : percent >= 72 ? "warning" : "info"}
+      aria-label="Resource utilization"
+    />
   )
 }
 
@@ -809,29 +805,21 @@ function FleetServerCard({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-mono text-[15px] font-bold tracking-tight text-foreground">
-                {host.name}
-              </span>
-              <Badge
-                variant="outline"
-                className="h-4.5 shrink-0 border-border/80 bg-muted/40 px-1.5 py-0 font-mono text-[10px] uppercase tracking-wider text-muted-foreground"
-              >
+              <span className="truncate type-title tracking-tight text-foreground">{host.name}</span>
+              <Badge variant="outline" className="shrink-0 uppercase tracking-wider" size="xs">
                 {host.role || "node"}
               </Badge>
             </div>
 
             <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
               {host.stale && (
-                <Badge
-                  variant="outline"
-                  className="h-4.5 border-warning/45 bg-warning/10 px-1.5 py-0 font-mono text-[10px] text-warning"
-                >
+                <Badge variant="outline" size="xs" tone="warning">
                   stale
                 </Badge>
               )}
               <Badge
                 variant="outline"
-                className={`h-4.5 gap-1 px-1.5 py-0 font-mono text-[10px] ${
+                className={`h-4.5 gap-1 px-1.5 py-0  ${
                   online
                     ? "border-success/40 bg-success/10 text-success"
                     : "border-destructive/40 bg-destructive/10 text-destructive"
@@ -851,10 +839,10 @@ function FleetServerCard({
             </div>
           </div>
 
-          <p className="truncate text-xs text-muted-foreground">{profile.label}</p>
+          <p className="truncate type-body text-muted-foreground">{profile.label}</p>
 
           {/* Metadata Strip: Uptime Days, OS/Arch, Location */}
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-muted-foreground">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 type-meta text-muted-foreground">
             <span className="inline-flex shrink-0 items-center gap-1 rounded-xs border border-primary/25 bg-primary/10 px-1.5 py-0.5 font-medium text-foreground">
               <Icon name="clock" size={11} className="text-primary" />
               UP {profile.uptimeDays}d {profile.uptimeHours}h
@@ -875,18 +863,16 @@ function FleetServerCard({
         {/* Box 1: CPU */}
         <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-sm border border-border/75 bg-muted/25 p-2.5">
           <div className="flex min-w-0 items-center justify-between gap-1">
-            <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              CPU
-            </span>
-            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{profile.cpuCores}C</span>
+            <span className="truncate type-meta uppercase tracking-wider text-muted-foreground">CPU</span>
+            <span className="shrink-0 type-meta text-muted-foreground">{profile.cpuCores}C</span>
           </div>
           <div className="flex min-w-0 items-center gap-2">
             <RadialMiniGauge percent={profile.cpuPercent} />
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className={`truncate font-mono text-sm font-bold leading-tight tabular-nums ${cpuTone.text}`}>
+              <span className={`truncate type-body font-bold leading-tight tabular-nums ${cpuTone.text}`}>
                 {profile.cpuPercent}%
               </span>
-              <span className="truncate font-mono text-[10px] text-muted-foreground tabular-nums">
+              <span className="truncate type-meta text-muted-foreground tabular-nums">
                 L1 {fmtNum(profile.load1, 2)}
               </span>
             </div>
@@ -897,18 +883,14 @@ function FleetServerCard({
         {/* Box 2: Memory */}
         <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-sm border border-border/75 bg-muted/25 p-2.5">
           <div className="flex min-w-0 items-center justify-between gap-1">
-            <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Memory
-            </span>
-            <span className={`shrink-0 font-mono text-xs font-bold tabular-nums ${memTone.text}`}>
-              {profile.memPercent}%
-            </span>
+            <span className="truncate type-meta uppercase tracking-wider text-muted-foreground">Memory</span>
+            <span className={`shrink-0 type-chrome font-bold tabular-nums ${memTone.text}`}>{profile.memPercent}%</span>
           </div>
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate font-mono text-xs font-semibold text-foreground tabular-nums">
+            <span className="truncate type-chrome text-foreground tabular-nums">
               {fmtStorage(profile.memUsedBytes)}
             </span>
-            <span className="truncate font-mono text-[10px] text-muted-foreground tabular-nums">
+            <span className="truncate type-meta text-muted-foreground tabular-nums">
               of {fmtStorage(profile.memTotalBytes)}
             </span>
           </div>
@@ -918,18 +900,16 @@ function FleetServerCard({
         {/* Box 3: Hard Drive */}
         <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-sm border border-border/75 bg-muted/25 p-2.5">
           <div className="flex min-w-0 items-center justify-between gap-1">
-            <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Disk
-            </span>
-            <span className={`shrink-0 font-mono text-xs font-bold tabular-nums ${diskTone.text}`}>
+            <span className="truncate type-meta uppercase tracking-wider text-muted-foreground">Disk</span>
+            <span className={`shrink-0 type-chrome font-bold tabular-nums ${diskTone.text}`}>
               {profile.diskPercent}%
             </span>
           </div>
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate font-mono text-xs font-semibold text-foreground tabular-nums">
+            <span className="truncate type-chrome text-foreground tabular-nums">
               {fmtStorage(profile.diskUsedBytes)}
             </span>
-            <span className="truncate font-mono text-[10px] text-muted-foreground tabular-nums">
+            <span className="truncate type-meta text-muted-foreground tabular-nums">
               of {fmtStorage(profile.diskTotalBytes)}
             </span>
           </div>
@@ -939,15 +919,10 @@ function FleetServerCard({
 
       {/* Card Footer: CPU Model & Click-into Inspect Action */}
       <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" title={profile.cpuModel}>
+        <span className="min-w-0 flex-1 truncate type-label text-muted-foreground" title={profile.cpuModel}>
           {profile.cpuModel}
         </span>
-        <Button
-          variant="ghost"
-          size="xs"
-          className="h-6 shrink-0 gap-1 px-2 font-mono text-[11px] text-primary hover:bg-primary/12"
-          onClick={onSelect}
-        >
+        <Button variant="ghost" size="xs" className="shrink-0 gap-1" onClick={onSelect}>
           Inspect details
           <Icon name="chevron-right" size={12} />
         </Button>
@@ -1214,13 +1189,13 @@ export function Fleet({ win, desk, api }: ViewProps) {
             />
             <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-sm font-bold tracking-tight">{selectedEntry.host.name}</span>
-                <Badge variant="secondary" className="font-mono text-[10.5px] uppercase">
+                <span className="type-body tracking-tight">{selectedEntry.host.name}</span>
+                <Badge variant="secondary" className="uppercase" size="xs">
                   {selectedEntry.host.role || "node"}
                 </Badge>
                 <Badge
                   variant="outline"
-                  className={`font-mono text-[10.5px] ${
+                  className={`  ${
                     selectedEntry.host.state === "online"
                       ? "border-success/40 bg-success/10 text-success"
                       : "border-destructive/40 bg-destructive/10 text-destructive"
@@ -1229,18 +1204,15 @@ export function Fleet({ win, desk, api }: ViewProps) {
                   {selectedEntry.host.state}
                 </Badge>
                 {selectedEntry.host.stale && (
-                  <Badge
-                    variant="outline"
-                    className="border-warning/40 bg-warning/10 font-mono text-[10.5px] text-warning"
-                  >
+                  <Badge variant="outline" size="xs" tone="warning">
                     stale observation
                   </Badge>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="type-body text-muted-foreground">
                 {selectedEntry.profile.label} · {selectedEntry.profile.chassis} · {selectedEntry.profile.location}
               </p>
-              <div className="mt-1 flex flex-wrap items-center gap-3 font-mono text-[11px] text-muted-foreground">
+              <div className="mt-1 flex flex-wrap items-center gap-3 type-label text-muted-foreground">
                 <span className="inline-flex items-center gap-1 text-foreground">
                   <Icon name="clock" size={12} className="text-primary" />
                   Uptime: {selectedEntry.profile.uptimeDays} days, {selectedEntry.profile.uptimeHours} hrs
@@ -1258,7 +1230,8 @@ export function Fleet({ win, desk, api }: ViewProps) {
           {selectedEntry.profile.isMockEnriched && (
             <Badge
               variant="outline"
-              className="border-chart-2/40 bg-chart-2/10 font-mono text-[10px] text-chart-2"
+              size="xs"
+              tone="info"
               title="Live Cerberus metrics supplemented with mock system/history/log details pending backend projection task"
             >
               Live Cerberus + Extended Mock Preview
@@ -1271,15 +1244,13 @@ export function Fleet({ win, desk, api }: ViewProps) {
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
           <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-md border border-border/80 bg-card p-3.5">
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="truncate type-label uppercase tracking-wider text-muted-foreground">
                 CPU &amp; Load Average
               </span>
-              <span className="shrink-0 font-mono text-sm font-bold text-primary">
-                {selectedEntry.profile.cpuPercent}%
-              </span>
+              <span className="shrink-0 type-body text-primary">{selectedEntry.profile.cpuPercent}%</span>
             </div>
-            <p className="truncate font-mono text-xs font-medium text-foreground">{selectedEntry.profile.cpuModel}</p>
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground">
+            <p className="truncate type-body text-foreground">{selectedEntry.profile.cpuModel}</p>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 type-label text-muted-foreground">
               <span>{selectedEntry.profile.cpuCores} Logical Cores</span>
               <span>
                 1m {fmtNum(selectedEntry.profile.load1, 2)} · 5m {fmtNum(selectedEntry.profile.load5, 2)} · 15m{" "}
@@ -1297,17 +1268,15 @@ export function Fleet({ win, desk, api }: ViewProps) {
 
           <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-md border border-border/80 bg-card p-3.5">
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="truncate type-label uppercase tracking-wider text-muted-foreground">
                 Memory Allocation
               </span>
-              <span className="shrink-0 font-mono text-sm font-bold text-primary">
-                {selectedEntry.profile.memPercent}%
-              </span>
+              <span className="shrink-0 type-body text-primary">{selectedEntry.profile.memPercent}%</span>
             </div>
-            <p className="truncate font-mono text-xs font-medium text-foreground">
+            <p className="truncate type-body text-foreground">
               {fmtStorage(selectedEntry.profile.memUsedBytes)} used of {fmtStorage(selectedEntry.profile.memTotalBytes)}
             </p>
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 type-label text-muted-foreground">
               <span>
                 Available:{" "}
                 {fmtStorage(Math.max(0, selectedEntry.profile.memTotalBytes - selectedEntry.profile.memUsedBytes))}
@@ -1326,17 +1295,15 @@ export function Fleet({ win, desk, api }: ViewProps) {
 
           <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-md border border-border/80 bg-card p-3.5">
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="truncate type-label uppercase tracking-wider text-muted-foreground">
                 Storage Volumes
               </span>
-              <span className="shrink-0 font-mono text-sm font-bold text-primary">
-                {selectedEntry.profile.diskPercent}%
-              </span>
+              <span className="shrink-0 type-body text-primary">{selectedEntry.profile.diskPercent}%</span>
             </div>
             <div className="flex min-w-0 flex-col gap-2">
               {selectedEntry.profile.mounts.map((mnt) => (
                 <div key={mnt.mount} className="flex min-w-0 flex-col gap-1">
-                  <div className="flex min-w-0 items-center justify-between gap-2 font-mono text-[11px]">
+                  <div className="flex min-w-0 items-center justify-between gap-2 type-label">
                     <span className="truncate font-medium text-foreground">{mnt.mount}</span>
                     <span className="shrink-0 text-muted-foreground">
                       {fmtStorage(mnt.usedBytes)} / {fmtStorage(mnt.totalBytes)} ({mnt.percent}%)
@@ -1360,44 +1327,38 @@ export function Fleet({ win, desk, api }: ViewProps) {
           <TabsContent value="system" className="flex min-w-0 flex-col gap-4">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="flex min-w-0 flex-col gap-2.5 overflow-hidden rounded-md border border-border/75 bg-muted/20 p-4">
-                <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
-                  Hardware &amp; Kernel Profile
-                </h4>
-                <dl className="grid grid-cols-1 gap-x-4 gap-y-2.5 text-xs sm:grid-cols-2">
+                <h4 className="type-title uppercase tracking-wider text-foreground">Hardware &amp; Kernel Profile</h4>
+                <dl className="grid grid-cols-1 gap-x-4 gap-y-2.5 type-chrome sm:grid-cols-2">
                   <div className="min-w-0">
                     <dt className="text-muted-foreground">Operating System</dt>
-                    <dd className="break-words font-mono font-medium text-foreground">
+                    <dd className="break-words font-medium text-foreground">
                       {selectedEntry.profile.os} ({selectedEntry.profile.osVersion})
                     </dd>
                   </div>
                   <div className="min-w-0">
                     <dt className="text-muted-foreground">Kernel &amp; Arch</dt>
-                    <dd className="break-words font-mono font-medium text-foreground">
+                    <dd className="break-words font-medium text-foreground">
                       {selectedEntry.profile.kernel} · {selectedEntry.profile.arch}
                     </dd>
                   </div>
                   <div className="min-w-0 sm:col-span-2">
                     <dt className="text-muted-foreground">Processor</dt>
-                    <dd className="break-words font-mono font-medium text-foreground">
-                      {selectedEntry.profile.cpuModel}
-                    </dd>
+                    <dd className="break-words font-medium text-foreground">{selectedEntry.profile.cpuModel}</dd>
                   </div>
                   <div className="min-w-0 sm:col-span-2">
                     <dt className="text-muted-foreground">GPU / Accelerator</dt>
-                    <dd className="break-words font-mono font-medium text-foreground">
-                      {selectedEntry.profile.gpuLabel}
-                    </dd>
+                    <dd className="break-words font-medium text-foreground">{selectedEntry.profile.gpuLabel}</dd>
                   </div>
                   <div className="min-w-0">
                     <dt className="text-muted-foreground">Primary Mount</dt>
-                    <dd className="break-words font-mono font-medium text-foreground">
+                    <dd className="break-words font-medium text-foreground">
                       {selectedEntry.profile.primaryMount} (
                       {fmtStorage(selectedEntry.profile.diskTotalBytes - selectedEntry.profile.diskUsedBytes)} free)
                     </dd>
                   </div>
                   <div className="min-w-0">
                     <dt className="text-muted-foreground">Continuous Uptime</dt>
-                    <dd className="break-words font-mono font-medium text-foreground">
+                    <dd className="break-words font-medium text-foreground">
                       {selectedEntry.profile.uptimeDays}d {selectedEntry.profile.uptimeHours}h (
                       {selectedEntry.profile.uptimeSeconds.toLocaleString()}s)
                     </dd>
@@ -1405,7 +1366,7 @@ export function Fleet({ win, desk, api }: ViewProps) {
                 </dl>
 
                 <div className="mt-2 border-t border-border/60 pt-2.5">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <span className="type-label uppercase tracking-wider text-muted-foreground">
                     Probed Toolchain (cerberus_host_probe)
                   </span>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1413,7 +1374,7 @@ export function Fleet({ win, desk, api }: ViewProps) {
                       <Badge
                         key={t.name}
                         variant="outline"
-                        className={`font-mono text-[11px] ${
+                        className={`  ${
                           t.installed
                             ? "border-success/40 bg-success/10 text-success"
                             : "border-border text-muted-foreground opacity-60"
@@ -1428,27 +1389,27 @@ export function Fleet({ win, desk, api }: ViewProps) {
 
               <div className="flex flex-col gap-2 rounded-md border border-border/75 bg-muted/20 p-3.5">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+                  <h4 className="type-title uppercase tracking-wider text-foreground">
                     Supervised Services &amp; Units
                   </h4>
-                  <Badge variant="secondary" className="font-mono text-[10px]">
+                  <Badge variant="secondary" size="xs">
                     {selectedEntry.profile.units.filter((u) => u.state === "running").length}/
                     {selectedEntry.profile.units.length} active
                   </Badge>
                 </div>
                 <div className="flex flex-col divide-y divide-border/60">
                   {selectedEntry.profile.units.map((u) => (
-                    <div key={u.name} className="flex items-center justify-between gap-2 py-1.5 text-xs">
+                    <div key={u.name} className="flex items-center justify-between gap-2 py-1.5 type-chrome">
                       <div className="flex min-w-0 flex-col">
-                        <span className="truncate font-mono font-medium text-foreground">{u.name}</span>
-                        <span className="font-mono text-[10.5px] text-muted-foreground">
+                        <span className="truncate font-medium text-foreground">{u.name}</span>
+                        <span className="type-meta text-muted-foreground">
                           PID {u.pid}
                           {u.port ? ` · ${u.port}` : ""} · up {u.uptime}
                         </span>
                       </div>
                       <Badge
                         variant="outline"
-                        className={`font-mono text-[10px] ${
+                        className={`  ${
                           u.state === "running"
                             ? "border-success/40 bg-success/10 text-success"
                             : u.state === "failed"
@@ -1467,19 +1428,19 @@ export function Fleet({ win, desk, api }: ViewProps) {
 
           <TabsContent value="history" className="flex flex-col gap-4">
             <div className="flex flex-col gap-2 rounded-md border border-border/75 bg-muted/20 p-3.5">
-              <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+              <h4 className="type-title uppercase tracking-wider text-foreground">
                 Cerberus Probe &amp; State Event History
               </h4>
               <div className="flex flex-col gap-2">
                 {selectedEntry.profile.events.map((ev) => (
                   <div
                     key={ev.id}
-                    className="flex items-start justify-between gap-3 rounded-sm border border-border/60 bg-card/80 px-3 py-2 text-xs"
+                    className="flex items-start justify-between gap-3 rounded-sm border border-border/60 bg-card/80 px-3 py-2 type-chrome"
                   >
                     <div className="flex items-start gap-2.5">
                       <Badge
                         variant="outline"
-                        className={`mt-0.5 font-mono text-[10px] uppercase ${
+                        className={`mt-0.5  uppercase ${
                           ev.kind === "alert"
                             ? "border-warning/40 bg-warning/10 text-warning"
                             : ev.kind === "probe"
@@ -1494,14 +1455,14 @@ export function Fleet({ win, desk, api }: ViewProps) {
                         <p className="text-muted-foreground">{ev.detail}</p>
                       </div>
                     </div>
-                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{time(ev.at) || ev.at}</span>
+                    <span className="shrink-0 type-label text-muted-foreground">{time(ev.at) || ev.at}</span>
                   </div>
                 ))}
               </div>
             </div>
 
             <div className="flex flex-col gap-2">
-              <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+              <h4 className="type-title uppercase tracking-wider text-foreground">
                 Recent Health Samples (5-Minute Intervals · Last Hour)
               </h4>
               <Table>
@@ -1518,14 +1479,14 @@ export function Fleet({ win, desk, api }: ViewProps) {
                 <TableBody>
                   {modalSamples.map((s) => (
                     <TableRow key={s.id}>
-                      <TableCell className="font-mono text-xs">{time(s.at) || s.at}</TableCell>
-                      <TableCell className="font-mono text-xs">{s.count}</TableCell>
-                      <TableCell className="font-mono text-xs">{s.cpuPct}%</TableCell>
-                      <TableCell className="font-mono text-xs">{fmtNum(s.load1, 2)}</TableCell>
-                      <TableCell className="font-mono text-xs">
+                      <TableCell className=" ">{time(s.at) || s.at}</TableCell>
+                      <TableCell className=" ">{s.count}</TableCell>
+                      <TableCell className=" ">{s.cpuPct}%</TableCell>
+                      <TableCell className=" ">{fmtNum(s.load1, 2)}</TableCell>
+                      <TableCell className=" ">
                         {fmtStorage(s.memUsed)} / {fmtStorage(s.memTot)} ({s.memPct}%)
                       </TableCell>
-                      <TableCell className="font-mono text-xs">
+                      <TableCell className=" ">
                         {fmtStorage(s.diskUsed)} / {fmtStorage(s.diskTot)}
                       </TableCell>
                     </TableRow>
@@ -1543,7 +1504,6 @@ export function Fleet({ win, desk, api }: ViewProps) {
                     key={lvl}
                     size="xs"
                     variant={logFilter === lvl ? "secondary" : "ghost"}
-                    className="h-6 px-2 font-mono text-[11px]"
                     onClick={() => setLogFilter(lvl)}
                   >
                     {lvl}
@@ -1554,12 +1514,13 @@ export function Fleet({ win, desk, api }: ViewProps) {
                 value={logQuery}
                 onChange={(e) => setLogQuery(e.target.value)}
                 placeholder="Filter log lines by unit or message…"
-                className="h-7 w-64 font-mono text-xs"
+                className="w-64"
+                controlSize="xs"
                 aria-label="Filter host logs"
               />
             </div>
 
-            <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-background/95 p-3 font-mono text-xs">
+            <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-background/95 p-3 type-chrome">
               {filteredLogs.map((l) => (
                 <div key={l.id} className="flex items-start gap-2.5 rounded-xs px-1.5 py-1 hover:bg-muted/40">
                   <span className="shrink-0 text-muted-foreground">{l.ts}</span>
@@ -1582,12 +1543,12 @@ export function Fleet({ win, desk, api }: ViewProps) {
 
           <TabsContent value="agents" className="flex flex-col gap-3">
             {data?.sessions_warning && (
-              <p role="status" className="text-xs text-muted-foreground">
+              <p role="status" className="type-chrome text-muted-foreground">
                 {data.sessions_warning}
               </p>
             )}
             {(data?.unknown_host_sessions ?? 0) > 0 && (
-              <p className="text-xs text-muted-foreground">
+              <p className="type-body text-muted-foreground">
                 {data?.unknown_host_sessions} active agent session(s) have unattributed host placement.
               </p>
             )}
@@ -1595,7 +1556,7 @@ export function Fleet({ win, desk, api }: ViewProps) {
               <SessionRowView key={`${s.kind}:${s.id}`} session={s} />
             ))}
             {(data?.sessions.length ?? 0) === 0 && (
-              <p className="py-4 text-sm text-muted-foreground">
+              <p className="py-4 type-body text-muted-foreground">
                 No agents with an explicit host placement on {selectedEntry.host.name} were reported.
               </p>
             )}
@@ -1610,7 +1571,7 @@ export function Fleet({ win, desk, api }: ViewProps) {
       {error && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          className="flex items-center gap-2 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 type-chrome text-destructive"
         >
           <MessageNotice tone="error">{error} Displayed observations may be out of date.</MessageNotice>
         </div>
@@ -1632,14 +1593,12 @@ export function Fleet({ win, desk, api }: ViewProps) {
                 </span>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                      Cerberus Fleet Inventory
-                    </h2>
-                    <Badge variant="secondary" className="h-4 px-1.5 font-mono text-[10px]">
+                    <h2 className="type-title uppercase tracking-wider text-foreground">Cerberus Fleet Inventory</h2>
+                    <Badge variant="secondary" size="xs">
                       {fleetTotals.onlineCount}/{fleetTotals.totalHosts} online
                     </Badge>
                   </div>
-                  <p className="font-mono text-[11px] text-muted-foreground">
+                  <p className="type-body text-muted-foreground">
                     Observed {time(data.fetched_at)} · auto-refreshes every 30s
                   </p>
                 </div>
@@ -1647,19 +1606,19 @@ export function Fleet({ win, desk, api }: ViewProps) {
 
               <div className="hidden h-7 w-px bg-border/70 lg:block" />
 
-              <div className="hidden flex-wrap items-center gap-4 font-mono text-xs lg:flex">
+              <div className="hidden flex-wrap items-center gap-4 type-chrome lg:flex">
                 <div>
-                  <span className="text-[10px] uppercase text-muted-foreground">Compute Cores</span>
+                  <span className="type-meta uppercase text-muted-foreground">Compute Cores</span>
                   <p className="font-semibold text-foreground">{fleetTotals.totalCores} logical</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase text-muted-foreground">Fleet Memory</span>
+                  <span className="type-meta uppercase text-muted-foreground">Fleet Memory</span>
                   <p className="font-semibold text-foreground">
                     {fmtStorage(fleetTotals.usedMemBytes)} / {fmtStorage(fleetTotals.totalMemBytes)}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase text-muted-foreground">Fleet Storage</span>
+                  <span className="type-meta uppercase text-muted-foreground">Fleet Storage</span>
                   <p className="font-semibold text-foreground">
                     {fmtStorage(fleetTotals.usedDiskBytes)} / {fmtStorage(fleetTotals.totalDiskBytes)}
                   </p>
@@ -1674,7 +1633,7 @@ export function Fleet({ win, desk, api }: ViewProps) {
                     key={r}
                     size="xs"
                     variant={roleFilter === r ? "secondary" : "ghost"}
-                    className="h-6 px-2 font-mono text-[11px] capitalize"
+                    className="capitalize"
                     onClick={() => setRoleFilter(r)}
                   >
                     {r}
@@ -1685,15 +1644,14 @@ export function Fleet({ win, desk, api }: ViewProps) {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter machines, role, CPU…"
-                className="h-7 w-48 font-mono text-xs"
+                className="w-48"
+                controlSize="xs"
                 aria-label="Filter machines"
               />
             </div>
           </div>
 
-          {data.truncated && (
-            <p className="font-mono text-xs text-warning">Inventory is capped at the first 100 machines.</p>
-          )}
+          {data.truncated && <p className="type-body text-warning">Inventory is capped at the first 100 machines.</p>}
 
           <div className="grid grid-cols-[repeat(auto-fill,minmax(24rem,1fr))] gap-4">
             {filteredHosts.map(({ host: h, profile }) => (
@@ -1708,7 +1666,7 @@ export function Fleet({ win, desk, api }: ViewProps) {
           </div>
 
           {filteredHosts.length === 0 && (
-            <p className="py-8 text-center text-sm text-muted-foreground">
+            <p className="py-8 text-center type-body text-muted-foreground">
               {data.hosts.length === 0 ? "No machines reported by Cerberus." : "No machines match your current filter."}
             </p>
           )}

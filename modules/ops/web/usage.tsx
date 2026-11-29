@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { MessageNotice } from "@/components/ui/message"
+import { Progress } from "@/components/ui/progress"
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { age, message, time } from "./api"
@@ -129,14 +130,16 @@ const usd = (v?: number | null) => (v == null ? "Unknown" : `$${v.toFixed(2)}`)
 
 function StatusBadge({ status }: { status: Status }) {
   const s = STATUS[status] ?? STATUS.unknown
+  const tone =
+    status === "exhausted" || status === "error"
+      ? "destructive"
+      : status === "warning"
+        ? "warning"
+        : status === "ok"
+          ? "success"
+          : "neutral"
   return (
-    <Badge
-      variant={status === "exhausted" || status === "error" ? "destructive" : "outline"}
-      className={`h-4.5 gap-1 px-1.5 py-0 font-mono text-[10px] ${
-        status !== "exhausted" && status !== "error" ? s.badgeClass : ""
-      }`}
-    >
-      <span aria-hidden className={`size-1.5 rounded-full ${s.dot}`} />
+    <Badge size="xs" tone={tone} dot>
       {s.label}
     </Badge>
   )
@@ -321,19 +324,15 @@ function UsageLineArt({ kind, status, size = "sm" }: { kind: string; status: Sta
   )
 }
 
-/** 12-segment visual quota / activity meter bar. */
+/** Quota status uses the shared meter, including unknown capacity. */
 function UsageSegmentedBar({ percent, status }: { percent: number; status: Status }) {
-  const segments = 12
-  const filled = status === "gap" ? 0 : Math.round((Math.min(100, Math.max(0, percent)) / 100) * segments)
-  const activeColor =
-    status === "exhausted" || status === "error" ? "bg-destructive" : status === "warning" ? "bg-warning" : "bg-primary"
-  const slots = Array.from({ length: segments }, (_, i) => i)
   return (
-    <div className="grid grid-cols-12 gap-0.5" aria-hidden="true">
-      {slots.map((slot) => (
-        <span key={`u-seg-${slot}`} className={`h-2 rounded-[1px] ${slot < filled ? activeColor : "bg-muted/65"}`} />
-      ))}
-    </div>
+    <Progress
+      value={status === "gap" ? null : Math.min(100, Math.max(0, percent))}
+      density="compact"
+      tone={status === "exhausted" || status === "error" ? "destructive" : status === "warning" ? "warning" : "info"}
+      aria-label="Quota used"
+    />
   )
 }
 
@@ -341,9 +340,9 @@ function Consumers({ title, rows }: { title: string; rows: Totals[] }) {
   const maxReq = Math.max(1, ...rows.map((r) => r.requests))
   return (
     <div className="flex flex-col gap-2">
-      <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">{title}</h4>
+      <h4 className="type-title uppercase tracking-wider text-foreground">{title}</h4>
       {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">None recorded.</p>
+        <p className="text-muted-foreground type-body">None recorded.</p>
       ) : (
         <div className="overflow-hidden rounded-md border border-border/75 bg-card/50">
           <Table>
@@ -361,22 +360,24 @@ function Consumers({ title, rows }: { title: string; rows: Totals[] }) {
                 const share = Math.min(100, Math.max(4, Math.round((r.requests / maxReq) * 100)))
                 return (
                   <TableRow key={r.key}>
-                    <TableCell className="font-mono text-xs font-medium">
+                    <TableCell className="  ">
                       <div className="flex flex-col gap-1">
                         <span>{r.key}</span>
-                        <div className="h-1 w-28 overflow-hidden rounded-full bg-muted">
-                          <div className="h-full bg-primary/80" style={{ width: `${share}%` }} />
-                        </div>
+                        <Progress
+                          value={share}
+                          density="compact"
+                          tone="info"
+                          className="w-28"
+                          aria-label="Usage share"
+                        />
                       </div>
                     </TableCell>
-                    <TableCell className="font-mono text-xs tabular-nums">{n(r.requests)}</TableCell>
-                    <TableCell
-                      className={`font-mono text-xs tabular-nums ${r.errors > 0 ? "text-warning font-semibold" : ""}`}
-                    >
+                    <TableCell className="  tabular-nums">{n(r.requests)}</TableCell>
+                    <TableCell className={`  tabular-nums ${r.errors > 0 ? "text-warning " : ""}`}>
                       {n(r.errors)}
                     </TableCell>
-                    <TableCell className="font-mono text-xs tabular-nums">{n(r.input_tokens)}</TableCell>
-                    <TableCell className="font-mono text-xs tabular-nums">{n(r.output_tokens)}</TableCell>
+                    <TableCell className="  tabular-nums">{n(r.input_tokens)}</TableCell>
+                    <TableCell className="  tabular-nums">{n(r.output_tokens)}</TableCell>
                   </TableRow>
                 )
               })}
@@ -396,7 +397,7 @@ function SpendDetail({ d }: { d: Detail }) {
         <div
           key={w}
           role="status"
-          className="flex items-center gap-2 rounded-sm border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"
+          className="flex items-center gap-2 rounded-sm border border-warning/40 bg-warning/10 px-3 py-2 type-chrome text-warning"
         >
           <Icon name="triangle-exclamation-point" size={14} />
           <span>{w}</span>
@@ -405,11 +406,9 @@ function SpendDetail({ d }: { d: Detail }) {
 
       {d.spend && (
         <div className="flex flex-col gap-2">
-          <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
-            Spend by provider · last 30 days
-          </h4>
+          <h4 className="type-title uppercase tracking-wider text-foreground">Spend by provider · last 30 days</h4>
           {d.spend.length === 0 ? (
-            <p className="text-muted-foreground text-sm">None recorded.</p>
+            <p className="text-muted-foreground type-body">None recorded.</p>
           ) : (
             <div className="overflow-hidden rounded-md border border-border/75 bg-card/50">
               <Table>
@@ -426,21 +425,21 @@ function SpendDetail({ d }: { d: Detail }) {
                     const pct = Math.min(100, Math.max(4, Math.round((r.cost_usd / maxSpend) * 100)))
                     return (
                       <TableRow key={r.provider}>
-                        <TableCell className="font-mono text-xs font-medium">
+                        <TableCell className="  ">
                           <div className="flex flex-col gap-1">
                             <span>{r.provider}</span>
-                            <div className="h-1 w-28 overflow-hidden rounded-full bg-muted">
-                              <div className="h-full bg-primary/80" style={{ width: `${pct}%` }} />
-                            </div>
+                            <Progress
+                              value={pct}
+                              density="compact"
+                              tone="info"
+                              className="w-28"
+                              aria-label="Usage share"
+                            />
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-xs font-semibold text-foreground tabular-nums">
-                          {usd(r.cost_usd)}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs tabular-nums">{n(r.calls)}</TableCell>
-                        <TableCell
-                          className={`font-mono text-xs tabular-nums ${r.failed > 0 ? "text-warning font-semibold" : ""}`}
-                        >
+                        <TableCell className="   text-foreground tabular-nums">{usd(r.cost_usd)}</TableCell>
+                        <TableCell className="  tabular-nums">{n(r.calls)}</TableCell>
+                        <TableCell className={`  tabular-nums ${r.failed > 0 ? "text-warning " : ""}`}>
                           {n(r.failed)}
                         </TableCell>
                       </TableRow>
@@ -455,9 +454,9 @@ function SpendDetail({ d }: { d: Detail }) {
 
       {d.recent && (
         <div className="flex flex-col gap-2">
-          <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">Recent charges</h4>
+          <h4 className="type-title uppercase tracking-wider text-foreground">Recent charges</h4>
           {d.recent.length === 0 ? (
-            <p className="text-muted-foreground text-sm">None recorded.</p>
+            <p className="text-muted-foreground type-body">None recorded.</p>
           ) : (
             <div className="overflow-hidden rounded-md border border-border/75 bg-card/50">
               <Table>
@@ -472,12 +471,12 @@ function SpendDetail({ d }: { d: Detail }) {
                 <TableBody>
                   {d.recent.map((r) => (
                     <TableRow key={`${r.id}:${r.at}:${r.what}:${r.note}`}>
-                      <TableCell className="font-mono text-xs text-muted-foreground">{time(r.at)}</TableCell>
-                      <TableCell className="font-mono text-xs font-medium">{r.what}</TableCell>
-                      <TableCell className="font-mono text-xs font-semibold tabular-nums">
+                      <TableCell className="  text-muted-foreground">{time(r.at)}</TableCell>
+                      <TableCell className="  ">{r.what}</TableCell>
+                      <TableCell className="   tabular-nums">
                         {r.unit === "USD" ? usd(r.amount) : `${n(r.amount)} ${r.unit ?? ""}`}
                       </TableCell>
-                      <TableCell className="text-xs">
+                      <TableCell className="">
                         {!r.ok && <StatusBadge status="error" />} {r.note}
                       </TableCell>
                     </TableRow>
@@ -490,7 +489,7 @@ function SpendDetail({ d }: { d: Detail }) {
       )}
 
       {d.notes && d.notes.length > 0 && (
-        <div className="flex flex-col gap-1 rounded-md border border-border/60 bg-muted/35 px-3.5 py-2.5 text-xs text-muted-foreground">
+        <div className="flex flex-col gap-1 rounded-md border border-border/60 bg-muted/35 px-3.5 py-2.5 type-chrome text-muted-foreground">
           {d.notes.map((note) => (
             <p key={note}>{note}</p>
           ))}
@@ -510,7 +509,7 @@ function RouterDetail({ d }: { d: Detail }) {
         <div
           key={w}
           role="status"
-          className="flex items-center gap-2 rounded-sm border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"
+          className="flex items-center gap-2 rounded-sm border border-warning/40 bg-warning/10 px-3 py-2 type-chrome text-warning"
         >
           <Icon name="triangle-exclamation-point" size={14} />
           <span>{w}</span>
@@ -526,16 +525,14 @@ function RouterDetail({ d }: { d: Detail }) {
               className="flex flex-col justify-between gap-1.5 rounded-md border border-border/80 bg-muted/20 p-3"
             >
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  {w.label}
-                </span>
-                <span className="font-mono text-sm font-bold text-primary tabular-nums">{n(w.total.requests)} req</span>
+                <span className="type-meta uppercase tracking-wider text-muted-foreground">{w.label}</span>
+                <span className="type-body text-primary tabular-nums">{n(w.total.requests)} req</span>
               </div>
-              <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground">
+              <div className="flex items-center justify-between type-label text-muted-foreground">
                 <span>In: {n(w.total.input_tokens)}</span>
                 <span>Out: {n(w.total.output_tokens)}</span>
               </div>
-              <div className="flex items-center justify-between font-mono text-[10.5px] text-muted-foreground">
+              <div className="flex items-center justify-between type-meta text-muted-foreground">
                 <span>Reasoning: {n(w.total.reasoning_tokens)}</span>
                 <span className={w.total.errors > 0 ? "text-warning font-semibold" : ""}>
                   Errors: {n(w.total.errors)}
@@ -547,7 +544,7 @@ function RouterDetail({ d }: { d: Detail }) {
       )}
 
       <div className="flex flex-col gap-2">
-        <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">Usage by window</h4>
+        <h4 className="type-title uppercase tracking-wider text-foreground">Usage by window</h4>
         <div className="overflow-hidden rounded-md border border-border/75 bg-card/50">
           <Table>
             <TableHeader>
@@ -563,20 +560,20 @@ function RouterDetail({ d }: { d: Detail }) {
             <TableBody>
               {windows.map((w) => (
                 <TableRow key={w.label}>
-                  <TableCell className="font-mono text-xs font-medium" title={`Since ${time(w.since)}`}>
+                  <TableCell className="  " title={`Since ${time(w.since)}`}>
                     {w.label}
                   </TableCell>
-                  <TableCell className="font-mono text-xs tabular-nums">{n(w.total.requests)}</TableCell>
-                  <TableCell className="font-mono text-xs tabular-nums">{n(w.total.errors)}</TableCell>
-                  <TableCell className="font-mono text-xs tabular-nums">{n(w.total.input_tokens)}</TableCell>
-                  <TableCell className="font-mono text-xs tabular-nums">{n(w.total.output_tokens)}</TableCell>
-                  <TableCell className="font-mono text-xs tabular-nums">{n(w.total.reasoning_tokens)}</TableCell>
+                  <TableCell className="  tabular-nums">{n(w.total.requests)}</TableCell>
+                  <TableCell className="  tabular-nums">{n(w.total.errors)}</TableCell>
+                  <TableCell className="  tabular-nums">{n(w.total.input_tokens)}</TableCell>
+                  <TableCell className="  tabular-nums">{n(w.total.output_tokens)}</TableCell>
+                  <TableCell className="  tabular-nums">{n(w.total.reasoning_tokens)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </div>
-        <p className="text-muted-foreground text-xs">
+        <p className="text-muted-foreground type-body">
           The router records requests and tokens but no cost. Daily history beyond these windows is not stored yet.
         </p>
       </div>
@@ -587,14 +584,14 @@ function RouterDetail({ d }: { d: Detail }) {
       </div>
 
       <div className="flex flex-col gap-2">
-        <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">Budgets</h4>
+        <h4 className="type-title uppercase tracking-wider text-foreground">Budgets</h4>
         {budgets
           .filter((b) => b.error)
           .map((b) => (
             <div
               key={`problem:${b.provider}:${b.model}:${b.scope}`}
               role="status"
-              className="rounded-md border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs text-foreground"
+              className="rounded-md border border-warning/40 bg-warning/10 px-3.5 py-2.5 type-chrome text-foreground"
             >
               <span className="font-semibold text-warning">
                 {b.provider}
@@ -607,7 +604,7 @@ function RouterDetail({ d }: { d: Detail }) {
             </div>
           ))}
         {budgets.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No gateway budgets are configured.</p>
+          <p className="text-muted-foreground type-body">No gateway budgets are configured.</p>
         ) : (
           <div className="overflow-hidden rounded-md border border-border/75 bg-card/50">
             <Table>
@@ -623,17 +620,17 @@ function RouterDetail({ d }: { d: Detail }) {
               <TableBody>
                 {budgets.map((b) => (
                   <TableRow key={`${b.provider}:${b.model}:${b.scope}`}>
-                    <TableCell className="font-mono text-xs font-medium">
+                    <TableCell className="  ">
                       {b.provider}
                       {b.model ? ` · ${b.model}` : ""}
                     </TableCell>
-                    <TableCell className="font-mono text-xs">{limitText(b)}</TableCell>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className=" ">{limitText(b)}</TableCell>
+                    <TableCell className=" ">
                       {b.window || "Unknown"}
                       {b.scope ? ` · ${b.scope}` : ""}
                     </TableCell>
-                    <TableCell className="font-mono text-xs">{time(b.reset_at) || "Unknown"}</TableCell>
-                    <TableCell className="text-xs">
+                    <TableCell className=" ">{time(b.reset_at) || "Unknown"}</TableCell>
+                    <TableCell className="">
                       {b.exhausted ? (
                         <StatusBadge status="exhausted" />
                       ) : b.error ? (
@@ -651,13 +648,11 @@ function RouterDetail({ d }: { d: Detail }) {
       </div>
 
       <div className="flex flex-col gap-2">
-        <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
-          Budget rejections · last 7 days
-        </h4>
+        <h4 className="type-title uppercase tracking-wider text-foreground">Budget rejections · last 7 days</h4>
         {alerts.length === 0 ? (
-          <p className="text-muted-foreground text-sm">None.</p>
+          <p className="text-muted-foreground type-body">None.</p>
         ) : (
-          <ul className="flex flex-col gap-1.5 rounded-md border border-border/75 bg-muted/20 p-3 font-mono text-xs">
+          <ul className="flex flex-col gap-1.5 rounded-md border border-border/75 bg-muted/20 p-3 type-chrome">
             {alerts.map((a) => (
               <li key={`${a.at}:${a.provider}:${a.error}`} className="flex flex-wrap items-center gap-1.5">
                 <span className="text-muted-foreground">{time(a.at)}</span>
@@ -700,17 +695,14 @@ function UsageMeterCard({ card: c, selected, onSelect }: { card: UsageCard; sele
             <Button
               variant={selected ? "secondary" : "ghost"}
               size="xs"
-              className="h-auto min-w-0 justify-start px-1 py-0.5 font-mono text-[14px] font-bold tracking-tight text-foreground hover:text-primary"
+              className="h-auto min-w-0 justify-start tracking-tight"
               onClick={onSelect}
             >
               <span className="truncate">{c.title}</span>
             </Button>
 
             <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
-              <Badge
-                variant="outline"
-                className="h-4.5 border-border/80 bg-muted/40 px-1.5 py-0 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground"
-              >
+              <Badge variant="outline" className="uppercase tracking-wider" size="xs">
                 {c.kind}
               </Badge>
               <StatusBadge status={c.status} />
@@ -725,7 +717,7 @@ function UsageMeterCard({ card: c, selected, onSelect }: { card: UsageCard; sele
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2 type-meta text-muted-foreground">
             <span>id: {c.id}</span>
             {c.window && (
               <>
@@ -748,52 +740,48 @@ function UsageMeterCard({ card: c, selected, onSelect }: { card: UsageCard; sele
         <div className="flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-2">
             <div className="flex min-w-0 flex-col justify-between gap-0.5 rounded-sm border border-border/75 bg-muted/25 p-2.5">
-              <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="truncate type-meta uppercase tracking-wider text-muted-foreground">
                 {hl.primaryLabel}
               </span>
-              <span className="truncate font-mono text-sm font-bold text-foreground tabular-nums">
-                {hl.primaryValue}
-              </span>
+              <span className="truncate type-body text-foreground tabular-nums">{hl.primaryValue}</span>
             </div>
 
             <div className="flex min-w-0 flex-col justify-between gap-0.5 rounded-sm border border-border/75 bg-muted/25 p-2.5">
-              <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="truncate type-meta uppercase tracking-wider text-muted-foreground">
                 {hl.secondaryLabel}
               </span>
-              <span className="truncate font-mono text-xs font-semibold text-primary tabular-nums">
-                {hl.secondaryValue}
-              </span>
+              <span className="truncate type-chrome text-primary tabular-nums">{hl.secondaryValue}</span>
             </div>
           </div>
 
           <UsageSegmentedBar percent={hl.meterPct} status={c.status} />
 
           {/* Exact semantic lines preserved for clarity and contract parity */}
-          <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          <div className="flex flex-col gap-0.5 type-chrome text-muted-foreground">
             {c.remaining != null && (
               <p className="text-foreground/90">
-                <span className="font-mono font-semibold">{n(c.remaining)}</span> {c.unit} remaining
+                <span className=" font-semibold">{n(c.remaining)}</span> {c.unit} remaining
               </p>
             )}
             {c.status !== "error" && c.remaining == null && (
               <p className="text-foreground/90">
-                <span className="font-mono font-semibold">{n(c.used)}</span>
+                <span className=" font-semibold">{n(c.used)}</span>
                 {c.unit ? ` ${c.unit}` : ""} · limit {c.limit == null ? "not reported" : n(c.limit)}
               </p>
             )}
             {c.reset_at && (
-              <p className="font-mono text-[11px] text-muted-foreground">
+              <p className="type-body text-muted-foreground">
                 Resets {time(c.reset_at)}
                 {c.window ? ` · ${c.window}` : ""}
               </p>
             )}
-            {c.gap && <p className="line-clamp-2 text-[11px] text-muted-foreground">{c.gap}</p>}
+            {c.gap && <p className="line-clamp-2 type-body text-muted-foreground">{c.gap}</p>}
           </div>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          <div className="rounded-sm border border-border/65 bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground leading-relaxed">
-            <div className="mb-1 flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-foreground/80">
+          <div className="rounded-sm border border-border/65 bg-muted/30 px-3 py-2.5 type-chrome text-muted-foreground">
+            <div className="mb-1 flex items-center gap-1.5 type-meta uppercase tracking-wider text-foreground/80">
               <Icon name="plug-zap" size={11} className="text-muted-foreground" />
               <span>Collection Gap · {c.kind}</span>
             </div>
@@ -804,15 +792,10 @@ function UsageMeterCard({ card: c, selected, onSelect }: { card: UsageCard; sele
 
       {/* Footer Line */}
       <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
-        <span className="truncate font-mono text-[10.5px] text-muted-foreground">
+        <span className="truncate type-meta text-muted-foreground">
           {isGap ? "Unmetered source" : c.summary ? `${c.summary.slice(0, 56)}…` : "Metered via Tether"}
         </span>
-        <Button
-          variant="ghost"
-          size="xs"
-          className="h-6 shrink-0 gap-1 px-2 font-mono text-[11px] text-primary hover:bg-primary/12"
-          onClick={onSelect}
-        >
+        <Button variant="ghost" size="xs" className="shrink-0 gap-1" onClick={onSelect}>
           Inspect
           <Icon name="chevron-right" size={12} />
         </Button>
@@ -957,13 +940,13 @@ export function Usage({ win, desk, api }: ViewProps) {
             <UsageLineArt kind={selected.kind} status={selected.status} size="lg" />
             <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-sm font-bold tracking-tight">{selected.title}</span>
-                <Badge variant="secondary" className="font-mono text-[10.5px] uppercase">
+                <span className="type-body tracking-tight">{selected.title}</span>
+                <Badge variant="secondary" className="uppercase" size="xs">
                   {selected.kind}
                 </Badge>
                 <StatusBadge status={selected.status} />
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="type-body text-muted-foreground">
                 {selected.summary || selected.gap || `Usage telemetry for ${selected.title}`}
               </p>
             </div>
@@ -971,10 +954,10 @@ export function Usage({ win, desk, api }: ViewProps) {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-4 text-sm">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-4 type-body">
         <section aria-label={`${selected.title} details`} className="flex flex-col gap-4">
           {selected.summary && (
-            <div className="rounded-md border border-border/70 bg-muted/30 px-3.5 py-2.5 text-xs text-foreground/90 leading-relaxed">
+            <div className="rounded-md border border-border/70 bg-muted/30 px-3.5 py-2.5 type-chrome text-foreground/90">
               {selected.summary}
             </div>
           )}
@@ -983,7 +966,7 @@ export function Usage({ win, desk, api }: ViewProps) {
           ) : data?.detail && (data.detail.spend || data.detail.recent || data.detail.notes) ? (
             <SpendDetail d={data.detail} />
           ) : (
-            <div className="rounded-md border border-border/70 bg-muted/25 p-4 text-xs text-muted-foreground leading-relaxed">
+            <div className="rounded-md border border-border/70 bg-muted/25 p-4 type-chrome text-muted-foreground">
               {selected.gap || "No details for this source."}
             </div>
           )}
@@ -997,7 +980,7 @@ export function Usage({ win, desk, api }: ViewProps) {
       {error && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          className="flex items-center gap-2 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 type-chrome text-destructive"
         >
           <MessageNotice tone="error">{error} Displayed usage may be out of date.</MessageNotice>
         </div>
@@ -1011,20 +994,17 @@ export function Usage({ win, desk, api }: ViewProps) {
 
       {data && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 type-chrome">
             <div className="flex items-start gap-3">
               <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-sm border border-primary/40 bg-primary/15 text-primary">
                 <Icon name="flame" size={14} />
               </span>
               <div className="flex flex-col gap-0.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono font-bold text-foreground uppercase tracking-wider">
+                  <span className=" font-bold text-foreground uppercase tracking-wider">
                     Station Usage Monitor · All Subscriptions, Quotas, Resets &amp; Spend Intelligence
                   </span>
-                  <Badge
-                    variant="outline"
-                    className="border-primary/40 bg-primary/15 font-mono text-[10px] text-primary"
-                  >
+                  <Badge variant="outline" size="xs">
                     Usage Monitor
                   </Badge>
                 </div>
@@ -1064,20 +1044,15 @@ export function Usage({ win, desk, api }: ViewProps) {
                 </span>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                      Usage, Quotas &amp; Spend
-                    </h2>
-                    <Badge
-                      variant="outline"
-                      className="h-4 border-success/40 bg-success/10 px-1.5 font-mono text-[10px] text-success"
-                    >
+                    <h2 className="type-title uppercase tracking-wider text-foreground">Usage, Quotas &amp; Spend</h2>
+                    <Badge variant="outline" size="xs" tone="success">
                       {summary.activeCount} metered
                     </Badge>
-                    <Badge variant="secondary" className="h-4 px-1.5 font-mono text-[10px]">
+                    <Badge variant="secondary" size="xs">
                       {summary.gapCount} gaps
                     </Badge>
                   </div>
-                  <p className="font-mono text-[11px] text-muted-foreground">
+                  <p className="type-body text-muted-foreground">
                     Observed {time(data.fetched_at)} · refreshes every minute while open
                   </p>
                 </div>
@@ -1085,13 +1060,13 @@ export function Usage({ win, desk, api }: ViewProps) {
 
               <div className="hidden h-7 w-px bg-border/70 lg:block" />
 
-              <div className="hidden flex-wrap items-center gap-4 font-mono text-xs lg:flex">
+              <div className="hidden flex-wrap items-center gap-4 type-chrome lg:flex">
                 <div>
-                  <span className="text-[10px] uppercase text-muted-foreground">30d Media Suites</span>
+                  <span className="type-meta uppercase text-muted-foreground">30d Media Suites</span>
                   <p className="font-semibold text-foreground">${summary.total30dSpend.toFixed(2)} est.</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase text-muted-foreground">Alerts / Warnings</span>
+                  <span className="type-meta uppercase text-muted-foreground">Alerts / Warnings</span>
                   <p className={`font-semibold ${summary.warningCount > 0 ? "text-warning" : "text-foreground"}`}>
                     {summary.warningCount === 0 ? "All within limits" : `${summary.warningCount} flagged`}
                   </p>
@@ -1115,7 +1090,6 @@ export function Usage({ win, desk, api }: ViewProps) {
                     key={tab.id}
                     size="xs"
                     variant={kindFilter === tab.id ? "secondary" : "ghost"}
-                    className="h-6 px-2 font-mono text-[11px]"
                     onClick={() => setKindFilter(tab.id)}
                   >
                     {tab.label}
@@ -1127,14 +1101,15 @@ export function Usage({ win, desk, api }: ViewProps) {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter provider, suite, kind…"
-                className="h-7 w-48 font-mono text-xs"
+                className="w-48"
+                controlSize="xs"
                 aria-label="Filter usage cards"
               />
             </div>
           </div>
 
           {!source && (
-            <p className="font-mono text-xs text-muted-foreground">
+            <p className="type-body text-muted-foreground">
               Select a card to inspect its 30-day provider breakdown, recent ledger charges, and configured budgets.
             </p>
           )}

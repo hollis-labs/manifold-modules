@@ -295,36 +295,36 @@ export interface UsageIntelligencePayload {
 
 export const COST_KIND_META: Record<
   string,
-  { label: string; shortLabel: string; badgeClass: string; description: string }
+  { label: string; shortLabel: string; tone: "neutral" | "info" | "success" | "warning"; description: string }
 > = {
   api_billed: {
     label: "API Billed (Provider Invoice)",
     shortLabel: "api_billed",
-    badgeClass: "border-primary/40 bg-primary/15 text-primary",
+    tone: "info",
     description: "Direct provider-billed API spend reported by billing ledger.",
   },
   api_estimated: {
     label: "API Estimated (Gateway Metered)",
     shortLabel: "api_estimated",
-    badgeClass: "border-chart-2/40 bg-chart-2/15 text-chart-2",
+    tone: "info",
     description: "Gateway-metered token spend priced from catalog rates.",
   },
   subscription_equivalent: {
     label: "Subscription Equivalent",
     shortLabel: "subscription_equivalent",
-    badgeClass: "border-success/40 bg-success/15 text-success",
+    tone: "success",
     description: "Imputed API value of tokens included in a flat-rate subscription.",
   },
   local_compute: {
     label: "Local Compute",
     shortLabel: "local_compute",
-    badgeClass: "border-warning/40 bg-warning/15 text-warning",
+    tone: "warning",
     description: "Self-hosted or local inference compute cost.",
   },
   unclassified: {
     label: "Unpriced / Unclassified Events",
     shortLabel: "unpriced",
-    badgeClass: "border-border bg-muted/40 text-muted-foreground",
+    tone: "neutral",
     description: "Events without a catalog price or cost_kind classification.",
   },
 }
@@ -407,40 +407,40 @@ export function healthMeta(
 ): {
   label: string
   dotClass: string
-  badgeClass: string
+  tone: "neutral" | "success" | "warning" | "info" | "destructive"
 } {
   const h = (health ?? "unknown").toLowerCase()
   if (h === "error") {
     return {
       label: "Collector Error",
       dotClass: "bg-destructive",
-      badgeClass: "border-destructive/45 bg-destructive/15 text-destructive",
+      tone: "destructive",
     }
   }
   if (stale || h === "stale") {
     return {
       label: "Stale Reading",
       dotClass: "bg-warning",
-      badgeClass: "border-warning/45 bg-warning/15 text-warning",
+      tone: "warning",
     }
   }
   if (h === "spend_only") {
     return {
       label: "Spend Only (Gateway)",
       dotClass: "bg-chart-2",
-      badgeClass: "border-chart-2/40 bg-chart-2/15 text-chart-2",
+      tone: "info",
     }
   }
   if (h === "ok") {
     return {
       label: "Live · OK",
       dotClass: "bg-success",
-      badgeClass: "border-success/40 bg-success/15 text-success",
+      tone: "success",
     }
   }
   return {
     label: "Unknown",
     dotClass: "bg-muted-foreground",
-    badgeClass: "border-border bg-muted/40 text-muted-foreground",
+    tone: "neutral",
   }
 }

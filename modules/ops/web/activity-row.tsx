@@ -173,9 +173,9 @@ export function EpisodeHeaderBar({
           : "bg-primary/15 text-primary border-primary/30"
 
   return (
-    <div className="flex flex-wrap items-center gap-2.5 py-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2.5 py-2 type-chrome">
       <span
-        className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 font-mono text-[11px] font-semibold ${pillTone}`}
+        className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 type-label font-semibold ${pillTone}`}
       >
         {badgeText}
         <Icon name="arrow-right" size={11} />
@@ -186,7 +186,7 @@ export function EpisodeHeaderBar({
       {(durationText || countText) && (
         <>
           <span className="text-border">|</span>
-          <span className="inline-flex items-center gap-1 font-mono text-muted-foreground">
+          <span className="inline-flex items-center gap-1 text-muted-foreground">
             <Icon name="clock" size={12} />
             {[durationText, countText].filter(Boolean).join(" · ")}
           </span>
@@ -247,11 +247,11 @@ export function ActivityRow({
   return (
     <div className="grid grid-cols-[4.5rem_1.75rem_1fr] items-stretch gap-x-2">
       {/* Column 1: Timestamp & Elapsed Duration */}
-      <div className="flex flex-col items-end pr-1 pt-0.5 text-right font-mono">
-        <span className="font-semibold text-foreground text-xs leading-5" title={time(e.at)}>
+      <div className="flex flex-col items-end pr-1 pt-0.5 text-right ">
+        <span className="text-foreground type-chrome" title={time(e.at)}>
           {clockTime(e.at)}
         </span>
-        <span className="mt-3 text-[11px] text-muted-foreground" title={`Age: ${age(e.at)} ago`}>
+        <span className="mt-3 type-label text-muted-foreground" title={`Age: ${age(e.at)} ago`}>
           {deltaText || age(e.at)}
         </span>
       </div>
@@ -271,22 +271,18 @@ export function ActivityRow({
       {/* Column 3: Milestone Line, Clickable Rich Item Card & Shaded Callout Div */}
       <div className="flex min-w-0 flex-col gap-2 pb-4 pt-0.5">
         {/* Top Milestone Checkpoint Line */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 type-chrome">
           <span className="font-semibold text-foreground">
             {workstreamCard?.title ?? (e.workstream ? `Workstream ${e.workstream}` : vis.actionVerb)}
           </span>
           {e.workstream !== id && <OpsChip id={e.workstream} />}
           {workstreamCard?.stage && <StageBadge stage={workstreamCard.stage} />}
           {e.source === "status" && (
-            <Badge
-              variant="outline"
-              className="h-4 px-1.5 text-[10px]"
-              title="Shown as the writer claimed it: no writer is verified yet"
-            >
+            <Badge variant="outline" size="xs" title="Shown as the writer claimed it: no writer is verified yet">
               {e.verified ? "verified" : "claimed"}
             </Badge>
           )}
-          <span className="ml-auto font-mono text-[11px] text-muted-foreground" title={time(e.at)}>
+          <span className="ml-auto type-label text-muted-foreground" title={time(e.at)}>
             {age(e.at)} ago
           </span>
         </div>
@@ -303,19 +299,16 @@ export function ActivityRow({
 
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate font-semibold text-foreground text-xs">{headlineTitle}</span>
+              <span className="truncate text-foreground type-chrome">{headlineTitle}</span>
               {e.state && (
-                <Badge
-                  variant={e.state === "doing" || e.state === "in_flight" ? "default" : "secondary"}
-                  className="h-4 px-1.5 font-mono text-[10px]"
-                >
+                <Badge variant={e.state === "doing" || e.state === "in_flight" ? "default" : "secondary"} size="xs">
                   {e.state}
                 </Badge>
               )}
             </div>
 
             {/* Related Aspects Strip separated by vertical pipes */}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 type-label text-muted-foreground">
               {aspects.map((asp, idx) => (
                 <span key={asp.label} className="inline-flex items-center gap-1.5">
                   {idx > 0 && <span className="text-border">|</span>}
@@ -338,7 +331,7 @@ export function ActivityRow({
               <Button
                 variant="ghost"
                 size="xs"
-                className="hidden h-6 px-2 text-[11px] group-hover/actcard:inline-flex"
+                className="hidden group-hover/actcard:inline-flex"
                 onClick={() => onOpenWorkstream(e.workstream, false)}
                 title="Open workstream detail"
               >
@@ -346,32 +339,21 @@ export function ActivityRow({
               </Button>
             )}
             <ObjectActionsMenu obj={primaryObject} />
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={open ? "Less" : "More"}
-              onClick={toggle}
-              className="text-muted-foreground group-hover/actcard:text-foreground"
-            >
+            <Button size="icon-xs" variant="ghost" aria-label={open ? "Less" : "More"} onClick={toggle}>
               <Icon name={open ? "chevron-up" : "chevron-right"} size={14} />
             </Button>
           </div>
         </div>
 
         {/* Distinct Shaded Callout Div (inspired by the "Transfer in Frankfurt" shaded container) */}
-        <div className="max-w-2xl rounded-md border border-border/50 bg-muted/45 px-3.5 py-2.5 text-xs">
+        <div className="max-w-2xl rounded-md border border-border/50 bg-muted/45 px-3.5 py-2.5 type-chrome">
           <div className="flex items-center justify-between gap-2">
-            <span className={`font-semibold text-xs ${vis.calloutTitleClass}`}>
+            <span className={`font-semibold type-chrome ${vis.calloutTitleClass}`}>
               {vis.actionVerb}
               {e.task ? ` · ${e.task}` : e.state ? ` · ${e.state}` : ""}
             </span>
             {!open && (
-              <Button
-                variant="ghost"
-                size="xs"
-                className="h-5 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
-                onClick={toggle}
-              >
+              <Button variant="ghost" size="xs" onClick={toggle}>
                 Details
                 <Icon name="chevron-right" size={10} />
               </Button>
@@ -392,9 +374,9 @@ export function ActivityRow({
           {/* Expanded Rich Inspector & Metadata (<dl> kept for semantic & test parity) */}
           {open && (
             <div className="mt-2.5 flex flex-col gap-2 border-t border-border/60 pt-2">
-              <dl className="grid grid-cols-[6rem_1fr] gap-x-2 gap-y-1 text-xs">
+              <dl className="grid grid-cols-[6rem_1fr] gap-x-2 gap-y-1 type-chrome">
                 <dt className="text-muted-foreground">At</dt>
-                <dd className="font-mono">{time(e.at)}</dd>
+                <dd className="">{time(e.at)}</dd>
                 <dt className="text-muted-foreground">Source</dt>
                 <dd>{SOURCE_LABEL[e.source]}</dd>
                 {e.state && (

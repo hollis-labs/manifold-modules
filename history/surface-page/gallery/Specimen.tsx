@@ -24,8 +24,8 @@ export function Section({
   return (
     <section className="flex flex-col gap-3" data-gallery-draft={draft}>
       <header>
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {about && <p className="text-xs text-muted-foreground">{about}</p>}
+        <h2 className="type-title">{title}</h2>
+        {about && <p className="type-body text-muted-foreground">{about}</p>}
       </header>
       <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">{children}</div>
     </section>
@@ -37,7 +37,7 @@ export function Specimen({ label, wide, children }: { label: string; wide?: bool
     <div
       className={`flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-background p-3 ${wide ? "@2xl:col-span-2" : ""}`}
     >
-      <span className="font-mono text-xs text-muted-foreground">{label}</span>
+      <span className="type-label text-muted-foreground">{label}</span>
       <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
     </div>
   )
