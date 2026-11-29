@@ -1,19 +1,22 @@
 /**
  * DropPadOverlay: the global Drop Pad system region (Contract Rule 14 / P9).
  *
+ * - Three visibility states: hidden (nothing on the desk; default on a fresh profile),
+ *   minimised (floating puck or docked edge tab), and open (full pad + drawer).
+ * - The top bar icon and Ctrl+Alt+D (`droppad.toggle`) show and hide the pad: if anything
+ *   is showing (open or minimised), hide it all; if hidden, open the pad and focus it.
+ * - The pad's own "–" button and Esc minimise to the puck/tab; clicking the puck/tab opens.
  * - Floats where placed, or docks to the left, right, or bottom edge when dragged near an edge.
- * - A docked, open pad takes its own strip so the desk windows make room and nothing is covered.
- * - Hidden, it leaves a floating puck (with count) or an edge tab (when docked).
- * - Show / hide with Ctrl+Alt+D (`droppad.toggle`), the hide button, or Esc while focused.
+ * - A docked, open pad takes its own strip inside the desk canvas (between the windows and
+ *   the agent panel) so nothing is covered.
+ * - Clamps its drawn position using measured dimensions so the open pad (including drawer) and
+ *   minimised button always stay inside the desk (below the top bar, 8px clear of edges) without
+ *   mutating the saved anchor position.
  * - Drop target is a drawer under the pad (or on the right end when docked bottom): closed, it is
- *   a thin tab; it opens automatically when dragging anything on the page or while the pad is empty,
- *   and can be pinned open or shut by clicking its tab.
- * - Syncs pads and items with `/api/m/align/droppads` and listens to `surface:droppad-add` events.
- * - Items are draggable (`application/x-surface-cite` + `text/plain`) so they can be dropped into
- *   any chat composer (the pad keeps the item).
- * - "Stage as file operations…" creates an approval request in the unified Requests stream.
+ *   a 13px tab; open, 108px with concentric rings, crosshair, centre bullseye, and caption;
+ *   top-edge shadow from the pad above it.
  */
-import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { type DragEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,20 +27,34 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { openCite } from "../cite/store"
+import { detectRefs } from "../cite/core/index"
+import { openCite, registry } from "../cite/store"
+import { iconFor } from "../cite/ui"
 import { Icon, useEvent } from "../sdk"
 import { call } from "../sdk/runtime"
+import { BarButton } from "./BarButton"
+import {
+  applyDropPadShowHideToggle,
+  clampOpenPadPos,
+  clampPuckPos,
+  type DropPadDock,
+  type DropPadPlace,
+  PAD_WIDTH,
+  PLACE_STORAGE_KEY,
+  PUCK_OFFSET,
+  parseDropPadPlace,
+} from "./droppad-place"
 import { ObjectActionsMenu, showObjectActionToast } from "./ObjectActionsMenu"
 import { desk } from "./store"
 
-export type DropPadDock = "left" | "right" | "bottom" | null
+export type { DropPadDock, DropPadPlace }
 
-export interface DropPadPlace {
+export interface DropPadStatus {
+  hidden: boolean
   open: boolean
-  dock: DropPadDock
-  pos: { x: number; y: number } | null
-  drawerPinned: boolean | null
-  activePadId: string
+  showing: boolean
+  count: number
+  title: string
 }
 
 interface ServerDropPadItem {
@@ -62,30 +79,11 @@ interface ServerDropPad {
   updated_at?: string
 }
 
-const PLACE_STORAGE_KEY = "surface.droppad.place.v1"
-
-function loadPlace(): DropPadPlace {
+export function loadDropPadPlace(): DropPadPlace {
   try {
-    const raw = localStorage.getItem(PLACE_STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<DropPadPlace>
-      return {
-        open: typeof parsed.open === "boolean" ? parsed.open : false,
-        dock: parsed.dock === "left" || parsed.dock === "right" || parsed.dock === "bottom" ? parsed.dock : null,
-        pos: parsed.pos && typeof parsed.pos.x === "number" && typeof parsed.pos.y === "number" ? parsed.pos : null,
-        drawerPinned: typeof parsed.drawerPinned === "boolean" ? parsed.drawerPinned : null,
-        activePadId: typeof parsed.activePadId === "string" && parsed.activePadId ? parsed.activePadId : "dp_scratch",
-      }
-    }
+    return parseDropPadPlace(localStorage.getItem(PLACE_STORAGE_KEY))
   } catch {
-    // ignore storage errors
-  }
-  return {
-    open: false,
-    dock: null,
-    pos: null,
-    drawerPinned: null,
-    activePadId: "dp_scratch",
+    return parseDropPadPlace(null)
   }
 }
 
@@ -107,19 +105,273 @@ const FALLBACK_PAD: ServerDropPad = {
   items: [],
 }
 
-/** Toggle or set the Drop Pad open state from anywhere (e.g. `droppad.toggle` command). */
+/**
+ * Show or hide the Drop Pad from the top bar or Ctrl+Alt+D (`droppad.toggle`).
+ * - With no argument: if anything of the pad is showing (open or minimised), hide it all;
+ *   if nothing is showing (hidden), show the pad open and focus it.
+ * - With `open: true`: show the pad open and focus it.
+ * - With `open: false`: hide the pad completely.
+ */
 export function toggleDropPad(open?: boolean) {
   window.dispatchEvent(new CustomEvent("surface:droppad-toggle", { detail: { open } }))
+}
+
+function extractDroppedItemsFromDataTransfer(dt: DataTransfer) {
+  const out: {
+    kind: "file" | "ref" | "link" | "note"
+    ref_or_path: string
+    label: string
+    sub?: string
+    citeKind?: string
+  }[] = []
+  const citeRaw = dt.getData("application/x-surface-cite")
+  if (citeRaw) {
+    try {
+      const parsed = JSON.parse(citeRaw) as {
+        ref?: string
+        canonical?: string
+        raw?: string
+        title?: string
+        label?: string
+        kind?: string
+        sub?: string
+      }
+      const refToken = parsed.ref || parsed.raw || parsed.canonical
+      if (refToken) {
+        const display = parsed.title || parsed.label || refToken
+        const isFile = parsed.kind === "file" || parsed.kind === "path" || parsed.kind === "path.relative"
+        const isUrl = parsed.kind === "url" || /^https?:\/\//i.test(refToken)
+        out.push({
+          kind: isFile ? "file" : isUrl ? "link" : "ref",
+          ref_or_path: refToken,
+          label: display,
+          sub: parsed.sub || (display !== refToken ? refToken : parsed.kind || "reference"),
+          citeKind: parsed.kind,
+        })
+        return out
+      }
+    } catch {
+      // fall through
+    }
+  }
+  if (dt.files && dt.files.length > 0) {
+    for (const f of Array.from(dt.files)) {
+      const kb = Math.max(1, Math.round(f.size / 1024))
+      out.push({
+        kind: "file",
+        ref_or_path: f.name,
+        label: f.name,
+        sub: `from your computer · ${kb} KB`,
+      })
+    }
+    return out
+  }
+  const uri = dt.getData("text/uri-list")
+  if (uri) {
+    const first = uri.split("\n")[0]?.trim()
+    if (first) {
+      out.push({
+        kind: "link",
+        ref_or_path: first,
+        label: first.replace(/^https?:\/\//, ""),
+        sub: "Web page",
+        citeKind: "url",
+      })
+      return out
+    }
+  }
+  const plain = dt.getData("text/plain")?.trim()
+  if (plain) {
+    const compact = plain.replace(/\s+/g, " ")
+    if (/^https?:\/\/\S+$/i.test(compact)) {
+      out.push({
+        kind: "link",
+        ref_or_path: compact,
+        label: compact.replace(/^https?:\/\//, ""),
+        sub: "Web page",
+        citeKind: "url",
+      })
+      return out
+    }
+    const detected = detectRefs(compact, registry)
+    if (detected.length === 1 && detected[0]?.start === 0 && detected[0]?.end === compact.length) {
+      const hit = detected[0]
+      const isFile = hit.kind === "path" || hit.kind === "path.relative"
+      out.push({
+        kind: isFile ? "file" : "ref",
+        ref_or_path: compact,
+        label: compact,
+        sub: registry.get(hit.kind)?.label ?? hit.kind,
+        citeKind: hit.kind,
+      })
+      return out
+    }
+    if (/^[a-z0-9_.-]+:[a-z0-9_./-]+$/i.test(compact)) {
+      out.push({
+        kind: "ref",
+        ref_or_path: compact,
+        label: compact,
+        sub: "reference",
+      })
+      return out
+    }
+    out.push({
+      kind: "note",
+      ref_or_path: compact,
+      label: compact.length > 46 ? `“${compact.slice(0, 45)}…”` : `“${compact}”`,
+      sub: `${plain.length} characters`,
+    })
+  }
+  return out
+}
+
+/**
+ * Render the appropriate icon for a Drop Pad item:
+ * - File icon for files
+ * - The reference kind's own cite icon for references
+ * - Link icon for web links
+ * - Text lines icon (`text-align-start`) for selected or pasted text
+ */
+function ItemKindIcon({ item }: { item: ServerDropPadItem }) {
+  const metaKind = typeof item.metadata?.citeKind === "string" ? item.metadata.citeKind : ""
+  const itemKind = item.kind
+  if (itemKind === "file" || metaKind === "path" || metaKind === "path.relative") {
+    return <Icon name="file" size={14} className="shrink-0 text-chart-2" />
+  }
+  if (itemKind === "note" || itemKind === "text") {
+    return <Icon name="text-align-start" size={14} className="shrink-0 text-chart-2" />
+  }
+  if (itemKind === "link" || metaKind === "url" || /^https?:\/\//i.test(item.ref_or_path)) {
+    return <Icon name="link-2" size={14} className="shrink-0 text-chart-2" />
+  }
+  // Resolve the cite kind for a reference so it uses the same icon as its cite chip.
+  const detectedKind =
+    metaKind || detectRefs(item.ref_or_path, registry)[0]?.kind || detectRefs(item.label, registry)[0]?.kind || ""
+  if (detectedKind) {
+    const LucideCmp = iconFor(detectedKind)
+    return <LucideCmp size={14} className="shrink-0 text-chart-2" />
+  }
+  return <Icon name="crosshair" size={14} className="shrink-0 text-chart-2" />
+}
+
+/**
+ * The top bar's Drop Pad button:
+ * - Lit and `aria-pressed` whenever the pad is showing (open or minimised).
+ * - Clicking hides everything if showing, or opens the pad if hidden.
+ * - While hidden and holding items, shows the item count badge like Inbox.
+ * - While hidden and something is being dragged on the page, acts as the drop target:
+ *   lights in the accent, dropping adds to the active pad with a toast, and holding over
+ *   it for ~450ms opens the pad.
+ */
+export function DropPadBarButton({ status }: { status: DropPadStatus }) {
+  const [pageDragging, setPageDragging] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    const onStart = (e: globalThis.DragEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest?.("[data-droppad-item]")) return
+      setPageDragging(true)
+    }
+    const onEnd = () => {
+      setPageDragging(false)
+      setDragOver(false)
+      if (hoverTimer.current) {
+        clearTimeout(hoverTimer.current)
+        hoverTimer.current = null
+      }
+    }
+    window.addEventListener("dragstart", onStart)
+    window.addEventListener("dragend", onEnd)
+    window.addEventListener("drop", onEnd)
+    return () => {
+      window.removeEventListener("dragstart", onStart)
+      window.removeEventListener("dragend", onEnd)
+      window.removeEventListener("drop", onEnd)
+    }
+  }, [])
+
+  const clearHover = () => {
+    if (hoverTimer.current) {
+      clearTimeout(hoverTimer.current)
+      hoverTimer.current = null
+    }
+  }
+
+  const hotTarget = status.hidden && (pageDragging || dragOver)
+  const showCount = status.hidden && status.count > 0
+
+  return (
+    <BarButton
+      icon="folder-down"
+      label={status.showing ? "Hide Drop Pad" : showCount ? `Show Drop Pad (${status.count} items)` : "Show Drop Pad"}
+      tip="Drop Pad"
+      keys="⌃⌥D"
+      on={status.showing || hotTarget}
+      pressed={status.showing}
+      data-slot="droppad-bar-button"
+      data-hot={hotTarget || undefined}
+      className={hotTarget ? "border border-primary/70 bg-accent text-primary shadow-[var(--glow)]" : ""}
+      onClick={() => toggleDropPad()}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("application/x-surface-droppad-internal")) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = "copy"
+        if (!dragOver) setDragOver(true)
+        if (status.hidden && !hoverTimer.current) {
+          hoverTimer.current = setTimeout(() => {
+            hoverTimer.current = null
+            toggleDropPad(true)
+          }, 450)
+        }
+      }}
+      onDragLeave={() => {
+        setDragOver(false)
+        clearHover()
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer.types.includes("application/x-surface-droppad-internal")) return
+        e.preventDefault()
+        e.stopPropagation()
+        setDragOver(false)
+        setPageDragging(false)
+        clearHover()
+        const extracted = extractDroppedItemsFromDataTransfer(e.dataTransfer)
+        for (const item of extracted) {
+          window.dispatchEvent(
+            new CustomEvent("surface:droppad-add", {
+              detail: {
+                kind: item.kind,
+                ref_or_path: item.ref_or_path,
+                label: item.label,
+                sub: item.sub,
+                citeKind: item.citeKind,
+              },
+            }),
+          )
+        }
+      }}
+    >
+      {showCount && (
+        <Badge variant="secondary" className="h-4 px-1 font-mono text-[10px] leading-none">
+          {status.count > 99 ? "99+" : status.count}
+        </Badge>
+      )}
+    </BarButton>
+  )
 }
 
 export function DropPadOverlay({
   narrow = false,
   onDockStripChange,
+  onStatusChange,
 }: {
   narrow?: boolean
   onDockStripChange?: (dock: DropPadDock) => void
+  onStatusChange?: (status: DropPadStatus) => void
 }) {
-  const [place, setPlaceState] = useState<DropPadPlace>(loadPlace)
+  const [place, setPlaceState] = useState<DropPadPlace>(loadDropPadPlace)
   const updatePlace = useCallback((updater: (prev: DropPadPlace) => DropPadPlace) => {
     setPlaceState((prev) => {
       const next = updater(prev)
@@ -140,9 +392,24 @@ export function DropPadOverlay({
   const [stagingOps, setStagingOps] = useState(false)
   const [targetDir, setTargetDir] = useState("~/dev/surface")
   const [operation, setOperation] = useState<"copy" | "move">("copy")
+  const [pendingFocus, setPendingFocus] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const padRef = useRef<HTMLDivElement>(null)
   const hoverOpenTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Measured bounds of the desk container and the rendered pad/puck so we can clamp the drawn
+  // coordinates inside the desk without altering the saved anchor `place.pos`.
+  const [bounds, setBounds] = useState<{
+    deskW: number
+    deskH: number
+    elW: number
+    elH: number
+  }>({
+    deskW: typeof window !== "undefined" ? window.innerWidth : 1280,
+    deskH: typeof window !== "undefined" ? window.innerHeight - 32 : 768,
+    elW: 300,
+    elH: 232,
+  })
 
   const refreshPads = useCallback(async () => {
     try {
@@ -178,25 +445,60 @@ export function DropPadOverlay({
     [pads, place.activePadId],
   )
   const items = activePad.items ?? []
+  const showing = !place.hidden
 
   // Notify Desktop so a docked, open pad takes its own strip (Contract Rule 14).
+  // Hidden or minimised pads reserve no strip.
   useEffect(() => {
-    const activeDock = !narrow && place.open ? place.dock : null
+    const activeDock = !narrow && !place.hidden && place.open ? place.dock : null
     onDockStripChange?.(activeDock)
-  }, [narrow, place.open, place.dock, onDockStripChange])
+  }, [narrow, place.hidden, place.open, place.dock, onDockStripChange])
 
-  // Listen to toggle command (`droppad.toggle` / Ctrl+Alt+D).
+  // Report live status to Desktop so the top bar button reflects showing state and item count.
+  useEffect(() => {
+    onStatusChange?.({
+      hidden: place.hidden,
+      open: !place.hidden && place.open,
+      showing: !place.hidden,
+      count: items.length,
+      title: activePad.title,
+    })
+  }, [place.hidden, place.open, items.length, activePad.title, onStatusChange])
+
+  // Listen to toggle command (`droppad.toggle` / Ctrl+Alt+D / top bar button).
+  // If anything of the pad is showing (open or minimised), hide it all.
+  // If nothing is showing (hidden), show the pad open and put the keyboard in it.
   useEffect(() => {
     const onToggle = (e: Event) => {
       const detail = (e as CustomEvent<{ open?: boolean }>).detail
-      updatePlace((prev) => ({
-        ...prev,
-        open: typeof detail?.open === "boolean" ? detail.open : !prev.open,
-      }))
+      updatePlace((prev) => {
+        const next = applyDropPadShowHideToggle(prev, detail?.open)
+        if (!next.hidden && next.open) {
+          setPendingFocus(true)
+        }
+        return next
+      })
     }
     window.addEventListener("surface:droppad-toggle", onToggle)
     return () => window.removeEventListener("surface:droppad-toggle", onToggle)
   }, [updatePlace])
+
+  // When opened via top bar icon or Ctrl+Alt+D, focus the pad (first item, or the pad region).
+  useEffect(() => {
+    if (!pendingFocus) return
+    if (place.hidden || !place.open) return
+    setPendingFocus(false)
+    requestAnimationFrame(() => {
+      const root = padRef.current
+      if (!root) return
+      const firstItem = root.querySelector<HTMLElement>("[data-droppad-item]")
+      if (firstItem) {
+        firstItem.focus()
+        return
+      }
+      root.focus()
+    })
+  }, [pendingFocus, place.hidden, place.open])
 
   const persistPadItems = useCallback(async (pad: ServerDropPad, nextItems: ServerDropPadItem[]) => {
     setPads((prev) => prev.map((p) => (p.id === pad.id ? { ...p, items: nextItems } : p)))
@@ -212,11 +514,12 @@ export function DropPadOverlay({
   const addItemsToActivePad = useCallback(
     async (
       incoming: {
-        kind: "file" | "ref" | "note"
+        kind: "file" | "ref" | "link" | "note"
         ref_or_path: string
         label: string
         sub?: string
         by?: string
+        citeKind?: string
       }[],
     ) => {
       if (incoming.length === 0) return
@@ -236,6 +539,7 @@ export function DropPadOverlay({
           metadata: {
             ...(inc.sub ? { sub: inc.sub } : {}),
             ...(inc.by ? { by: inc.by } : {}),
+            ...(inc.citeKind ? { citeKind: inc.citeKind } : {}),
           },
         })
       }
@@ -251,7 +555,7 @@ export function DropPadOverlay({
     [activePad, persistPadItems],
   )
 
-  // Listen to `surface:droppad-add` CustomEvent from Reference trays and ObjectActionsMenu.
+  // Listen to `surface:droppad-add` CustomEvent from Reference trays, ObjectActionsMenu, or the top bar drop target.
   useEffect(() => {
     const onAdd = (e: Event) => {
       const detail = (
@@ -262,31 +566,42 @@ export function DropPadOverlay({
           label?: string
           sub?: string
           by?: string
+          citeKind?: string
         }>
       ).detail
       if (!detail) return
       if (Array.isArray(detail.items) && detail.items.length > 0) {
         void addItemsToActivePad(
-          detail.items.map((it) => ({
-            kind: it.kind === "file" ? "file" : "ref",
-            ref_or_path: it.ref,
-            label: it.title || it.ref,
-            sub: it.ref !== it.title ? it.ref : it.kind || "reference",
-            by: it.by,
-          })),
+          detail.items.map((it) => {
+            const isFile = it.kind === "file" || it.kind === "path" || it.kind === "path.relative"
+            const isLink = it.kind === "url" || it.kind === "link" || /^https?:\/\//i.test(it.ref)
+            return {
+              kind: isFile ? "file" : isLink ? "link" : "ref",
+              ref_or_path: it.ref,
+              label: it.title || it.ref,
+              sub: it.ref !== it.title ? it.ref : it.kind || "reference",
+              by: it.by,
+              citeKind: it.kind,
+            }
+          }),
         )
         return
       }
       if (detail.ref_or_path) {
+        const rawKind = detail.kind ?? ""
+        const isFile = rawKind === "file" || rawKind === "path" || rawKind === "path.relative"
+        const isNote = rawKind === "note" || rawKind === "text"
+        const isLink = rawKind === "link" || rawKind === "url" || /^https?:\/\//i.test(detail.ref_or_path)
         void addItemsToActivePad([
           {
-            kind: detail.kind === "file" ? "file" : detail.kind === "note" ? "note" : "ref",
+            kind: isFile ? "file" : isNote ? "note" : isLink ? "link" : "ref",
             ref_or_path: detail.ref_or_path,
             label: detail.label || detail.ref_or_path,
             sub:
               detail.sub ||
               (detail.label && detail.label !== detail.ref_or_path ? detail.ref_or_path : detail.kind || "reference"),
             by: detail.by,
+            citeKind: detail.citeKind || detail.kind,
           },
         ])
       }
@@ -320,62 +635,37 @@ export function DropPadOverlay({
     }
   }, [])
 
-  const extractDroppedItems = (dt: DataTransfer) => {
-    const out: { kind: "file" | "ref" | "note"; ref_or_path: string; label: string; sub?: string }[] = []
-    const citeRaw = dt.getData("application/x-surface-cite")
-    if (citeRaw) {
-      try {
-        const parsed = JSON.parse(citeRaw) as { ref?: string; title?: string; kind?: string; sub?: string }
-        if (parsed.ref) {
-          out.push({
-            kind: parsed.kind === "file" ? "file" : "ref",
-            ref_or_path: parsed.ref,
-            label: parsed.title || parsed.ref,
-            sub: parsed.sub || (parsed.title && parsed.title !== parsed.ref ? parsed.ref : parsed.kind || "reference"),
-          })
-          return out
-        }
-      } catch {
-        // fall through
-      }
+  const drawerOpen = pageDragging || (place.drawerPinned ?? items.length === 0)
+
+  // Measure the desk container and the rendered pad/puck element whenever size, items, drawer, or window changes.
+  useLayoutEffect(() => {
+    if (place.hidden || narrow) return
+    const el = padRef.current
+    if (!el) return
+    const parent = (el.offsetParent as HTMLElement | null) ?? document.documentElement
+    const measure = () => {
+      const pRect = parent.getBoundingClientRect()
+      const eRect = el.getBoundingClientRect()
+      const nextDeskW = pRect.width || window.innerWidth
+      const nextDeskH = pRect.height || window.innerHeight
+      const nextElW = eRect.width || (place.open ? 300 : 44)
+      const nextElH = eRect.height || (place.open ? 232 : 34)
+      setBounds((prev) =>
+        prev.deskW === nextDeskW && prev.deskH === nextDeskH && prev.elW === nextElW && prev.elH === nextElH
+          ? prev
+          : { deskW: nextDeskW, deskH: nextDeskH, elW: nextElW, elH: nextElH },
+      )
     }
-    if (dt.files && dt.files.length > 0) {
-      for (const f of Array.from(dt.files)) {
-        const kb = Math.max(1, Math.round(f.size / 1024))
-        out.push({
-          kind: "file",
-          ref_or_path: f.name,
-          label: f.name,
-          sub: `from your computer · ${kb} KB`,
-        })
-      }
-      return out
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    ro.observe(parent)
+    window.addEventListener("resize", measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener("resize", measure)
     }
-    const uri = dt.getData("text/uri-list")
-    if (uri) {
-      const first = uri.split("\n")[0]?.trim()
-      if (first) {
-        out.push({
-          kind: "ref",
-          ref_or_path: first,
-          label: first.replace(/^https?:\/\//, ""),
-          sub: "Web link",
-        })
-        return out
-      }
-    }
-    const plain = dt.getData("text/plain")?.trim()
-    if (plain) {
-      const compact = plain.replace(/\s+/g, " ")
-      out.push({
-        kind: /^[a-z0-9_.-]+:[a-z0-9_./-]+$/i.test(compact) ? "ref" : "note",
-        ref_or_path: compact,
-        label: compact.length > 46 ? `“${compact.slice(0, 45)}…”` : compact,
-        sub: `${plain.length} characters`,
-      })
-    }
-    return out
-  }
+  }, [place.hidden, place.open, narrow])
 
   const handleDrop = (e: DragEvent) => {
     if (e.dataTransfer.types.includes("application/x-surface-droppad-internal")) return
@@ -383,7 +673,7 @@ export function DropPadOverlay({
     e.stopPropagation()
     setDragOver(false)
     setPageDragging(false)
-    const extracted = extractDroppedItems(e.dataTransfer)
+    const extracted = extractDroppedItemsFromDataTransfer(e.dataTransfer)
     if (extracted.length > 0) {
       void addItemsToActivePad(extracted)
     }
@@ -505,6 +795,17 @@ export function DropPadOverlay({
     }
   }
 
+  const defaultPos = {
+    x: Math.max(8, bounds.deskW - 316),
+    y: 16,
+  }
+  const anchorPos = place.pos ?? defaultPos
+
+  // Clamp where the pad or puck is drawn without altering the saved anchor `place.pos`.
+  // The pad is inside the desk container (which already sits below the top bar), kept 8px clear of edges.
+  const clampedOpenPos = clampOpenPadPos(anchorPos, bounds)
+  const clampedPuckPos = clampPuckPos(anchorPos, bounds, pageDragging)
+
   // Dragging the grip or the floating puck to reposition or dock at an edge.
   const startDragMove = (e: React.PointerEvent, isPuck: boolean) => {
     if (narrow) return
@@ -512,6 +813,7 @@ export function DropPadOverlay({
     e.stopPropagation()
     const el = padRef.current
     if (!el) return
+    const parent = (el.offsetParent as HTMLElement | null) ?? document.documentElement
     const rect = el.getBoundingClientRect()
     const startX = e.clientX
     const startY = e.clientY
@@ -519,24 +821,35 @@ export function DropPadOverlay({
     let dy = e.clientY - rect.top
     let moved = false
     let currentSnap: DropPadDock = null
-    let lastPos = place.pos ?? { x: Math.max(16, window.innerWidth - 340), y: 64 }
+    const fromPos = place.pos ? { ...place.pos } : null
+    let lastPos = place.pos ?? defaultPos
 
     const onMove = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) < 4) return
       moved = true
-      const vw = window.innerWidth
-      const vh = window.innerHeight
+      const pRect = parent.getBoundingClientRect()
+      const eRect = el.getBoundingClientRect()
+      const elW = eRect.width || (isPuck ? 38 : PAD_WIDTH)
+      const elH = eRect.height || (isPuck ? 34 : 232)
       if (place.dock && !isPuck) {
         dx = 150
-        dy = 16
+        dy = 14
       }
-      const x = Math.min(Math.max(8, ev.clientX - dx), vw - 80)
-      const y = Math.min(Math.max(36, ev.clientY - dy), vh - 48)
-      lastPos = isPuck ? { x: Math.max(8, x - 240), y } : { x, y }
+      const maxX = Math.max(8, pRect.width - elW - 8)
+      const maxY = Math.max(8, pRect.height - elH - 8)
+      const x = Math.min(Math.max(8, ev.clientX - pRect.left - dx), maxX)
+      const y = Math.min(Math.max(8, ev.clientY - pRect.top - dy), maxY)
+      lastPos = isPuck ? { x: x - PUCK_OFFSET, y } : { x, y }
 
       if (!isPuck) {
         const near: DropPadDock =
-          ev.clientX > vw - 36 ? "right" : ev.clientX < 36 ? "left" : ev.clientY > vh - 36 ? "bottom" : null
+          ev.clientX > pRect.right - 36
+            ? "right"
+            : ev.clientX < pRect.left + 36
+              ? "left"
+              : ev.clientY > pRect.bottom - 36
+                ? "bottom"
+                : null
         currentSnap = near
         setSnapPreview(near)
       }
@@ -553,12 +866,13 @@ export function DropPadOverlay({
       setSnapPreview(null)
       if (!moved) {
         if (isPuck) {
-          updatePlace((prev) => ({ ...prev, open: true }))
+          updatePlace((prev) => ({ ...prev, hidden: false, open: true }))
         }
         return
       }
       if (currentSnap) {
-        updatePlace((prev) => ({ ...prev, dock: currentSnap }))
+        // Restore the pre-drag floating anchor so undocking later returns to where it floated.
+        updatePlace((prev) => ({ ...prev, dock: currentSnap, pos: fromPos ?? prev.pos }))
         showObjectActionToast(`Docked Drop Pad ${currentSnap}. Drag the grip away to float it again.`)
       } else {
         updatePlace((prev) => ({ ...prev, dock: null, pos: lastPos }))
@@ -569,23 +883,21 @@ export function DropPadOverlay({
     window.addEventListener("pointerup", onUp)
   }
 
-  const drawerOpen = pageDragging || (place.drawerPinned ?? items.length === 0)
-  const defaultPos = {
-    x: typeof window !== "undefined" ? Math.max(16, window.innerWidth - 332) : 640,
-    y: 52,
+  // Hidden state: nothing on the desk at all.
+  if (!showing) {
+    return null
   }
-  const pos = place.pos ?? defaultPos
 
-  // Hidden state: floating puck or docked edge tab.
+  // Minimised state: floating puck or docked edge tab.
   if (!place.open) {
     const hot = pageDragging
     if (place.dock && !narrow) {
       const dockClass =
         place.dock === "right"
-          ? "top-[40%] right-0 flex-col rounded-l-md border-r-0 px-1 py-2.5 [writing-mode:vertical-rl]"
+          ? "top-[40%] right-0 h-auto w-[22px] flex-col rounded-l-[6px] rounded-r-none border-r-0 px-0 py-[10px] [writing-mode:vertical-rl]"
           : place.dock === "left"
-            ? "top-[40%] left-0 flex-col rounded-r-md border-l-0 px-1 py-2.5 [writing-mode:vertical-rl]"
-            : "bottom-0 left-[45%] flex-row rounded-t-md border-b-0 px-3 py-1"
+            ? "top-[40%] left-0 h-auto w-[22px] flex-col rounded-r-[6px] rounded-l-none border-l-0 px-0 py-[10px] [writing-mode:vertical-rl]"
+            : "bottom-0 left-[46%] h-[22px] w-auto flex-row rounded-t-[6px] rounded-b-none border-b-0 px-3 py-0"
       return (
         <Button
           ref={padRef as unknown as React.RefObject<HTMLButtonElement>}
@@ -593,15 +905,15 @@ export function DropPadOverlay({
           variant="ghost"
           size="xs"
           data-slot="droppad-handle"
-          aria-label={`Show the Drop Pad (${items.length} items)`}
-          title="Show Drop Pad (⌃⌥D)"
-          onClick={() => updatePlace((prev) => ({ ...prev, open: true }))}
+          aria-label={`Open the Drop Pad, ${items.length} items`}
+          title="Open the Drop Pad"
+          onClick={() => updatePlace((prev) => ({ ...prev, hidden: false, open: true }))}
           onDragOver={(e) => {
             e.preventDefault()
             if (!hoverOpenTimer.current) {
               hoverOpenTimer.current = setTimeout(() => {
                 hoverOpenTimer.current = null
-                updatePlace((prev) => ({ ...prev, open: true }))
+                updatePlace((prev) => ({ ...prev, hidden: false, open: true }))
               }, 450)
             }
           }}
@@ -612,13 +924,13 @@ export function DropPadOverlay({
             }
           }}
           onDrop={handleDrop}
-          className={`fixed z-40 flex h-auto items-center gap-1.5 border bg-card/95 font-mono text-[11px] font-semibold shadow-lg transition-transform ${dockClass} ${
+          className={`absolute z-40 flex items-center gap-1.5 border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_9%)] font-mono text-[11px] font-semibold transition-transform hover:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_12%)] ${dockClass} ${
             hot
-              ? "scale-105 border-primary text-primary ring-2 ring-primary/30"
-              : "border-chart-2/40 text-muted-foreground hover:text-foreground"
+              ? "scale-[1.08] border-primary text-primary shadow-[var(--glow)]"
+              : "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))] text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Icon name="folder-down" size={13} className="text-chart-2" />
+          <Icon name="folder-down" size={14} className="shrink-0 text-chart-2" />
           <span>{hot ? "Drop here" : `Drop Pad · ${items.length}`}</span>
         </Button>
       )
@@ -631,26 +943,26 @@ export function DropPadOverlay({
         variant="ghost"
         size="xs"
         data-slot="droppad-puck"
-        aria-label={`Show the Drop Pad (${items.length} items)`}
-        title="Show Drop Pad (⌃⌥D). Drag to move, or drop items directly onto this puck."
+        aria-label={`Open the Drop Pad, ${items.length} items`}
+        title="Open the Drop Pad. Drag to move, or drop items directly onto this button."
         style={
           narrow
             ? { right: 12, bottom: 12 }
             : {
-                left: Math.min(pos.x + 220, (typeof window !== "undefined" ? window.innerWidth : 1200) - 96),
-                top: pos.y,
+                left: clampedPuckPos.x,
+                top: clampedPuckPos.y,
               }
         }
         onPointerDown={(e) => startDragMove(e, true)}
         onClick={() => {
-          if (narrow) updatePlace((prev) => ({ ...prev, open: true }))
+          if (narrow) updatePlace((prev) => ({ ...prev, hidden: false, open: true }))
         }}
         onDragOver={(e) => {
           e.preventDefault()
           if (!hoverOpenTimer.current) {
             hoverOpenTimer.current = setTimeout(() => {
               hoverOpenTimer.current = null
-              updatePlace((prev) => ({ ...prev, open: true }))
+              updatePlace((prev) => ({ ...prev, hidden: false, open: true }))
             }, 450)
           }
         }}
@@ -661,11 +973,13 @@ export function DropPadOverlay({
           }
         }}
         onDrop={handleDrop}
-        className={`fixed z-40 inline-flex h-8 min-w-10 items-center gap-1.5 rounded-md border bg-card/95 px-2.5 font-mono text-xs font-semibold shadow-lg transition-transform ${
-          hot ? "scale-105 border-primary text-primary ring-2 ring-primary/30" : "border-chart-2/40 text-foreground"
+        className={`absolute z-40 inline-flex h-[34px] min-w-[38px] items-center gap-1.5 rounded-[6px] border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_9%)] px-[9px] font-mono text-[12px] font-semibold shadow-[0_8px_20px_rgba(0,0,0,0.5)] transition-transform hover:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_12%)] ${
+          hot
+            ? "scale-[1.08] border-primary text-primary shadow-[var(--glow)]"
+            : "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))] text-foreground"
         }`}
       >
-        <Icon name="folder-down" size={14} className="text-chart-2" />
+        <Icon name="folder-down" size={14} className="shrink-0 text-chart-2" />
         <span>{hot ? "Drop here" : items.length}</span>
       </Button>
     )
@@ -674,35 +988,39 @@ export function DropPadOverlay({
   // Open pad layout classes (floating, docked left/right/bottom, or narrow bottom sheet).
   const isDockedBottom = !narrow && place.dock === "bottom"
   const containerPosClass = narrow
-    ? "inset-x-0 bottom-0 h-[56vh] w-auto flex-col"
+    ? "inset-x-0 bottom-0 h-[56%] w-auto flex-col"
     : place.dock === "right"
-      ? "top-9 right-2 bottom-2 w-[300px] flex-col"
+      ? "top-[10px] right-[10px] bottom-[10px] w-[300px] flex-col"
       : place.dock === "left"
-        ? "top-9 left-2 bottom-2 w-[300px] flex-col"
+        ? "top-[10px] bottom-[10px] left-[10px] w-[300px] flex-col"
         : place.dock === "bottom"
-          ? "right-2 bottom-2 left-2 h-[190px] w-auto flex-row"
-          : "w-[300px] max-h-[min(460px,calc(100vh-64px))] flex-col"
+          ? "right-[10px] bottom-[10px] left-[10px] h-[190px] w-auto flex-row"
+          : "w-[300px] max-h-[min(460px,calc(100%-16px))] flex-col"
+
+  const ringColor = dragOver ? "var(--primary)" : "var(--chart-2)"
 
   return (
     <>
       {snapPreview && (
         <div
           data-slot="droppad-snap-preview"
-          className={`pointer-events-none fixed z-30 rounded-md border border-dashed border-primary bg-primary/10 ${
+          className={`pointer-events-none absolute z-30 rounded-[6px] border border-dashed border-primary bg-primary/14 ${
             snapPreview === "right"
-              ? "top-9 right-2 bottom-2 w-[300px]"
+              ? "top-[10px] right-[10px] bottom-[10px] w-[300px]"
               : snapPreview === "left"
-                ? "top-9 bottom-2 left-2 w-[300px]"
-                : "right-2 bottom-2 left-2 h-[190px]"
+                ? "top-[10px] bottom-[10px] left-[10px] w-[300px]"
+                : "right-[10px] bottom-[10px] left-[10px] h-[190px]"
           }`}
         />
       )}
       <section
         ref={padRef}
+        tabIndex={-1}
         aria-label="Drop Pad"
         data-slot="droppad-region"
         data-dock={place.dock ?? "float"}
-        style={!narrow && !place.dock ? { left: pos.x, top: pos.y } : undefined}
+        data-over={dragOver || undefined}
+        style={!narrow && !place.dock ? { left: clampedOpenPos.x, top: clampedOpenPos.y } : undefined}
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes("application/x-surface-droppad-internal")) return
           e.preventDefault()
@@ -717,6 +1035,7 @@ export function DropPadOverlay({
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.stopPropagation()
+            // Esc in the pad minimises to the puck/tab (does not hide).
             updatePlace((prev) => ({ ...prev, open: false }))
             return
           }
@@ -738,7 +1057,7 @@ export function DropPadOverlay({
             if (it) openCite({ kind: it.kind === "file" ? "path" : "ref", canonical: it.ref_or_path })
           }
         }}
-        className={`fixed z-40 flex ${containerPosClass}`}
+        className={`absolute z-40 flex outline-none ${containerPosClass}`}
       >
         <Input
           ref={fileInputRef}
@@ -760,35 +1079,46 @@ export function DropPadOverlay({
           }}
         />
 
-        {/* Main Pad Box */}
+        {/* Main Pad Box: opaque surface, 6px corner radius */}
         <div
-          className={`relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border bg-card/95 shadow-2xl backdrop-blur-md ${
-            dragOver ? "border-primary ring-2 ring-primary/30" : "border-chart-2/40"
+          data-slot="droppad-box"
+          className={`relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_7%)] shadow-[0_16px_40px_rgba(0,0,0,0.55)] ${
+            narrow ? "rounded-t-[8px]" : "rounded-[6px]"
+          } ${
+            dragOver
+              ? "border-primary shadow-[var(--glow),0_16px_40px_rgba(0,0,0,0.55)]"
+              : "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))]"
           }`}
         >
-          {/* Header */}
-          <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-1.5 font-mono text-xs">
+          {/* Header: 32px tall, padding 0 4px 0 2px */}
+          <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border pr-1 pl-0.5 font-mono text-[12px]">
             {!narrow && (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-xs"
                 aria-label="Move the Drop Pad. Drag to an edge to dock."
-                title="Drag to move. Drag to left, right, or bottom edge to dock."
+                title="Drag to move. Drag to an edge to dock."
                 onPointerDown={(e) => startDragMove(e, false)}
-                className="grid h-6 w-5 cursor-grab place-items-center p-0 text-muted-foreground hover:text-foreground active:cursor-grabbing"
+                className="grid h-[26px] w-5 shrink-0 cursor-grab place-items-center rounded-[4px] p-0 text-muted-foreground hover:bg-transparent hover:text-foreground active:cursor-grabbing"
               >
-                <Icon name="grip-vertical" size={13} />
+                <Icon name="grip-vertical" size={14} />
               </Button>
             )}
 
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button variant="ghost" size="xs" className="h-6 gap-1 px-1.5 font-mono text-xs font-semibold">
-                    <Icon name="folder-down" size={13} className="text-chart-2" />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    aria-label={`Pad: ${activePad.title}. Switch pad`}
+                    className="inline-flex h-5 items-center gap-1 rounded-[4px] px-1.5 py-[3px] font-mono text-[12px] leading-none font-semibold text-foreground hover:bg-accent"
+                  >
+                    <Icon name="folder-down" size={14} className="shrink-0 text-chart-2" />
                     <span className="max-w-32 truncate">{activePad.title}</span>
-                    <Icon name="chevron-down" size={11} className="text-muted-foreground" />
+                    <Icon name="chevron-down" size={12} className="shrink-0 text-muted-foreground" />
                   </Button>
                 }
               />
@@ -815,7 +1145,11 @@ export function DropPadOverlay({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <Badge variant="secondary" className="h-4.5 px-1.5 font-mono text-[10px]">
+            <Badge
+              variant="outline"
+              data-slot="droppad-count"
+              className="h-[18px] rounded-[4px] border-border bg-transparent px-1.5 py-0 font-mono text-[10.5px] leading-none font-normal text-muted-foreground"
+            >
               {items.length}
             </Badge>
             <span className="flex-1" />
@@ -823,8 +1157,15 @@ export function DropPadOverlay({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button variant="ghost" size="icon-xs" aria-label="Pad actions" title="Pad actions">
-                    <Icon name="ellipsis" size={13} />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Pad actions"
+                    title="Pad actions"
+                    className="size-6 shrink-0 rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                  >
+                    <Icon name="ellipsis" size={14} />
                   </Button>
                 }
               />
@@ -883,13 +1224,15 @@ export function DropPadOverlay({
             </DropdownMenu>
 
             <Button
+              type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="Hide the Drop Pad"
-              title="Hide (⌃⌥D or Esc)"
+              aria-label="Minimise the Drop Pad"
+              title="Minimise (Esc)"
               onClick={() => updatePlace((prev) => ({ ...prev, open: false }))}
+              className="size-6 shrink-0 rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground"
             >
-              <Icon name="minus" size={13} />
+              <Icon name="minus" size={14} />
             </Button>
           </div>
 
@@ -980,12 +1323,12 @@ export function DropPadOverlay({
             </div>
           )}
 
-          {/* Items List or Empty State */}
+          {/* Items List or Empty State: padding 5px, gap 3px, rows 38px tall (41px step) */}
           {items.length > 0 ? (
             <div
               role="listbox"
               aria-label={`Items in ${activePad.title}`}
-              className={`flex min-h-[60px] flex-1 gap-1 overflow-y-auto p-1.5 ${
+              className={`flex min-h-[60px] flex-1 gap-[3px] overflow-y-auto p-[5px] ${
                 isDockedBottom ? "flex-row flex-wrap content-start" : "flex-col"
               }`}
             >
@@ -1023,29 +1366,29 @@ export function DropPadOverlay({
                     onDoubleClick={() =>
                       openCite({ kind: it.kind === "file" ? "path" : "ref", canonical: it.ref_or_path })
                     }
-                    className={`group flex min-w-0 cursor-grab items-center gap-2 rounded-sm border bg-muted/60 py-1 pr-1 pl-2 transition-colors ${
+                    className={`group flex h-[38px] min-w-0 cursor-grab items-center gap-2 rounded-[4px] border bg-muted py-[5px] pr-1 pl-[7px] transition-colors ${
                       isDockedBottom ? "w-60" : "w-full"
-                    } ${selected ? "border-primary/60 bg-primary/5" : "border-border/60 hover:border-border"}`}
+                    } ${selected ? "border-primary/55" : "border-border/60 hover:border-border"}`}
                   >
                     {by ? (
-                      <span title={`Added by ${by}`} className="shrink-0 text-chart-4">
-                        <Icon name="bot" size={13} />
+                      <span title={`Added by ${by}`} className="shrink-0 text-chart-3">
+                        <Icon name="bot" size={14} />
                       </span>
                     ) : (
-                      <Icon
-                        name={it.kind === "file" ? "file" : it.kind === "note" ? "file-text" : "link-2"}
-                        size={13}
-                        className="shrink-0 text-chart-2"
-                      />
+                      <ItemKindIcon item={it} />
                     )}
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate font-mono text-xs text-foreground">{it.label}</span>
-                      <span className="truncate font-mono text-[10.5px] text-muted-foreground">
+                    <div className="flex min-w-0 flex-1 flex-col gap-0">
+                      <span className="truncate font-mono text-[12px] leading-[14px] text-foreground">{it.label}</span>
+                      <span className="truncate font-mono text-[10.5px] leading-[12px] text-muted-foreground">
                         {by ? `added by ${by} · ` : ""}
                         {sub}
                       </span>
                     </div>
-                    <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                    <div
+                      className={`flex shrink-0 items-center transition-opacity ${
+                        selected ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                      }`}
+                    >
                       <ObjectActionsMenu
                         object={{
                           kind: `droppad.${it.kind}`,
@@ -1054,11 +1397,13 @@ export function DropPadOverlay({
                           subtitle: sub,
                         }}
                         size="icon-xs"
+                        className="size-[22px] rounded-[4px]"
                       />
                       <Button
+                        type="button"
                         variant="ghost"
                         size="icon-xs"
-                        className="size-5 text-muted-foreground hover:text-destructive"
+                        className="size-[22px] rounded-[4px] text-muted-foreground hover:bg-destructive/20 hover:text-destructive"
                         aria-label={`Remove ${it.label}`}
                         title="Remove (Del)"
                         onClick={(e) => {
@@ -1066,7 +1411,7 @@ export function DropPadOverlay({
                           void removeItem(it.id)
                         }}
                       >
-                        <Icon name="x" size={12} />
+                        <Icon name="x" size={14} />
                       </Button>
                     </div>
                   </div>
@@ -1074,42 +1419,51 @@ export function DropPadOverlay({
               })}
             </div>
           ) : (
-            <div className="grid flex-1 place-content-center gap-1 px-3.5 py-4 text-center text-muted-foreground text-xs">
-              <strong className="font-mono text-foreground text-xs">Nothing here yet</strong>
-              <span>Drop files, references, links, or text onto the target below.</span>
+            <div
+              className={`grid flex-1 place-content-center gap-1 px-3.5 py-4 text-center text-[12.5px] ${
+                dragOver ? "text-foreground" : "text-muted-foreground"
+              }`}
+            >
+              <strong className="font-mono text-[12.5px] font-semibold text-foreground">Nothing here yet</strong>
+              <span>Drop onto the target, or paste with ⌘V.</span>
             </div>
           )}
 
-          {/* Footer */}
-          <div className="flex shrink-0 items-center gap-1.5 border-t border-border/70 p-1.5">
+          {/* Footer: 35px tall (padding 6px + 22px buttons + 1px border), gap 5px */}
+          <div className="flex shrink-0 items-center gap-[5px] border-t border-border/60 p-[6px]">
             <Button
+              type="button"
               size="xs"
               disabled={items.length === 0}
               onClick={handleShareAllToFrontChat}
-              className="gap-1 font-mono text-[11px]"
+              className="h-[22px] gap-[6px] rounded-[5px] px-[7px] font-mono text-[11.5px] font-medium disabled:opacity-45"
             >
-              <Icon name="forward" size={12} />
-              Share with agent
+              <Icon name="forward" size={14} />
+              <span>Share with agent</span>
             </Button>
             <Button
-              size="xs"
+              type="button"
               variant="ghost"
+              size="xs"
               disabled={items.length === 0}
               onClick={handleCopyAllIds}
-              className="gap-1 font-mono text-[11px]"
+              className="h-[22px] gap-[6px] rounded-[5px] px-[7px] font-mono text-[11.5px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-45"
             >
-              <Icon name="hash" size={12} />
-              Copy ids
+              <Icon name="hash" size={14} />
+              <span>Copy ids</span>
             </Button>
             <span className="flex-1" />
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => fileInputRef.current?.click()}
-              className="font-mono text-[11px]"
-            >
-              Add…
-            </Button>
+            {narrow && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => fileInputRef.current?.click()}
+                className="h-[22px] gap-[6px] rounded-[5px] px-[7px] font-mono text-[11.5px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                Add…
+              </Button>
+            )}
           </div>
         </div>
 
@@ -1118,40 +1472,99 @@ export function DropPadOverlay({
           <div
             data-slot="droppad-drawer"
             data-open={drawerOpen}
-            className={`relative z-0 flex shrink-0 self-center overflow-hidden border border-chart-2/30 bg-card/90 shadow-xl ${
+            data-over={dragOver || undefined}
+            className={`relative z-0 flex shrink-0 self-center overflow-hidden border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_4%)] shadow-[0_10px_22px_rgba(0,0,0,0.45)] ${
               isDockedBottom
-                ? "-ml-px h-[90%] flex-row rounded-r-lg border-l-0"
-                : "-mt-px w-[90%] flex-col rounded-b-lg border-t-0"
+                ? "-ml-px h-[90%] flex-row rounded-r-[8px] border-l-0"
+                : "-mt-px w-[90%] flex-col rounded-b-[8px] border-t-0"
+            } ${
+              dragOver
+                ? "border-[color-mix(in_oklab,var(--p-accent)_70%,transparent)]"
+                : "border-[color-mix(in_oklab,var(--p-cyan)_30%,color-mix(in_oklab,var(--p-fg)_16%,var(--p-bg)))]"
             }`}
           >
+            {/* 10px shadow cast by the pad onto the drawer beneath it */}
+            <span
+              aria-hidden
+              data-slot="droppad-drawer-shadow"
+              className={`pointer-events-none absolute z-10 ${
+                isDockedBottom
+                  ? "inset-y-0 left-0 w-[10px] bg-linear-to-r from-black/55 to-transparent"
+                  : "inset-x-0 top-0 h-[10px] bg-linear-to-b from-black/55 to-transparent"
+              }`}
+            />
+
             <Button
               type="button"
               variant="ghost"
+              data-slot="droppad-target"
               tabIndex={drawerOpen ? 0 : -1}
-              aria-label="Drop target. Drop files, references, links or text here, or click to choose files."
+              aria-label="Drop target. Drop files, references, links or text here, or activate to choose files."
               onClick={() => fileInputRef.current?.click()}
-              className={`relative grid place-items-center overflow-hidden rounded-none p-0 transition-all duration-150 ${
-                isDockedBottom ? (drawerOpen ? "h-full w-48" : "h-full w-0") : drawerOpen ? "h-24 w-full" : "h-0 w-full"
+              className={`group/target relative grid place-items-center overflow-hidden rounded-none p-0 transition-[height,width] duration-170 ease-out hover:bg-transparent ${
+                isDockedBottom
+                  ? drawerOpen
+                    ? "h-full w-[190px]"
+                    : "h-full w-0"
+                  : drawerOpen
+                    ? "h-[108px] w-full"
+                    : "h-0 w-full"
               }`}
             >
+              {/* Faint concentric rings (every 16px) + 1px crosshair + radial fade mask */}
               <span
-                className={`size-2 rounded-full ${
-                  dragOver ? "bg-primary ring-4 ring-primary/30" : "bg-chart-2/70 ring-4 ring-chart-2/20"
+                aria-hidden
+                data-slot="droppad-target-rings"
+                className={`pointer-events-none absolute inset-0 transition-opacity duration-120 ${
+                  dragOver ? "opacity-100" : "opacity-80 group-hover/target:opacity-100"
                 }`}
+                style={{
+                  backgroundImage: [
+                    `linear-gradient(color-mix(in oklab, ${ringColor} 12%, transparent), color-mix(in oklab, ${ringColor} 12%, transparent))`,
+                    `linear-gradient(color-mix(in oklab, ${ringColor} 12%, transparent), color-mix(in oklab, ${ringColor} 12%, transparent))`,
+                    `repeating-radial-gradient(circle at 50% 50%, transparent 0 15px, color-mix(in oklab, ${ringColor} 20%, transparent) 15px 16px)`,
+                  ].join(", "),
+                  backgroundPosition: "50% 50%, 50% 50%, 50% 50%",
+                  backgroundSize: "1px 100%, 100% 1px, 100% 100%",
+                  backgroundRepeat: "no-repeat, no-repeat, no-repeat",
+                  WebkitMaskImage: "radial-gradient(ellipse 62% 78% at 50% 50%, #000 25%, transparent 100%)",
+                  maskImage: "radial-gradient(ellipse 62% 78% at 50% 50%, #000 25%, transparent 100%)",
+                }}
               />
+
+              {/* Centre bullseye dot */}
               <span
-                className={`absolute inset-x-0 bottom-1.5 text-center font-mono text-[10.5px] ${
+                aria-hidden
+                data-slot="droppad-target-bull"
+                className="relative size-2 rounded-full"
+                style={{
+                  background: dragOver ? "var(--primary)" : "color-mix(in oklab, var(--chart-2) 55%, var(--p-bg))",
+                  boxShadow: "0 0 0 4px color-mix(in oklab, var(--p-bg), var(--p-fg) 4%)",
+                }}
+              />
+
+              {/* Caption: 5px above the tab */}
+              <span
+                data-slot="droppad-target-caption"
+                className={`absolute inset-x-0 bottom-[5px] text-center font-mono text-[10.5px] leading-none font-normal ${
                   dragOver ? "text-primary" : "text-muted-foreground"
                 }`}
               >
-                {dragOver ? `release to add to ${activePad.title}` : "drop here · or click to choose files"}
+                {dragOver
+                  ? `release to add to ${activePad.title}`
+                  : isDockedBottom
+                    ? "drop here"
+                    : "drop here · or click to choose files"}
               </span>
             </Button>
+
+            {/* Drawer Tab: 13px thick */}
             <Button
               type="button"
               variant="ghost"
+              data-slot="droppad-tab"
               aria-expanded={drawerOpen}
-              aria-label="Toggle drop target drawer"
+              aria-label="Drop target"
               title={drawerOpen ? "Close the drop target" : "Open the drop target"}
               onClick={() =>
                 updatePlace((prev) => ({
@@ -1159,11 +1572,11 @@ export function DropPadOverlay({
                   drawerPinned: drawerOpen ? (items.length > 0 ? null : false) : true,
                 }))
               }
-              className={`grid place-items-center rounded-none p-0 text-muted-foreground hover:bg-accent/50 hover:text-foreground ${
-                isDockedBottom ? "h-full w-3.5" : "h-3.5 w-full"
+              className={`grid shrink-0 place-items-center rounded-none p-0 text-muted-foreground hover:bg-foreground/5 hover:text-foreground ${
+                isDockedBottom ? "h-full w-[13px]" : "h-[13px] w-full"
               }`}
             >
-              <span className={`block rounded-full bg-current ${isDockedBottom ? "h-7 w-0.5" : "h-0.5 w-7"}`} />
+              <span className={`block rounded-[1px] bg-current ${isDockedBottom ? "h-7 w-0.5" : "h-0.5 w-7"}`} />
             </Button>
           </div>
         )}
