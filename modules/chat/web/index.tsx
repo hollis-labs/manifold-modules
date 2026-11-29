@@ -598,7 +598,7 @@ function SessionPane({
             {seat.effort ? ` · ${seat.effort}` : ""}
             {session.last_error ? ` · ${session.last_error}` : ""}
           </div>
-          {!seat.local && <UsageStrip api={api} session={session.id} refresh={turnsDone} />}
+          {!seat.local && <UsageStrip api={api} session={session.id} seat={seat.seat} refresh={turnsDone} />}
         </div>
         {/* The app's own seats run in the app: no process to start, stop or read logs of. */}
         {!seat.local && <AskSwitch api={api} session={session.id} ask={!!session.ask} onChanged={onChanged} />}
