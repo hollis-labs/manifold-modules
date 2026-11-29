@@ -1,15 +1,8 @@
-import { Icon } from "@hollis-labs/surface-page/sdk"
+import { Icon, WindowModal } from "@hollis-labs/surface-page/sdk"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
+import { MessageNotice } from "@/components/ui/message"
 import { Textarea } from "@/components/ui/textarea"
 import { message, type OpsClient, type Workstream } from "./api"
 
@@ -100,48 +93,35 @@ export function WorkstreamActions({ w, ops, refresh }: { w: Workstream; ops: Ops
           <Icon name="send" size={11} />
         </Button>
       )}
-      {!open && error && (
-        <span role="alert" className="text-destructive text-xs">
-          {error}
-        </span>
-      )}
-      <Dialog
+      {!open && error && <MessageNotice tone="error">{error}</MessageNotice>}
+      <WindowModal
         open={open}
         onOpenChange={(value) => {
           if (!busy) setOpen(value)
         }}
-      >
-        <DialogContent onClick={(e) => e.stopPropagation()}>
-          <DialogHeader>
-            <DialogTitle>Send to orchestration</DialogTitle>
-            <DialogDescription>
-              Ask the Lead Orchestrator to sequence and launch {w.title} by current priorities, or their judgment, and
-              queue it for execution.
-            </DialogDescription>
-          </DialogHeader>
-          <Label htmlFor={`ops-note-${w.id}`}>Optional note</Label>
-          <Textarea
-            id={`ops-note-${w.id}`}
-            value={note}
-            maxLength={4096}
-            disabled={busy || !!pending}
-            onChange={(e) => setNote(e.target.value)}
-          />
-          {error && (
-            <p role="alert" className="text-destructive text-sm">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
+        title="Send to orchestration"
+        description={`Ask the Lead Orchestrator to sequence and launch ${w.title} by current priorities, or their judgment, and queue it for execution.`}
+        footer={
+          <>
+            <Button variant="outline" size="xs" disabled={busy} onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button disabled={busy} onClick={() => void run(() => ops.send(w.id, w.rev, requestID, note))}>
+            <Button size="xs" disabled={busy} onClick={() => void run(() => ops.send(w.id, w.rev, requestID, note))}>
               {busy ? "Sending…" : pending ? "Retry send" : "Send"}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      >
+        <Label htmlFor={`ops-note-${w.id}`}>Optional note</Label>
+        <Textarea
+          id={`ops-note-${w.id}`}
+          value={note}
+          maxLength={4096}
+          disabled={busy || !!pending}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        {error && <MessageNotice tone="error">{error}</MessageNotice>}
+      </WindowModal>
     </>
   )
 }

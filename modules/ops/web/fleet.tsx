@@ -1,9 +1,16 @@
-import { Icon, type ViewProps } from "@hollis-labs/surface-page/sdk"
+import {
+  Icon,
+  isOwnerTyping,
+  ObjectActionsMenu,
+  type ViewProps,
+  WindowPaneHeader,
+  WindowStage,
+} from "@hollis-labs/surface-page/sdk"
 import { useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { MessageNotice } from "@/components/ui/message"
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -813,7 +820,7 @@ function FleetServerCard({
               </Badge>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
               {host.stale && (
                 <Badge
                   variant="outline"
@@ -833,6 +840,14 @@ function FleetServerCard({
                 <span className={`size-1.5 rounded-full ${online ? "bg-success" : "bg-destructive"}`} />
                 {host.state}
               </Badge>
+              <ObjectActionsMenu
+                obj={{
+                  kind: "ops.host",
+                  id: host.name,
+                  title: host.name,
+                  subtitle: `${profile.label} · ${host.state}`,
+                }}
+              />
             </div>
           </div>
 
@@ -966,6 +981,7 @@ function SampleSparkBars({
 
 export function Fleet({ win, desk, api }: ViewProps) {
   const host = typeof win.args.host === "string" ? win.args.host : ""
+  const isPage = win.args.host_page === true
   const [data, setData] = useState<FleetData | null>(null)
   const [error, setError] = useState("")
   const [search, setSearch] = useState("")
@@ -997,12 +1013,17 @@ export function Fleet({ win, desk, api }: ViewProps) {
     }
   }, [api, host])
 
-  const selectHost = (nextHost: string) => {
+  const selectHost = (nextHost: string, nextPage?: boolean) => {
     const nextArgs = { ...win.args }
     if (nextHost) {
       nextArgs.host = nextHost
     } else {
       delete nextArgs.host
+    }
+    if (nextPage) {
+      nextArgs.host_page = true
+    } else {
+      delete nextArgs.host_page
     }
     void desk.setArgs(win.id, nextArgs)
   }
@@ -1143,15 +1164,455 @@ export function Fleet({ win, desk, api }: ViewProps) {
     })
   }, [selectedEntry, logFilter, logQuery])
 
-  return (
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isOwnerTyping(e) || filteredHosts.length === 0) return
+      if (e.key === "j" || e.key === "ArrowDown") {
+        e.preventDefault()
+        const idx = selectedEntry ? filteredHosts.findIndex((item) => item.host.name === selectedEntry.host.name) : -1
+        const next = filteredHosts[Math.min(idx + 1, filteredHosts.length - 1)]
+        if (next) selectHost(next.host.name, isPage)
+      } else if (e.key === "k" || e.key === "ArrowUp") {
+        e.preventDefault()
+        const idx = selectedEntry ? filteredHosts.findIndex((item) => item.host.name === selectedEntry.host.name) : 1
+        const prev = filteredHosts[Math.max(idx - 1, 0)]
+        if (prev) selectHost(prev.host.name, isPage)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  })
+
+  const detailContent = selectedEntry ? (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <WindowPaneHeader
+        title={`${selectedEntry.host.name} (${selectedEntry.host.role || "node"})`}
+        icon="server"
+        onBack={isPage ? () => selectHost(selectedEntry.host.name, false) : undefined}
+        onExpand={!isPage ? () => selectHost(selectedEntry.host.name, true) : undefined}
+        onClose={() => selectHost("", false)}
+        actions={
+          <ObjectActionsMenu
+            showQuickRow
+            obj={{
+              kind: "ops.host",
+              id: selectedEntry.host.name,
+              title: selectedEntry.host.name,
+              subtitle: `${selectedEntry.profile.label} · ${selectedEntry.host.state}`,
+            }}
+          />
+        }
+      />
+      <div className="shrink-0 border-b border-border/80 bg-muted/30 px-4 py-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <ServerLineArt
+              state={selectedEntry.host.state}
+              stale={selectedEntry.host.stale}
+              cpuPercent={selectedEntry.profile.cpuPercent}
+              size="lg"
+            />
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-sm font-bold tracking-tight">{selectedEntry.host.name}</span>
+                <Badge variant="secondary" className="font-mono text-[10.5px] uppercase">
+                  {selectedEntry.host.role || "node"}
+                </Badge>
+                <Badge
+                  variant="outline"
+                  className={`font-mono text-[10.5px] ${
+                    selectedEntry.host.state === "online"
+                      ? "border-success/40 bg-success/10 text-success"
+                      : "border-destructive/40 bg-destructive/10 text-destructive"
+                  }`}
+                >
+                  {selectedEntry.host.state}
+                </Badge>
+                {selectedEntry.host.stale && (
+                  <Badge
+                    variant="outline"
+                    className="border-warning/40 bg-warning/10 font-mono text-[10.5px] text-warning"
+                  >
+                    stale observation
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {selectedEntry.profile.label} · {selectedEntry.profile.chassis} · {selectedEntry.profile.location}
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-3 font-mono text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1 text-foreground">
+                  <Icon name="clock" size={12} className="text-primary" />
+                  Uptime: {selectedEntry.profile.uptimeDays} days, {selectedEntry.profile.uptimeHours} hrs
+                </span>
+                <span>·</span>
+                <span>Last seen: {time(selectedEntry.host.last_seen) || "just now"}</span>
+                <span>·</span>
+                <span>
+                  Provider: {selectedEntry.profile.provider} ({selectedEntry.profile.owner})
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {selectedEntry.profile.isMockEnriched && (
+            <Badge
+              variant="outline"
+              className="border-chart-2/40 bg-chart-2/10 font-mono text-[10px] text-chart-2"
+              title="Live Cerberus metrics supplemented with mock system/history/log details pending backend projection task"
+            >
+              Live Cerberus + Extended Mock Preview
+            </Badge>
+          )}
+        </div>
+      </div>
+
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-4">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+          <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-md border border-border/80 bg-card p-3.5">
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                CPU &amp; Load Average
+              </span>
+              <span className="shrink-0 font-mono text-sm font-bold text-primary">
+                {selectedEntry.profile.cpuPercent}%
+              </span>
+            </div>
+            <p className="truncate font-mono text-xs font-medium text-foreground">{selectedEntry.profile.cpuModel}</p>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground">
+              <span>{selectedEntry.profile.cpuCores} Logical Cores</span>
+              <span>
+                1m {fmtNum(selectedEntry.profile.load1, 2)} · 5m {fmtNum(selectedEntry.profile.load5, 2)} · 15m{" "}
+                {fmtNum(selectedEntry.profile.load15, 2)}
+              </span>
+            </div>
+            <SampleSparkBars
+              values={modalSamples.map((s) => ({
+                id: `cpu-${s.id}`,
+                pct: s.cpuPct,
+                label: `${time(s.at)}: ${s.cpuPct}% (load1 ${fmtNum(s.load1, 2)})`,
+              }))}
+            />
+          </div>
+
+          <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-md border border-border/80 bg-card p-3.5">
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Memory Allocation
+              </span>
+              <span className="shrink-0 font-mono text-sm font-bold text-primary">
+                {selectedEntry.profile.memPercent}%
+              </span>
+            </div>
+            <p className="truncate font-mono text-xs font-medium text-foreground">
+              {fmtStorage(selectedEntry.profile.memUsedBytes)} used of {fmtStorage(selectedEntry.profile.memTotalBytes)}
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground">
+              <span>
+                Available:{" "}
+                {fmtStorage(Math.max(0, selectedEntry.profile.memTotalBytes - selectedEntry.profile.memUsedBytes))}
+              </span>
+              <span>Swap: 0.0 GiB</span>
+            </div>
+            <SampleSparkBars
+              tone="success"
+              values={modalSamples.map((s) => ({
+                id: `mem-${s.id}`,
+                pct: s.memPct,
+                label: `${time(s.at)}: ${fmtStorage(s.memUsed)} / ${fmtStorage(s.memTot)} (${s.memPct}%)`,
+              }))}
+            />
+          </div>
+
+          <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-md border border-border/80 bg-card p-3.5">
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Storage Volumes
+              </span>
+              <span className="shrink-0 font-mono text-sm font-bold text-primary">
+                {selectedEntry.profile.diskPercent}%
+              </span>
+            </div>
+            <div className="flex min-w-0 flex-col gap-2">
+              {selectedEntry.profile.mounts.map((mnt) => (
+                <div key={mnt.mount} className="flex min-w-0 flex-col gap-1">
+                  <div className="flex min-w-0 items-center justify-between gap-2 font-mono text-[11px]">
+                    <span className="truncate font-medium text-foreground">{mnt.mount}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {fmtStorage(mnt.usedBytes)} / {fmtStorage(mnt.totalBytes)} ({mnt.percent}%)
+                    </span>
+                  </div>
+                  <SegmentedMeter percent={mnt.percent} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <Tabs defaultValue="system" className="flex min-w-0 flex-col gap-3.5">
+          <TabsList variant="line" className="w-full flex-wrap justify-start border-b border-border/70">
+            <TabsTrigger value="system">System Information</TabsTrigger>
+            <TabsTrigger value="history">History &amp; Samples ({modalSamples.length})</TabsTrigger>
+            <TabsTrigger value="logs">System &amp; Probe Logs ({selectedEntry.profile.logs.length})</TabsTrigger>
+            <TabsTrigger value="agents">Agents on Machine ({data?.sessions.length ?? 0})</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="system" className="flex min-w-0 flex-col gap-4">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-2.5 overflow-hidden rounded-md border border-border/75 bg-muted/20 p-4">
+                <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+                  Hardware &amp; Kernel Profile
+                </h4>
+                <dl className="grid grid-cols-1 gap-x-4 gap-y-2.5 text-xs sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <dt className="text-muted-foreground">Operating System</dt>
+                    <dd className="break-words font-mono font-medium text-foreground">
+                      {selectedEntry.profile.os} ({selectedEntry.profile.osVersion})
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-muted-foreground">Kernel &amp; Arch</dt>
+                    <dd className="break-words font-mono font-medium text-foreground">
+                      {selectedEntry.profile.kernel} · {selectedEntry.profile.arch}
+                    </dd>
+                  </div>
+                  <div className="min-w-0 sm:col-span-2">
+                    <dt className="text-muted-foreground">Processor</dt>
+                    <dd className="break-words font-mono font-medium text-foreground">
+                      {selectedEntry.profile.cpuModel}
+                    </dd>
+                  </div>
+                  <div className="min-w-0 sm:col-span-2">
+                    <dt className="text-muted-foreground">GPU / Accelerator</dt>
+                    <dd className="break-words font-mono font-medium text-foreground">
+                      {selectedEntry.profile.gpuLabel}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-muted-foreground">Primary Mount</dt>
+                    <dd className="break-words font-mono font-medium text-foreground">
+                      {selectedEntry.profile.primaryMount} (
+                      {fmtStorage(selectedEntry.profile.diskTotalBytes - selectedEntry.profile.diskUsedBytes)} free)
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-muted-foreground">Continuous Uptime</dt>
+                    <dd className="break-words font-mono font-medium text-foreground">
+                      {selectedEntry.profile.uptimeDays}d {selectedEntry.profile.uptimeHours}h (
+                      {selectedEntry.profile.uptimeSeconds.toLocaleString()}s)
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="mt-2 border-t border-border/60 pt-2.5">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Probed Toolchain (cerberus_host_probe)
+                  </span>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {selectedEntry.profile.tools.map((t) => (
+                      <Badge
+                        key={t.name}
+                        variant="outline"
+                        className={`font-mono text-[11px] ${
+                          t.installed
+                            ? "border-success/40 bg-success/10 text-success"
+                            : "border-border text-muted-foreground opacity-60"
+                        }`}
+                      >
+                        {t.installed ? "✓" : "✕"} {t.name} {t.installed ? `v${t.version}` : "(absent)"}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 rounded-md border border-border/75 bg-muted/20 p-3.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+                    Supervised Services &amp; Units
+                  </h4>
+                  <Badge variant="secondary" className="font-mono text-[10px]">
+                    {selectedEntry.profile.units.filter((u) => u.state === "running").length}/
+                    {selectedEntry.profile.units.length} active
+                  </Badge>
+                </div>
+                <div className="flex flex-col divide-y divide-border/60">
+                  {selectedEntry.profile.units.map((u) => (
+                    <div key={u.name} className="flex items-center justify-between gap-2 py-1.5 text-xs">
+                      <div className="flex min-w-0 flex-col">
+                        <span className="truncate font-mono font-medium text-foreground">{u.name}</span>
+                        <span className="font-mono text-[10.5px] text-muted-foreground">
+                          PID {u.pid}
+                          {u.port ? ` · ${u.port}` : ""} · up {u.uptime}
+                        </span>
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={`font-mono text-[10px] ${
+                          u.state === "running"
+                            ? "border-success/40 bg-success/10 text-success"
+                            : u.state === "failed"
+                              ? "border-destructive/40 bg-destructive/10 text-destructive"
+                              : "border-border text-muted-foreground"
+                        }`}
+                      >
+                        {u.state}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="history" className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2 rounded-md border border-border/75 bg-muted/20 p-3.5">
+              <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+                Cerberus Probe &amp; State Event History
+              </h4>
+              <div className="flex flex-col gap-2">
+                {selectedEntry.profile.events.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="flex items-start justify-between gap-3 rounded-sm border border-border/60 bg-card/80 px-3 py-2 text-xs"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <Badge
+                        variant="outline"
+                        className={`mt-0.5 font-mono text-[10px] uppercase ${
+                          ev.kind === "alert"
+                            ? "border-warning/40 bg-warning/10 text-warning"
+                            : ev.kind === "probe"
+                              ? "border-primary/40 bg-primary/10 text-primary"
+                              : "border-border text-muted-foreground"
+                        }`}
+                      >
+                        {ev.kind}
+                      </Badge>
+                      <div>
+                        <p className="font-medium text-foreground">{ev.title}</p>
+                        <p className="text-muted-foreground">{ev.detail}</p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{time(ev.at) || ev.at}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+                Recent Health Samples (5-Minute Intervals · Last Hour)
+              </h4>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Bucket Time</TableHead>
+                    <TableHead>Samples</TableHead>
+                    <TableHead>CPU Est.</TableHead>
+                    <TableHead>1m Load</TableHead>
+                    <TableHead>Memory Used</TableHead>
+                    <TableHead>Disk Used</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {modalSamples.map((s) => (
+                    <TableRow key={s.id}>
+                      <TableCell className="font-mono text-xs">{time(s.at) || s.at}</TableCell>
+                      <TableCell className="font-mono text-xs">{s.count}</TableCell>
+                      <TableCell className="font-mono text-xs">{s.cpuPct}%</TableCell>
+                      <TableCell className="font-mono text-xs">{fmtNum(s.load1, 2)}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {fmtStorage(s.memUsed)} / {fmtStorage(s.memTot)} ({s.memPct}%)
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {fmtStorage(s.diskUsed)} / {fmtStorage(s.diskTot)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="logs" className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                {["ALL", "INFO", "WARN", "ERROR"].map((lvl) => (
+                  <Button
+                    key={lvl}
+                    size="xs"
+                    variant={logFilter === lvl ? "secondary" : "ghost"}
+                    className="h-6 px-2 font-mono text-[11px]"
+                    onClick={() => setLogFilter(lvl)}
+                  >
+                    {lvl}
+                  </Button>
+                ))}
+              </div>
+              <Input
+                value={logQuery}
+                onChange={(e) => setLogQuery(e.target.value)}
+                placeholder="Filter log lines by unit or message…"
+                className="h-7 w-64 font-mono text-xs"
+                aria-label="Filter host logs"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-background/95 p-3 font-mono text-xs">
+              {filteredLogs.map((l) => (
+                <div key={l.id} className="flex items-start gap-2.5 rounded-xs px-1.5 py-1 hover:bg-muted/40">
+                  <span className="shrink-0 text-muted-foreground">{l.ts}</span>
+                  <span
+                    className={`w-11 shrink-0 font-bold ${
+                      l.level === "ERROR" ? "text-destructive" : l.level === "WARN" ? "text-warning" : "text-primary"
+                    }`}
+                  >
+                    {l.level}
+                  </span>
+                  <span className="w-36 shrink-0 truncate text-chart-2">[{l.unit}]</span>
+                  <span className="min-w-0 flex-1 break-words text-foreground/90">{l.msg}</span>
+                </div>
+              ))}
+              {filteredLogs.length === 0 && (
+                <p className="py-4 text-center text-muted-foreground">No log entries match your filter.</p>
+              )}
+            </div>
+          </TabsContent>
+
+          <TabsContent value="agents" className="flex flex-col gap-3">
+            {data?.sessions_warning && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {data.sessions_warning}
+              </p>
+            )}
+            {(data?.unknown_host_sessions ?? 0) > 0 && (
+              <p className="text-xs text-muted-foreground">
+                {data?.unknown_host_sessions} active agent session(s) have unattributed host placement.
+              </p>
+            )}
+            {data?.sessions.map((s) => (
+              <SessionRowView key={`${s.kind}:${s.id}`} session={s} />
+            ))}
+            {(data?.sessions.length ?? 0) === 0 && (
+              <p className="py-4 text-sm text-muted-foreground">
+                No agents with an explicit host placement on {selectedEntry.host.name} were reported.
+              </p>
+            )}
+          </TabsContent>
+        </Tabs>
+      </div>
+    </div>
+  ) : null
+
+  const listContent = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-4">
       {error && (
         <div
           role="alert"
           className="flex items-center gap-2 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          <Icon name="triangle-exclamation-point" size={14} />
-          <span>{error} Displayed observations may be out of date.</span>
+          <MessageNotice tone="error">{error} Displayed observations may be out of date.</MessageNotice>
         </div>
       )}
 
@@ -1163,7 +1624,6 @@ export function Fleet({ win, desk, api }: ViewProps) {
 
       {data && (
         <>
-          {/* Fleet Summary Strip & Filter Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/80 bg-card/80 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2">
@@ -1235,15 +1695,14 @@ export function Fleet({ win, desk, api }: ViewProps) {
             <p className="font-mono text-xs text-warning">Inventory is capped at the first 100 machines.</p>
           )}
 
-          {/* Grid of Wider Server Cards */}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(26rem,1fr))] gap-4">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(24rem,1fr))] gap-4">
             {filteredHosts.map(({ host: h, profile }) => (
               <FleetServerCard
                 key={h.name}
                 host={h}
                 profile={profile}
                 selected={h.name === host}
-                onSelect={() => selectHost(h.name)}
+                onSelect={() => selectHost(h.name, false)}
               />
             ))}
           </div>
@@ -1253,454 +1712,35 @@ export function Fleet({ win, desk, api }: ViewProps) {
               {data.hosts.length === 0 ? "No machines reported by Cerberus." : "No machines match your current filter."}
             </p>
           )}
-
-          {/* Click-into Extended Cerberus Host Detail Modal */}
-          <Dialog open={!!selectedEntry} onOpenChange={(open) => !open && selectHost("")}>
-            <DialogContent className="flex max-h-[88vh] w-[min(64rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden overscroll-x-none p-0 sm:max-w-4xl lg:max-w-5xl">
-              {selectedEntry && (
-                <>
-                  {/* Modal Header */}
-                  <DialogHeader className="shrink-0 border-b border-border/80 bg-muted/30 px-5 py-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
-                      <div className="flex items-start gap-3.5">
-                        <ServerLineArt
-                          state={selectedEntry.host.state}
-                          stale={selectedEntry.host.stale}
-                          cpuPercent={selectedEntry.profile.cpuPercent}
-                          size="lg"
-                        />
-                        <div className="flex flex-col gap-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <DialogTitle className="font-mono text-base font-bold tracking-tight">
-                              {selectedEntry.host.name}
-                            </DialogTitle>
-                            <Badge variant="secondary" className="font-mono text-[10.5px] uppercase">
-                              {selectedEntry.host.role || "node"}
-                            </Badge>
-                            <Badge
-                              variant="outline"
-                              className={`font-mono text-[10.5px] ${
-                                selectedEntry.host.state === "online"
-                                  ? "border-success/40 bg-success/10 text-success"
-                                  : "border-destructive/40 bg-destructive/10 text-destructive"
-                              }`}
-                            >
-                              {selectedEntry.host.state}
-                            </Badge>
-                            {selectedEntry.host.stale && (
-                              <Badge
-                                variant="outline"
-                                className="border-warning/40 bg-warning/10 font-mono text-[10.5px] text-warning"
-                              >
-                                stale observation
-                              </Badge>
-                            )}
-                          </div>
-                          <DialogDescription className="text-xs text-muted-foreground">
-                            {selectedEntry.profile.label} · {selectedEntry.profile.chassis} ·{" "}
-                            {selectedEntry.profile.location}
-                          </DialogDescription>
-                          <div className="mt-1 flex flex-wrap items-center gap-3 font-mono text-[11px] text-muted-foreground">
-                            <span className="inline-flex items-center gap-1 text-foreground">
-                              <Icon name="clock" size={12} className="text-primary" />
-                              Uptime: {selectedEntry.profile.uptimeDays} days, {selectedEntry.profile.uptimeHours} hrs
-                            </span>
-                            <span>·</span>
-                            <span>Last seen: {time(selectedEntry.host.last_seen) || "just now"}</span>
-                            <span>·</span>
-                            <span>
-                              Provider: {selectedEntry.profile.provider} ({selectedEntry.profile.owner})
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {selectedEntry.profile.isMockEnriched && (
-                        <Badge
-                          variant="outline"
-                          className="border-chart-2/40 bg-chart-2/10 font-mono text-[10px] text-chart-2"
-                          title="Live Cerberus metrics supplemented with mock system/history/log details pending backend projection task"
-                        >
-                          Live Cerberus + Extended Mock Preview
-                        </Badge>
-                      )}
-                    </div>
-                  </DialogHeader>
-
-                  {/* Modal Body: Top 3 Expanded Resource Cards + Tabbed Deep Dive */}
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-5">
-                    {/* Top 3 Expanded Telemetry Cards */}
-                    <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-                      {/* CPU Detail Box */}
-                      <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-md border border-border/80 bg-card p-3.5">
-                        <div className="flex min-w-0 items-center justify-between gap-2">
-                          <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            CPU &amp; Load Average
-                          </span>
-                          <span className="shrink-0 font-mono text-sm font-bold text-primary">
-                            {selectedEntry.profile.cpuPercent}%
-                          </span>
-                        </div>
-                        <p className="truncate font-mono text-xs font-medium text-foreground">
-                          {selectedEntry.profile.cpuModel}
-                        </p>
-                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground">
-                          <span>{selectedEntry.profile.cpuCores} Logical Cores</span>
-                          <span>
-                            1m {fmtNum(selectedEntry.profile.load1, 2)} · 5m {fmtNum(selectedEntry.profile.load5, 2)} ·
-                            15m {fmtNum(selectedEntry.profile.load15, 2)}
-                          </span>
-                        </div>
-                        <SampleSparkBars
-                          values={modalSamples.map((s) => ({
-                            id: `cpu-${s.id}`,
-                            pct: s.cpuPct,
-                            label: `${time(s.at)}: ${s.cpuPct}% (load1 ${fmtNum(s.load1, 2)})`,
-                          }))}
-                        />
-                      </div>
-
-                      {/* Memory Detail Box */}
-                      <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-md border border-border/80 bg-card p-3.5">
-                        <div className="flex min-w-0 items-center justify-between gap-2">
-                          <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Memory Allocation
-                          </span>
-                          <span className="shrink-0 font-mono text-sm font-bold text-primary">
-                            {selectedEntry.profile.memPercent}%
-                          </span>
-                        </div>
-                        <p className="truncate font-mono text-xs font-medium text-foreground">
-                          {fmtStorage(selectedEntry.profile.memUsedBytes)} used of{" "}
-                          {fmtStorage(selectedEntry.profile.memTotalBytes)}
-                        </p>
-                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground">
-                          <span>
-                            Available:{" "}
-                            {fmtStorage(
-                              Math.max(0, selectedEntry.profile.memTotalBytes - selectedEntry.profile.memUsedBytes),
-                            )}
-                          </span>
-                          <span>Swap: 0.0 GiB</span>
-                        </div>
-                        <SampleSparkBars
-                          tone="success"
-                          values={modalSamples.map((s) => ({
-                            id: `mem-${s.id}`,
-                            pct: s.memPct,
-                            label: `${time(s.at)}: ${fmtStorage(s.memUsed)} / ${fmtStorage(s.memTot)} (${s.memPct}%)`,
-                          }))}
-                        />
-                      </div>
-
-                      {/* Storage Detail Box */}
-                      <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-md border border-border/80 bg-card p-3.5">
-                        <div className="flex min-w-0 items-center justify-between gap-2">
-                          <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Storage Volumes
-                          </span>
-                          <span className="shrink-0 font-mono text-sm font-bold text-primary">
-                            {selectedEntry.profile.diskPercent}%
-                          </span>
-                        </div>
-                        <div className="flex min-w-0 flex-col gap-2">
-                          {selectedEntry.profile.mounts.map((mnt) => (
-                            <div key={mnt.mount} className="flex min-w-0 flex-col gap-1">
-                              <div className="flex min-w-0 items-center justify-between gap-2 font-mono text-[11px]">
-                                <span className="truncate font-medium text-foreground">{mnt.mount}</span>
-                                <span className="shrink-0 text-muted-foreground">
-                                  {fmtStorage(mnt.usedBytes)} / {fmtStorage(mnt.totalBytes)} ({mnt.percent}%)
-                                </span>
-                              </div>
-                              <SegmentedMeter percent={mnt.percent} />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Tabbed Inspector: System Info | History & Samples | Logs | Agents */}
-                    <Tabs defaultValue="system" className="flex min-w-0 flex-col gap-3.5">
-                      <TabsList variant="line" className="w-full flex-wrap justify-start border-b border-border/70">
-                        <TabsTrigger value="system">System Information</TabsTrigger>
-                        <TabsTrigger value="history">History &amp; Samples ({modalSamples.length})</TabsTrigger>
-                        <TabsTrigger value="logs">
-                          System &amp; Probe Logs ({selectedEntry.profile.logs.length})
-                        </TabsTrigger>
-                        <TabsTrigger value="agents">Agents on Machine ({data.sessions.length})</TabsTrigger>
-                      </TabsList>
-
-                      {/* TAB 1: System Information, Probed Tools & Supervised Units */}
-                      <TabsContent value="system" className="flex min-w-0 flex-col gap-4">
-                        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                          {/* Hardware & OS Specs */}
-                          <div className="flex min-w-0 flex-col gap-2.5 overflow-hidden rounded-md border border-border/75 bg-muted/20 p-4">
-                            <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
-                              Hardware &amp; Kernel Profile
-                            </h4>
-                            <dl className="grid grid-cols-1 gap-x-4 gap-y-2.5 text-xs sm:grid-cols-2">
-                              <div className="min-w-0">
-                                <dt className="text-muted-foreground">Operating System</dt>
-                                <dd className="break-words font-mono font-medium text-foreground">
-                                  {selectedEntry.profile.os} ({selectedEntry.profile.osVersion})
-                                </dd>
-                              </div>
-                              <div className="min-w-0">
-                                <dt className="text-muted-foreground">Kernel &amp; Arch</dt>
-                                <dd className="break-words font-mono font-medium text-foreground">
-                                  {selectedEntry.profile.kernel} · {selectedEntry.profile.arch}
-                                </dd>
-                              </div>
-                              <div className="min-w-0 sm:col-span-2">
-                                <dt className="text-muted-foreground">Processor</dt>
-                                <dd className="break-words font-mono font-medium text-foreground">
-                                  {selectedEntry.profile.cpuModel}
-                                </dd>
-                              </div>
-                              <div className="min-w-0 sm:col-span-2">
-                                <dt className="text-muted-foreground">GPU / Accelerator</dt>
-                                <dd className="break-words font-mono font-medium text-foreground">
-                                  {selectedEntry.profile.gpuLabel}
-                                </dd>
-                              </div>
-                              <div className="min-w-0">
-                                <dt className="text-muted-foreground">Primary Mount</dt>
-                                <dd className="break-words font-mono font-medium text-foreground">
-                                  {selectedEntry.profile.primaryMount} (
-                                  {fmtStorage(
-                                    selectedEntry.profile.diskTotalBytes - selectedEntry.profile.diskUsedBytes,
-                                  )}{" "}
-                                  free)
-                                </dd>
-                              </div>
-                              <div className="min-w-0">
-                                <dt className="text-muted-foreground">Continuous Uptime</dt>
-                                <dd className="break-words font-mono font-medium text-foreground">
-                                  {selectedEntry.profile.uptimeDays}d {selectedEntry.profile.uptimeHours}h (
-                                  {selectedEntry.profile.uptimeSeconds.toLocaleString()}s)
-                                </dd>
-                              </div>
-                            </dl>
-
-                            <div className="mt-2 border-t border-border/60 pt-2.5">
-                              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                Probed Toolchain (cerberus_host_probe)
-                              </span>
-                              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                {selectedEntry.profile.tools.map((t) => (
-                                  <Badge
-                                    key={t.name}
-                                    variant="outline"
-                                    className={`font-mono text-[11px] ${
-                                      t.installed
-                                        ? "border-success/40 bg-success/10 text-success"
-                                        : "border-border text-muted-foreground opacity-60"
-                                    }`}
-                                  >
-                                    {t.installed ? "✓" : "✕"} {t.name} {t.installed ? `v${t.version}` : "(absent)"}
-                                  </Badge>
-                                ))}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Supervised Units & Daemons */}
-                          <div className="flex flex-col gap-2 rounded-md border border-border/75 bg-muted/20 p-3.5">
-                            <div className="flex items-center justify-between">
-                              <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
-                                Supervised Services &amp; Units
-                              </h4>
-                              <Badge variant="secondary" className="font-mono text-[10px]">
-                                {selectedEntry.profile.units.filter((u) => u.state === "running").length}/
-                                {selectedEntry.profile.units.length} active
-                              </Badge>
-                            </div>
-                            <div className="flex flex-col divide-y divide-border/60">
-                              {selectedEntry.profile.units.map((u) => (
-                                <div key={u.name} className="flex items-center justify-between gap-2 py-1.5 text-xs">
-                                  <div className="flex min-w-0 flex-col">
-                                    <span className="truncate font-mono font-medium text-foreground">{u.name}</span>
-                                    <span className="font-mono text-[10.5px] text-muted-foreground">
-                                      PID {u.pid}
-                                      {u.port ? ` · ${u.port}` : ""} · up {u.uptime}
-                                    </span>
-                                  </div>
-                                  <Badge
-                                    variant="outline"
-                                    className={`font-mono text-[10px] ${
-                                      u.state === "running"
-                                        ? "border-success/40 bg-success/10 text-success"
-                                        : u.state === "failed"
-                                          ? "border-destructive/40 bg-destructive/10 text-destructive"
-                                          : "border-border text-muted-foreground"
-                                    }`}
-                                  >
-                                    {u.state}
-                                  </Badge>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      </TabsContent>
-
-                      {/* TAB 2: History & 5-Minute Health Samples */}
-                      <TabsContent value="history" className="flex flex-col gap-4">
-                        {/* Cerberus Probe & State Event Timeline */}
-                        <div className="flex flex-col gap-2 rounded-md border border-border/75 bg-muted/20 p-3.5">
-                          <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
-                            Cerberus Probe &amp; State Event History
-                          </h4>
-                          <div className="flex flex-col gap-2">
-                            {selectedEntry.profile.events.map((ev) => (
-                              <div
-                                key={ev.id}
-                                className="flex items-start justify-between gap-3 rounded-sm border border-border/60 bg-card/80 px-3 py-2 text-xs"
-                              >
-                                <div className="flex items-start gap-2.5">
-                                  <Badge
-                                    variant="outline"
-                                    className={`mt-0.5 font-mono text-[10px] uppercase ${
-                                      ev.kind === "alert"
-                                        ? "border-warning/40 bg-warning/10 text-warning"
-                                        : ev.kind === "probe"
-                                          ? "border-primary/40 bg-primary/10 text-primary"
-                                          : "border-border text-muted-foreground"
-                                    }`}
-                                  >
-                                    {ev.kind}
-                                  </Badge>
-                                  <div>
-                                    <p className="font-medium text-foreground">{ev.title}</p>
-                                    <p className="text-muted-foreground">{ev.detail}</p>
-                                  </div>
-                                </div>
-                                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                                  {time(ev.at) || ev.at}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* 5-Minute Health Rollup Samples Table */}
-                        <div className="flex flex-col gap-2">
-                          <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
-                            Recent Health Samples (5-Minute Intervals · Last Hour)
-                          </h4>
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead>Bucket Time</TableHead>
-                                <TableHead>Samples</TableHead>
-                                <TableHead>CPU Est.</TableHead>
-                                <TableHead>1m Load</TableHead>
-                                <TableHead>Memory Used</TableHead>
-                                <TableHead>Disk Used</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {modalSamples.map((s) => (
-                                <TableRow key={s.id}>
-                                  <TableCell className="font-mono text-xs">{time(s.at) || s.at}</TableCell>
-                                  <TableCell className="font-mono text-xs">{s.count}</TableCell>
-                                  <TableCell className="font-mono text-xs">{s.cpuPct}%</TableCell>
-                                  <TableCell className="font-mono text-xs">{fmtNum(s.load1, 2)}</TableCell>
-                                  <TableCell className="font-mono text-xs">
-                                    {fmtStorage(s.memUsed)} / {fmtStorage(s.memTot)} ({s.memPct}%)
-                                  </TableCell>
-                                  <TableCell className="font-mono text-xs">
-                                    {fmtStorage(s.diskUsed)} / {fmtStorage(s.diskTot)}
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      </TabsContent>
-
-                      {/* TAB 3: Host & Cerberus Logs */}
-                      <TabsContent value="logs" className="flex flex-col gap-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-1">
-                            {["ALL", "INFO", "WARN", "ERROR"].map((lvl) => (
-                              <Button
-                                key={lvl}
-                                size="xs"
-                                variant={logFilter === lvl ? "secondary" : "ghost"}
-                                className="h-6 px-2 font-mono text-[11px]"
-                                onClick={() => setLogFilter(lvl)}
-                              >
-                                {lvl}
-                              </Button>
-                            ))}
-                          </div>
-                          <Input
-                            value={logQuery}
-                            onChange={(e) => setLogQuery(e.target.value)}
-                            placeholder="Filter log lines by unit or message…"
-                            className="h-7 w-64 font-mono text-xs"
-                            aria-label="Filter host logs"
-                          />
-                        </div>
-
-                        <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-background/95 p-3 font-mono text-xs">
-                          {filteredLogs.map((l) => (
-                            <div
-                              key={l.id}
-                              className="flex items-start gap-2.5 rounded-xs px-1.5 py-1 hover:bg-muted/40"
-                            >
-                              <span className="shrink-0 text-muted-foreground">{l.ts}</span>
-                              <span
-                                className={`w-11 shrink-0 font-bold ${
-                                  l.level === "ERROR"
-                                    ? "text-destructive"
-                                    : l.level === "WARN"
-                                      ? "text-warning"
-                                      : "text-primary"
-                                }`}
-                              >
-                                {l.level}
-                              </span>
-                              <span className="w-36 shrink-0 truncate text-chart-2">[{l.unit}]</span>
-                              <span className="min-w-0 flex-1 break-words text-foreground/90">{l.msg}</span>
-                            </div>
-                          ))}
-                          {filteredLogs.length === 0 && (
-                            <p className="py-4 text-center text-muted-foreground">No log entries match your filter.</p>
-                          )}
-                        </div>
-                      </TabsContent>
-
-                      {/* TAB 4: Agents on Machine */}
-                      <TabsContent value="agents" className="flex flex-col gap-3">
-                        {data.sessions_warning && (
-                          <p role="status" className="text-xs text-muted-foreground">
-                            {data.sessions_warning}
-                          </p>
-                        )}
-                        {data.unknown_host_sessions > 0 && (
-                          <p className="text-xs text-muted-foreground">
-                            {data.unknown_host_sessions} active agent session(s) have unattributed host placement.
-                          </p>
-                        )}
-                        {data.sessions.map((s) => (
-                          <SessionRowView key={`${s.kind}:${s.id}`} session={s} />
-                        ))}
-                        {data.sessions.length === 0 && (
-                          <p className="py-4 text-sm text-muted-foreground">
-                            No agents with an explicit host placement on {selectedEntry.host.name} were reported.
-                          </p>
-                        )}
-                      </TabsContent>
-                    </Tabs>
-                  </div>
-                </>
-              )}
-            </DialogContent>
-          </Dialog>
         </>
       )}
     </div>
+  )
+
+  return (
+    <WindowStage
+      list={listContent}
+      listWidthClass="md:w-[50%] lg:w-[52%]"
+      aside={!isPage ? detailContent : undefined}
+      page={isPage ? detailContent : undefined}
+      onEscape={() => {
+        if (isPage && selectedEntry) {
+          selectHost(selectedEntry.host.name, false)
+          return true
+        }
+        if (selectedEntry) {
+          selectHost("", false)
+          return true
+        }
+        return false
+      }}
+      onEnter={() => {
+        if (selectedEntry && !isPage) {
+          selectHost(selectedEntry.host.name, true)
+          return true
+        }
+        return false
+      }}
+    />
   )
 }

@@ -1,9 +1,16 @@
-import { Icon, ObjectActionsMenu, type ViewProps } from "@hollis-labs/surface-page/sdk"
+import {
+  Icon,
+  isOwnerTyping,
+  ObjectActionsMenu,
+  type ViewProps,
+  WindowPaneHeader,
+  WindowStage,
+} from "@hollis-labs/surface-page/sdk"
 import { useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { MessageNotice } from "@/components/ui/message"
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { age, message, time } from "./api"
@@ -699,7 +706,7 @@ function UsageMeterCard({ card: c, selected, onSelect }: { card: UsageCard; sele
               <span className="truncate">{c.title}</span>
             </Button>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
               <Badge
                 variant="outline"
                 className="h-4.5 border-border/80 bg-muted/40 px-1.5 py-0 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground"
@@ -707,6 +714,14 @@ function UsageMeterCard({ card: c, selected, onSelect }: { card: UsageCard; sele
                 {c.kind}
               </Badge>
               <StatusBadge status={c.status} />
+              <ObjectActionsMenu
+                obj={{
+                  kind: "ops.usage",
+                  id: c.id,
+                  title: c.title,
+                  subtitle: `${c.kind} · ${STATUS[c.status]?.label ?? c.status}`,
+                }}
+              />
             </div>
           </div>
 
@@ -808,6 +823,7 @@ function UsageMeterCard({ card: c, selected, onSelect }: { card: UsageCard; sele
 
 export function Usage({ win, desk, api }: ViewProps) {
   const source = typeof win.args.source === "string" ? win.args.source : ""
+  const isPage = win.args.source_page === true
   const [data, setData] = useState<UsageData | null>(null)
   const [error, setError] = useState("")
   const [kindFilter, setKindFilter] = useState<string>("all")
@@ -838,12 +854,17 @@ export function Usage({ win, desk, api }: ViewProps) {
     }
   }, [api, source])
 
-  const selectSource = (nextSource: string) => {
+  const selectSource = (nextSource: string, nextPage?: boolean) => {
     const nextArgs = { ...win.args }
     if (nextSource) {
       nextArgs.source = nextSource
     } else {
       delete nextArgs.source
+    }
+    if (nextPage) {
+      nextArgs.source_page = true
+    } else {
+      delete nextArgs.source_page
     }
     void desk.setArgs(win.id, nextArgs)
   }
@@ -891,15 +912,94 @@ export function Usage({ win, desk, api }: ViewProps) {
     })
   }, [cards, kindFilter, search])
 
-  return (
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isOwnerTyping(e) || filteredCards.length === 0) return
+      if (e.key === "j" || e.key === "ArrowDown") {
+        e.preventDefault()
+        const idx = selected ? filteredCards.findIndex((c) => c.id === selected.id) : -1
+        const next = filteredCards[Math.min(idx + 1, filteredCards.length - 1)]
+        if (next) selectSource(next.id, isPage)
+      } else if (e.key === "k" || e.key === "ArrowUp") {
+        e.preventDefault()
+        const idx = selected ? filteredCards.findIndex((c) => c.id === selected.id) : 1
+        const prev = filteredCards[Math.max(idx - 1, 0)]
+        if (prev) selectSource(prev.id, isPage)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  })
+
+  const detailContent = selected ? (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <WindowPaneHeader
+        title={`${selected.title} (${selected.id})`}
+        icon="gauge"
+        onBack={isPage ? () => selectSource(selected.id, false) : undefined}
+        onExpand={!isPage ? () => selectSource(selected.id, true) : undefined}
+        onClose={() => selectSource("", false)}
+        actions={
+          <ObjectActionsMenu
+            showQuickRow
+            obj={{
+              kind: "ops.usage",
+              id: selected.id,
+              title: selected.title,
+              subtitle: `${selected.kind} · ${STATUS[selected.status]?.label ?? selected.status}`,
+            }}
+          />
+        }
+      />
+      <div className="shrink-0 border-b border-border/80 bg-muted/30 px-4 py-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <UsageLineArt kind={selected.kind} status={selected.status} size="lg" />
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-sm font-bold tracking-tight">{selected.title}</span>
+                <Badge variant="secondary" className="font-mono text-[10.5px] uppercase">
+                  {selected.kind}
+                </Badge>
+                <StatusBadge status={selected.status} />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {selected.summary || selected.gap || `Usage telemetry for ${selected.title}`}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-4 text-sm">
+        <section aria-label={`${selected.title} details`} className="flex flex-col gap-4">
+          {selected.summary && (
+            <div className="rounded-md border border-border/70 bg-muted/30 px-3.5 py-2.5 text-xs text-foreground/90 leading-relaxed">
+              {selected.summary}
+            </div>
+          )}
+          {data?.detail?.windows ? (
+            <RouterDetail d={data.detail} />
+          ) : data?.detail && (data.detail.spend || data.detail.recent || data.detail.notes) ? (
+            <SpendDetail d={data.detail} />
+          ) : (
+            <div className="rounded-md border border-border/70 bg-muted/25 p-4 text-xs text-muted-foreground leading-relaxed">
+              {selected.gap || "No details for this source."}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  ) : null
+
+  const listContent = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-4">
       {error && (
         <div
           role="alert"
           className="flex items-center gap-2 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          <Icon name="triangle-exclamation-point" size={14} />
-          <span>{error} Displayed usage may be out of date.</span>
+          <MessageNotice tone="error">{error} Displayed usage may be out of date.</MessageNotice>
         </div>
       )}
 
@@ -911,7 +1011,6 @@ export function Usage({ win, desk, api }: ViewProps) {
 
       {data && (
         <>
-          {/* Summary Link Card to Dedicated Usage Monitor Module (Station Usage Monitor v1) */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-xs">
             <div className="flex items-start gap-3">
               <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-sm border border-primary/40 bg-primary/15 text-primary">
@@ -957,7 +1056,6 @@ export function Usage({ win, desk, api }: ViewProps) {
             </div>
           </div>
 
-          {/* Top Telemetry Summary Header & Filter Strip */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/80 bg-card/80 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2.5">
@@ -1041,77 +1139,45 @@ export function Usage({ win, desk, api }: ViewProps) {
             </p>
           )}
 
-          {/* Grid of Usage & Quota Cards */}
           <div className="grid grid-cols-[repeat(auto-fill,minmax(24rem,1fr))] gap-4">
             {filteredCards.map((c) => (
               <UsageMeterCard
                 key={c.id}
                 card={c}
                 selected={c.id === source}
-                onSelect={() => selectSource(c.id === source ? "" : c.id)}
+                onSelect={() => selectSource(c.id === source ? "" : c.id, false)}
               />
             ))}
           </div>
-
-          {/* Click-Into Usage Source Detail Modal */}
-          <Dialog open={!!selected} onOpenChange={(open) => !open && selectSource("")}>
-            <DialogContent className="flex max-h-[88vh] w-[min(60rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden overscroll-x-none p-0 sm:max-w-4xl lg:max-w-5xl">
-              {selected && (
-                <>
-                  <DialogHeader className="shrink-0 border-b border-border/80 bg-muted/30 px-5 py-3.5 pr-10">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="flex items-start gap-3.5">
-                        <UsageLineArt kind={selected.kind} status={selected.status} size="lg" />
-                        <div className="flex flex-col gap-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <DialogTitle className="font-mono text-base font-bold tracking-tight">
-                              {selected.title}
-                            </DialogTitle>
-                            <Badge variant="secondary" className="font-mono text-[10.5px] uppercase">
-                              {selected.kind}
-                            </Badge>
-                            <StatusBadge status={selected.status} />
-                          </div>
-                          <DialogDescription className="text-xs text-muted-foreground">
-                            {selected.summary || selected.gap || `Usage telemetry for ${selected.title}`}
-                          </DialogDescription>
-                        </div>
-                      </div>
-                      <ObjectActionsMenu
-                        object={{
-                          kind: "ops.usage",
-                          id: selected.id,
-                          title: selected.title,
-                          subtitle: `${selected.kind} · ${STATUS[selected.status]?.label ?? selected.status}`,
-                        }}
-                      />
-                    </div>
-                  </DialogHeader>
-
-                  <div className="mx-auto flex min-h-0 w-[90%] flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none py-4 text-sm">
-                    <section aria-label={`${selected.title} details`} className="flex flex-col gap-4">
-                      {selected.summary && (
-                        <div className="rounded-md border border-border/70 bg-muted/30 px-3.5 py-2.5 text-xs text-foreground/90 leading-relaxed">
-                          {selected.summary}
-                        </div>
-                      )}
-                      {data.detail?.windows ? (
-                        <RouterDetail d={data.detail} />
-                      ) : data.detail && (data.detail.spend || data.detail.recent || data.detail.notes) ? (
-                        <SpendDetail d={data.detail} />
-                      ) : (
-                        <div className="rounded-md border border-border/70 bg-muted/25 p-4 text-xs text-muted-foreground leading-relaxed">
-                          {selected.gap || "No details for this source."}
-                        </div>
-                      )}
-                    </section>
-                  </div>
-                </>
-              )}
-            </DialogContent>
-          </Dialog>
         </>
       )}
     </div>
+  )
+
+  return (
+    <WindowStage
+      list={listContent}
+      listWidthClass="md:w-[50%] lg:w-[52%]"
+      aside={!isPage ? detailContent : undefined}
+      page={isPage ? detailContent : undefined}
+      onEscape={() => {
+        if (isPage && selected) {
+          selectSource(selected.id, false)
+          return true
+        }
+        if (selected) {
+          selectSource("", false)
+          return true
+        }
+        return false
+      }}
+      onEnter={() => {
+        if (selected && !isPage) {
+          selectSource(selected.id, true)
+          return true
+        }
+        return false
+      }}
+    />
   )
 }
