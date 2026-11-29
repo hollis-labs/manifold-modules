@@ -953,6 +953,13 @@ export function DropPadOverlay({
               }
         }
         onPointerDown={(e) => startDragMove(e, true)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return
+          event.preventDefault()
+          event.stopPropagation()
+          updatePlace((prev) => ({ ...prev, hidden: false, open: true }))
+          setPendingFocus(true)
+        }}
         onClick={(event) => {
           // Pointer dragging is handled on pointerup; keyboard activation emits detail 0.
           if (narrow || event.detail === 0) {
