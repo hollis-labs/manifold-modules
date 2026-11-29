@@ -24,11 +24,14 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { Item, ItemGroup } from "@/components/ui/item"
 import { Markdown } from "@/components/ui/markdown"
+import { MetaLine } from "@/components/ui/meta-line"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ViewHeader } from "@/components/ui/view-header"
 import { KnowledgeGraphCanvas, RegistryKindLineArt } from "./emblems"
 import {
   ago,
@@ -100,7 +103,7 @@ function ObjectLinkChip({
         variant="ghost"
         onClick={() => onNavigate(cleanId)}
         title={`${humanName} (registry:${cleanId}) — Click to open record`}
-        className="h-5 max-w-full min-w-0 justify-start gap-1 rounded border border-border/60 bg-background/60 px-1.5 py-0 text-xs font-medium text-foreground hover:border-cyan-500/50 hover:bg-cyan-500/10 hover:text-cyan-200"
+        className="max-w-full min-w-0 justify-start gap-1"
       >
         <span
           className={`size-1.5 shrink-0 rounded-full ${meta.tone.includes("cyan") ? "bg-cyan-400" : meta.tone.includes("emerald") ? "bg-emerald-400" : meta.tone.includes("amber") ? "bg-amber-400" : "bg-violet-400"}`}
@@ -112,7 +115,7 @@ function ObjectLinkChip({
 
   return (
     <span
-      className="inline-block max-w-full min-w-0 truncate rounded border border-border/50 bg-background/40 px-1.5 py-0.5 text-xs font-medium text-foreground"
+      className="inline-block max-w-full min-w-0 truncate rounded border border-border/50 bg-background/40 px-1.5 py-0.5 type-chrome text-foreground"
       title={id}
     >
       {humanName}
@@ -158,32 +161,27 @@ function KnowledgeExplorerRail({
   }, [overview.kinds])
 
   return (
-    <aside className="flex h-full min-h-0 w-72 shrink-0 flex-col overflow-hidden border-r border-border/70 bg-card/20">
+    <aside className="flex h-96 min-h-0 w-full shrink-0 flex-col overflow-hidden border-b md:h-full md:w-72 md:border-b-0 md:border-r border-border/70 bg-card/20">
       {/* Domain Ontology Clusters (Scrollable so all 4 clusters are always accessible) */}
       <div className="flex shrink-0 flex-col gap-1.5 border-b border-border/70 p-2">
         <div className="flex items-center justify-between px-1">
           <Button
             size="xs"
             variant="ghost"
-            className="h-5 gap-1 px-1 font-mono text-[10px] font-semibold tracking-wider text-muted-foreground uppercase hover:text-foreground"
+            className="gap-1 tracking-wider uppercase"
             onClick={() => setDomainsCollapsed((c) => !c)}
             title={domainsCollapsed ? "Expand Knowledge Domains" : "Collapse Knowledge Domains"}
           >
             <Icon name={domainsCollapsed ? "chevron-right" : "chevron-down"} className="size-3" />
             Knowledge Domains ({DOMAIN_CLUSTERS.length})
           </Button>
-          <Button
-            size="xs"
-            variant={kind === "" ? "secondary" : "ghost"}
-            className="h-5 px-2 font-mono text-[10px]"
-            onClick={() => onSelectKind("")}
-          >
+          <Button size="xs" variant={kind === "" ? "secondary" : "ghost"} onClick={() => onSelectKind("")}>
             All ({overview.total})
           </Button>
         </div>
 
         {!domainsCollapsed ? (
-          <div className="flex max-h-60 flex-col gap-1.5 overflow-y-auto overscroll-y-contain pr-0.5">
+          <div className="flex max-h-24 flex-col md:max-h-60 gap-1.5 overflow-y-auto overscroll-y-contain pr-0.5">
             {DOMAIN_CLUSTERS.map((cluster) => (
               <div
                 key={cluster.id}
@@ -191,7 +189,7 @@ function KnowledgeExplorerRail({
               >
                 <div className="flex items-center gap-1.5 px-0.5">
                   <Icon name={cluster.icon} className="size-3 shrink-0 text-muted-foreground" />
-                  <span className="truncate text-[11px] font-semibold text-foreground">{cluster.title}</span>
+                  <span className="truncate type-label text-foreground">{cluster.title}</span>
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {cluster.kinds.map((k) => {
@@ -203,14 +201,14 @@ function KnowledgeExplorerRail({
                         key={k}
                         size="xs"
                         variant={active ? "secondary" : "ghost"}
-                        className={`h-5 gap-1 px-1.5 font-mono text-[10px] ${
+                        className={`h-5 gap-1 px-1.5  ${
                           active ? "border border-cyan-500/40 bg-cyan-500/15 text-cyan-200" : "text-muted-foreground"
                         }`}
                         onClick={() => onSelectKind(active ? "" : k)}
                         title={`${meta.plural}: ${meta.description}`}
                       >
                         <span>{meta.label}</span>
-                        <span className="rounded bg-muted/60 px-1 text-[9px]">{count}</span>
+                        <span className="rounded bg-muted/60 px-1 type-meta">{count}</span>
                       </Button>
                     )
                   })}
@@ -224,14 +222,13 @@ function KnowledgeExplorerRail({
       {/* Record Filter & Search */}
       <div className="flex shrink-0 flex-col gap-1.5 border-b border-border/70 p-2">
         <div className="flex items-center justify-between">
-          <span className="font-mono text-[11px] font-semibold text-foreground uppercase">
+          <span className="type-label text-foreground uppercase">
             {kind ? getKindMeta(kind).plural : "Catalog Index"} ({records.length})
           </span>
           {kind ? (
             <Button
               size="xs"
               variant="ghost"
-              className="h-5 px-1.5 text-[11px] text-muted-foreground hover:text-cyan-300"
               onClick={() => onOpenSchema(kind)}
               title={`View ${kind} schema & ontology`}
             >
@@ -244,11 +241,11 @@ function KnowledgeExplorerRail({
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={kind ? `Filter ${getKindMeta(kind).plural.toLowerCase()}…` : "Filter catalog…"}
-            className="h-7 text-xs"
+            controlSize="xs"
             aria-label="Filter records"
           />
           <Select value={lifecycle} onValueChange={(v) => onLifecycleChange(String(v ?? ANY))}>
-            <SelectTrigger size="sm" aria-label="Status filter" className="h-7 w-24 shrink-0 text-[11px]">
+            <SelectTrigger size="sm" aria-label="Status filter" className="w-24 shrink-0">
               <SelectValue>{(v: string) => (v === ANY ? "Status" : v)}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -270,7 +267,7 @@ function KnowledgeExplorerRail({
             <Spinner />
           </div>
         ) : records.length === 0 ? (
-          <div className="flex h-32 flex-col items-center justify-center gap-1 p-3 text-center text-xs text-muted-foreground">
+          <div className="flex h-32 flex-col items-center justify-center gap-1 p-3 text-center type-chrome text-muted-foreground">
             <span>No matching records in this filter.</span>
             {kind || search || lifecycle !== ANY ? (
               <Button
@@ -287,7 +284,7 @@ function KnowledgeExplorerRail({
             ) : null}
           </div>
         ) : (
-          <div className="flex flex-col gap-1">
+          <ItemGroup density="dense">
             {records.map((r) => {
               const selected = r.id === selectedId
               const meta = getKindMeta(r.kind)
@@ -302,46 +299,40 @@ function KnowledgeExplorerRail({
                       ? "bg-rose-400"
                       : "bg-slate-400"
               return (
-                <Button
+                <Item
+                  as="button"
+                  size="dense"
+                  selected={selected}
                   key={r.id}
-                  variant="ghost"
                   onClick={() => onSelectRecord(r)}
-                  className={`h-auto w-full flex-col items-start justify-start gap-1 overflow-hidden rounded-md border px-2.5 py-2 text-left transition-all ${
-                    selected
-                      ? "border-cyan-500/50 bg-cyan-500/12 shadow-[inset_2px_0_0_#22d3ee]"
-                      : "border-transparent hover:border-border/60 hover:bg-muted/30"
-                  }`}
+                  className="w-full flex-col items-start gap-1 overflow-hidden text-left"
                 >
                   <div className="flex w-full min-w-0 items-center justify-between gap-1.5">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span className={`size-1.5 shrink-0 rounded-full ${dotColor}`} />
-                      <span className="truncate text-xs font-semibold text-foreground">{displayTitle}</span>
+                      <span className="truncate type-chrome text-foreground">{displayTitle}</span>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       {r.isLocalOverlay ? (
                         <span className="size-1.5 rounded-full bg-cyan-400" title="Modified in local overlay" />
                       ) : null}
                       {r.edges > 0 ? (
-                        <span className="rounded bg-muted/70 px-1 font-mono text-[10px] text-muted-foreground">
-                          {r.edges}
-                        </span>
+                        <span className="rounded bg-muted/70 px-1 type-meta text-muted-foreground">{r.edges}</span>
                       ) : null}
                     </div>
                   </div>
-                  <div className="flex w-full min-w-0 items-center justify-between gap-1 text-[10px] text-muted-foreground">
+                  <div className="flex w-full min-w-0 items-center justify-between gap-1 type-body text-muted-foreground">
                     <span className="truncate">{r.summary || r.id}</span>
                     {!kind ? (
-                      <span className={`shrink-0 rounded border px-1 py-0 font-mono text-[9px] ${meta.tone}`}>
-                        {meta.label}
-                      </span>
+                      <span className={`shrink-0 rounded border px-1 py-0 type-meta ${meta.tone}`}>{meta.label}</span>
                     ) : ownerHuman ? (
-                      <span className="max-w-24 shrink-0 truncate text-[10px]">{ownerHuman}</span>
+                      <span className="max-w-24 shrink-0 truncate type-meta">{ownerHuman}</span>
                     ) : null}
                   </div>
-                </Button>
+                </Item>
               )
             })}
-          </div>
+          </ItemGroup>
         )}
       </div>
     </aside>
@@ -511,28 +502,28 @@ function WikiDossierView({
   const pendingReview = b.review?.queue_state === "pending"
 
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none">
+    <div className="min-h-0 min-w-0 shrink-0 overflow-x-hidden overscroll-x-none md:flex-1 md:overflow-y-auto">
       <div className="mx-auto flex w-[92%] max-w-6xl min-w-0 flex-col gap-6 overflow-x-hidden py-5">
         {/* 1. Breadcrumb, Back Navigation & Provenance Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5 type-chrome text-muted-foreground">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {canGoBack ? (
               <Button
                 size="xs"
                 variant="outline"
                 onClick={onGoBack}
-                className="mr-1 h-6 gap-1 border-cyan-500/40 bg-cyan-500/10 px-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
+                className="mr-1 gap-1"
                 title={backTargetName ? `Back to ${backTargetName}` : "Go back to previous record"}
               >
                 <Icon name="arrow-left" className="size-3" />
                 <span>Back{backTargetName ? ` to ${backTargetName}` : ""}</span>
               </Button>
             ) : null}
-            <Badge variant="outline" className={`font-mono text-[10px] ${domainCluster.badgeClass}`}>
+            <Badge variant="outline" className={`  ${domainCluster.badgeClass}`}>
               {domainCluster.title}
             </Badge>
             <span>›</span>
-            <Badge variant="outline" className={`font-mono text-[10px] ${meta.tone}`}>
+            <Badge variant="outline" className={`  ${meta.tone}`}>
               {meta.label}
             </Badge>
             {b.owner ? (
@@ -545,7 +536,7 @@ function WikiDossierView({
               </>
             ) : null}
             <span>›</span>
-            <span className="truncate font-mono text-xs text-muted-foreground" title={`registry:${b.id}`}>
+            <span className="truncate type-chrome text-muted-foreground" title={`registry:${b.id}`}>
               {humanRecordTitle}
             </span>
           </div>
@@ -554,7 +545,8 @@ function WikiDossierView({
             {wiki.verifiedBy ? (
               <Badge
                 variant="outline"
-                className="border-emerald-500/30 bg-emerald-500/10 font-mono text-[10px] text-emerald-300"
+                size="xs"
+                tone="success"
                 title={`Verified by ${wiki.verifiedBy} (${wiki.verificationScope ?? "source_attestation"})`}
               >
                 <Icon name="shield-check" className="mr-1 size-3" />
@@ -564,13 +556,14 @@ function WikiDossierView({
             {b.isLocalOverlay ? (
               <Badge
                 variant="outline"
-                className="border-cyan-500/40 bg-cyan-500/10 font-mono text-[10px] text-cyan-300"
+                size="xs"
+                tone="info"
                 title="Local inline edits active (backed by local overlay; backend write API tracked in CW-20261121-0178)"
               >
                 Local Wiki Overlay
               </Badge>
             ) : null}
-            <span className="font-mono text-[11px]" title={b.updated_at}>
+            <span className="type-label" title={b.updated_at}>
               Updated {ago(b.updated_at)}
             </span>
           </div>
@@ -587,11 +580,11 @@ function WikiDossierView({
                     <Input
                       value={draftName}
                       onChange={(e) => setDraftName(e.target.value)}
-                      className="h-8 max-w-md text-base font-bold"
+                      className="max-w-md"
                       placeholder="Record title"
                     />
                     <Select value={draftLifecycle} onValueChange={(v) => v && setDraftLifecycle(String(v))}>
-                      <SelectTrigger size="sm" aria-label="Lifecycle" className="h-8 w-36">
+                      <SelectTrigger size="sm" aria-label="Lifecycle" className="w-36">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -606,43 +599,42 @@ function WikiDossierView({
                   <Input
                     value={draftSummary}
                     onChange={(e) => setDraftSummary(e.target.value)}
-                    className="h-8 text-xs"
                     placeholder="Concise summary and operational role…"
                   />
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="flex flex-col gap-0.5">
-                      <span className="font-mono text-[10px] text-muted-foreground uppercase">Owner URN</span>
+                      <span className="type-meta text-muted-foreground uppercase">Owner URN</span>
                       <Input
                         value={draftOwner}
                         onChange={(e) => setDraftOwner(e.target.value)}
-                        className="h-7 font-mono text-xs"
+                        controlSize="xs"
                         placeholder="agency:hollis-labs"
                       />
                     </div>
                     <div className="flex flex-col gap-0.5">
-                      <span className="font-mono text-[10px] text-muted-foreground uppercase">Operator Agent</span>
+                      <span className="type-meta text-muted-foreground uppercase">Operator Agent</span>
                       <Input
                         value={draftOperator}
                         onChange={(e) => setDraftOperator(e.target.value)}
-                        className="h-7 font-mono text-xs"
+                        controlSize="xs"
                         placeholder="agent:surface-lead"
                       />
                     </div>
                     <div className="flex flex-col gap-0.5">
-                      <span className="font-mono text-[10px] text-muted-foreground uppercase">Repo / Endpoint</span>
+                      <span className="type-meta text-muted-foreground uppercase">Repo / Endpoint</span>
                       <Input
                         value={draftRepo}
                         onChange={(e) => setDraftRepo(e.target.value)}
-                        className="h-7 font-mono text-xs"
+                        controlSize="xs"
                         placeholder="hollis-labs/surface"
                       />
                     </div>
                     <div className="flex flex-col gap-0.5">
-                      <span className="font-mono text-[10px] text-muted-foreground uppercase">Torque Project ID</span>
+                      <span className="type-meta text-muted-foreground uppercase">Torque Project ID</span>
                       <Input
                         value={draftTorquePrj}
                         onChange={(e) => setDraftTorquePrj(e.target.value)}
-                        className="h-7 font-mono text-xs"
+                        controlSize="xs"
                         placeholder="PRJ-20261118-0001"
                       />
                     </div>
@@ -660,21 +652,19 @@ function WikiDossierView({
               ) : (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-xl font-bold tracking-tight text-foreground">{humanRecordTitle}</h1>
+                    <h1 className="type-title tracking-tight text-foreground">{humanRecordTitle}</h1>
                     {b.lifecycle ? <Badge variant={tone(b.lifecycle)}>{b.lifecycle}</Badge> : null}
                     {b.subtype ? (
-                      <Badge variant="outline" className="font-mono text-[11px]">
+                      <Badge variant="outline" size="xs">
                         {b.subtype}
                       </Badge>
                     ) : null}
-                    <Badge variant="outline" className="font-mono text-[11px]">
+                    <Badge variant="outline" size="xs">
                       {detail.publication === "published" ? "published" : "working copy"}
                     </Badge>
                     {pendingReview ? <Badge variant="secondary">review pending</Badge> : null}
                   </div>
-                  {b.summary ? (
-                    <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{b.summary}</p>
-                  ) : null}
+                  {b.summary ? <p className="max-w-3xl type-body text-muted-foreground">{b.summary}</p> : null}
                 </>
               )}
             </div>
@@ -696,7 +686,6 @@ function WikiDossierView({
             <Button
               size="xs"
               variant="ghost"
-              className="size-7 p-0"
               onClick={() => onOpenRelationshipsModal()}
               title={`Relationships & Correlation Linker (${detail.outgoing.length + detail.incoming.length} edges)`}
               aria-label="Relationships & Correlation Linker"
@@ -707,7 +696,6 @@ function WikiDossierView({
             <Button
               size="xs"
               variant="ghost"
-              className="size-7 p-0"
               onClick={onOpenFieldsModal}
               title="Structured Fields, Inline Key-Value Editor & Raw JSON"
               aria-label="Structured Fields & Payload"
@@ -718,7 +706,6 @@ function WikiDossierView({
             <Button
               size="xs"
               variant="ghost"
-              className="size-7 p-0"
               onClick={onOpenSchemaModal}
               title={`Kind Schema & Ontology (${b.schema})`}
               aria-label="Kind Schema & Ontology"
@@ -729,7 +716,6 @@ function WikiDossierView({
             <Button
               size="xs"
               variant="ghost"
-              className="size-7 p-0"
               onClick={() => onOpenHistoryModal("history")}
               title={`Revision History, Diff & Review Governance (${detail.revisions.length} revisions)`}
               aria-label="Revision History & Governance"
@@ -754,13 +740,11 @@ function WikiDossierView({
           {/* Box 1: Governance & Ownership */}
           <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border border-border/70 bg-card/30 p-3">
             <div className="flex items-center justify-between gap-1">
-              <span className="truncate font-mono text-[10px] font-semibold tracking-wider text-cyan-400 uppercase">
-                Governance & Ownership
-              </span>
+              <span className="truncate type-meta tracking-wider text-cyan-400 uppercase">Governance & Ownership</span>
               <Button
                 size="xs"
                 variant="ghost"
-                className="size-5 shrink-0 p-0 text-muted-foreground hover:text-cyan-300"
+                className="shrink-0"
                 onClick={() => onOpenRelationshipsModal("owned_by", "agency")}
                 title="Change or link owner / operator"
                 aria-label="Link owner or operator"
@@ -768,7 +752,7 @@ function WikiDossierView({
                 <Icon name="link-2" className="size-3" />
               </Button>
             </div>
-            <div className="flex min-w-0 flex-col gap-1.5 text-xs">
+            <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="shrink-0 text-muted-foreground">Owner</span>
                 <div className="flex min-w-0 flex-1 justify-end overflow-hidden">
@@ -785,7 +769,7 @@ function WikiDossierView({
                   {wiki.operator ? (
                     <ObjectLinkChip id={wiki.operator} catalogById={catalogById} onNavigate={onSelectRecordId} />
                   ) : (
-                    <span className="font-mono text-[11px] text-muted-foreground">—</span>
+                    <span className="type-label text-muted-foreground">—</span>
                   )}
                 </div>
               </div>
@@ -795,13 +779,13 @@ function WikiDossierView({
           {/* Box 2: Execution & Cross-System Correlations (Ops / Torque) */}
           <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border border-border/70 bg-card/30 p-3">
             <div className="flex items-center justify-between gap-1">
-              <span className="truncate font-mono text-[10px] font-semibold tracking-wider text-emerald-400 uppercase">
+              <span className="truncate type-meta tracking-wider text-emerald-400 uppercase">
                 Ops & Torque Correlation
               </span>
               <Button
                 size="xs"
                 variant="ghost"
-                className="size-5 shrink-0 p-0 text-muted-foreground hover:text-emerald-300"
+                className="shrink-0"
                 onClick={() => onOpenRelationshipsModal("correlates_with", "workstream")}
                 title="Link workstream, correlation, or Torque project/task"
                 aria-label="Link workstream or correlation"
@@ -809,20 +793,20 @@ function WikiDossierView({
                 <Icon name="plus" className="size-3" />
               </Button>
             </div>
-            <div className="flex min-w-0 flex-col gap-1.5 text-xs">
+            <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="shrink-0 text-muted-foreground">Torque</span>
                 {wiki.torqueProjectId || wiki.opsTaskId ? (
-                  <span className="min-w-0 truncate font-mono text-[11px] text-emerald-300">
+                  <span className="min-w-0 truncate type-label text-emerald-300">
                     <CiteText text={[wiki.torqueProjectId, wiki.opsTaskId].filter(Boolean).join(" · ")} />
                   </span>
                 ) : (
-                  <span className="font-mono text-[11px] text-muted-foreground">none bound</span>
+                  <span className="type-label text-muted-foreground">none bound</span>
                 )}
               </div>
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="shrink-0 text-muted-foreground">Bindings</span>
-                <span className="truncate font-mono text-[11px] text-foreground">
+                <span className="truncate type-label text-foreground">
                   {wiki.correlationBindings.length} active correlation{wiki.correlationBindings.length === 1 ? "" : "s"}
                 </span>
               </div>
@@ -832,13 +816,13 @@ function WikiDossierView({
           {/* Box 3: Runtime, Repo & Fleet Infrastructure */}
           <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border border-border/70 bg-card/30 p-3">
             <div className="flex items-center justify-between gap-1">
-              <span className="truncate font-mono text-[10px] font-semibold tracking-wider text-amber-400 uppercase">
+              <span className="truncate type-meta tracking-wider text-amber-400 uppercase">
                 Runtime & Infrastructure
               </span>
               <Button
                 size="xs"
                 variant="ghost"
-                className="size-5 shrink-0 p-0 text-muted-foreground hover:text-amber-300"
+                className="shrink-0"
                 onClick={() => onOpenRelationshipsModal("deployed_as", "service")}
                 title="Link deployed service or Cerberus host"
                 aria-label="Link deployed service or host"
@@ -846,16 +830,16 @@ function WikiDossierView({
                 <Icon name="server" className="size-3" />
               </Button>
             </div>
-            <div className="flex min-w-0 flex-col gap-1.5 text-xs">
+            <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="shrink-0 text-muted-foreground">Source/Bind</span>
-                <span className="min-w-0 truncate font-mono text-[11px] text-foreground">
+                <span className="min-w-0 truncate type-label text-foreground">
                   {wiki.repo || wiki.endpoints[0] || humanRecordTitle}
                 </span>
               </div>
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="shrink-0 text-muted-foreground">Interfaces</span>
-                <span className="min-w-0 truncate font-mono text-[11px] text-amber-300">
+                <span className="min-w-0 truncate type-label text-amber-300">
                   {wiki.interfaces.length > 0
                     ? wiki.interfaces.join(", ")
                     : wiki.hostId
@@ -869,13 +853,13 @@ function WikiDossierView({
           {/* Box 4: Knowledge Graph Connectivity */}
           <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border border-border/70 bg-card/30 p-3">
             <div className="flex items-center justify-between gap-1">
-              <span className="truncate font-mono text-[10px] font-semibold tracking-wider text-violet-400 uppercase">
+              <span className="truncate type-meta tracking-wider text-violet-400 uppercase">
                 Knowledge Graph Topology
               </span>
               <Button
                 size="xs"
                 variant="ghost"
-                className="h-5 shrink-0 gap-1 px-1.5 font-mono text-[10px] text-violet-300 hover:bg-violet-500/15"
+                className="shrink-0 gap-1"
                 onClick={onSwitchToGraph}
                 title="Open visual Knowledge Graph constellation"
               >
@@ -883,16 +867,16 @@ function WikiDossierView({
                 Graph
               </Button>
             </div>
-            <div className="flex min-w-0 flex-col gap-1.5 text-xs">
+            <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="shrink-0 text-muted-foreground">Edges</span>
-                <span className="truncate font-mono text-[11px] text-foreground">
+                <span className="truncate type-label text-foreground">
                   {detail.outgoing.length} out · {detail.incoming.length} in
                 </span>
               </div>
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="shrink-0 text-muted-foreground">Revisions</span>
-                <span className="truncate font-mono text-[11px] text-muted-foreground">
+                <span className="truncate type-label text-muted-foreground">
                   #{detail.revisions[0]?.sequence ?? 1} ({detail.revisions.length} total)
                 </span>
               </div>
@@ -905,19 +889,14 @@ function WikiDossierView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Icon name="git-merge" className="size-4 text-cyan-400" />
-              <h2 className="font-mono text-xs font-bold tracking-wider text-foreground uppercase">
+              <h2 className="type-title tracking-wider text-foreground uppercase">
                 Connected Objects & System Correlations
               </h2>
-              <Badge variant="secondary" className="font-mono text-[10px]">
+              <Badge variant="secondary" size="xs">
                 {detail.outgoing.length + detail.incoming.length + wiki.correlationBindings.length} linked
               </Badge>
             </div>
-            <Button
-              size="xs"
-              variant="outline"
-              className="gap-1 border-cyan-500/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20"
-              onClick={() => onOpenRelationshipsModal()}
-            >
+            <Button size="xs" variant="outline" className="gap-1" onClick={() => onOpenRelationshipsModal()}>
               <Icon name="plus" className="size-3" />
               Link Object or Correlation
             </Button>
@@ -950,17 +929,16 @@ function WikiDossierView({
             <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/25 p-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="font-mono text-xs font-semibold tracking-wider text-emerald-400 uppercase">
+                  <span className="type-chrome tracking-wider text-emerald-400 uppercase">
                     Correlated Workstreams & Execution
                   </span>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="type-body text-muted-foreground">
                     Cross-system bindings to Operations workstreams, Torque tasks, Cerberus & Caster
                   </p>
                 </div>
                 <Button
                   size="xs"
                   variant="ghost"
-                  className="size-6 p-0 text-muted-foreground hover:text-emerald-300"
                   onClick={() => onOpenRelationshipsModal("correlates_with", "workstream")}
                   title="Search and link workstream or correlation object"
                   aria-label="Add correlation or workstream"
@@ -970,12 +948,11 @@ function WikiDossierView({
               </div>
 
               {groupedRelations.correlation.length === 0 && wiki.correlationBindings.length === 0 ? (
-                <div className="flex items-center justify-between rounded-md border border-dashed border-border/60 px-3 py-2 text-xs text-muted-foreground">
+                <div className="flex items-center justify-between rounded-md border border-dashed border-border/60 px-3 py-2 type-chrome text-muted-foreground">
                   <span>No workstreams or correlation bindings linked yet.</span>
                   <Button
                     size="xs"
                     variant="ghost"
-                    className="h-6 text-[11px] text-emerald-300"
                     onClick={() => onOpenRelationshipsModal("correlates_with", "correlation")}
                   >
                     + Link Correlation
@@ -997,10 +974,7 @@ function WikiDossierView({
                       className="group flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-md border border-emerald-500/25 bg-emerald-500/5 px-2.5 py-1.5"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                        <Badge
-                          variant="outline"
-                          className="shrink-0 border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] text-emerald-300"
-                        >
+                        <Badge variant="outline" className="shrink-0" size="xs" tone="success">
                           {cb.authority}:{cb.kind}
                         </Badge>
                         {cb.authority === "registry" ||
@@ -1008,16 +982,16 @@ function WikiDossierView({
                         cb.ref.startsWith("project:") ? (
                           <ObjectLinkChip id={cb.ref} catalogById={catalogById} onNavigate={onSelectRecordId} />
                         ) : (
-                          <span className="shrink-0 font-mono text-xs text-foreground">
+                          <span className="shrink-0 type-chrome text-foreground">
                             <CiteText text={cb.ref} />
                           </span>
                         )}
-                        <span className="min-w-0 truncate text-xs text-muted-foreground">{cb.label}</span>
+                        <span className="min-w-0 truncate type-chrome text-muted-foreground">{cb.label}</span>
                       </div>
                       <Button
                         size="xs"
                         variant="ghost"
-                        className="size-5 shrink-0 p-0 text-muted-foreground opacity-70 hover:text-destructive group-hover:opacity-100"
+                        className="shrink-0 opacity-70 group-hover:opacity-100"
                         onClick={() => onRemoveCorrelation(cb.id)}
                         title="Unlink correlation binding"
                         aria-label={`Unlink ${cb.label}`}
@@ -1107,14 +1081,13 @@ function WikiDossierView({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Icon name="shield-check" className="size-3.5 text-cyan-400" />
-                  <span className="font-mono text-xs font-semibold tracking-wider text-foreground uppercase">
+                  <span className="type-chrome tracking-wider text-foreground uppercase">
                     Attestation & Record Provenance
                   </span>
                 </div>
                 <Button
                   size="xs"
                   variant="ghost"
-                  className="size-6 p-0 text-muted-foreground hover:text-cyan-300"
                   onClick={onOpenFieldsModal}
                   title="Inspect all structured fields & raw payload"
                   aria-label="Inspect structured fields"
@@ -1122,24 +1095,22 @@ function WikiDossierView({
                   <Icon name="sliders-horizontal" className="size-3" />
                 </Button>
               </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 type-chrome">
                 <div>
                   <span className="text-muted-foreground">Canonical URN</span>
-                  <p className="truncate font-mono text-[11px] text-foreground">registry:{b.id}</p>
+                  <p className="truncate type-body text-foreground">registry:{b.id}</p>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Schema</span>
-                  <p className="truncate font-mono text-[11px] text-foreground">{b.schema}</p>
+                  <p className="truncate type-body text-foreground">{b.schema}</p>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Verified By</span>
-                  <p className="truncate font-mono text-[11px] text-emerald-300">{wiki.verifiedBy ?? "working copy"}</p>
+                  <p className="truncate type-body text-emerald-300">{wiki.verifiedBy ?? "working copy"}</p>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Scope</span>
-                  <p className="truncate font-mono text-[11px] text-muted-foreground">
-                    {wiki.verificationScope ?? "draft"}
-                  </p>
+                  <p className="truncate type-body text-muted-foreground">{wiki.verificationScope ?? "draft"}</p>
                 </div>
               </div>
             </div>
@@ -1182,13 +1153,13 @@ function RelationClusterCard({
     <div className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-lg border border-border/70 bg-card/25 p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <span className={`font-mono text-xs font-semibold tracking-wider uppercase ${accentClass}`}>{title}</span>
-          <p className="truncate text-[11px] text-muted-foreground">{subtitle}</p>
+          <span className={` type-chrome font-semibold tracking-wider uppercase ${accentClass}`}>{title}</span>
+          <p className="truncate type-body text-muted-foreground">{subtitle}</p>
         </div>
         <Button
           size="xs"
           variant="ghost"
-          className="size-6 shrink-0 p-0 text-muted-foreground hover:text-cyan-300"
+          className="shrink-0"
           onClick={onAdd}
           title={`Search and link ${title.toLowerCase()}`}
           aria-label={`Add ${title}`}
@@ -1198,9 +1169,9 @@ function RelationClusterCard({
       </div>
 
       {items.length === 0 ? (
-        <div className="flex items-center justify-between rounded-md border border-dashed border-border/60 px-3 py-2 text-xs text-muted-foreground">
+        <div className="flex items-center justify-between rounded-md border border-dashed border-border/60 px-3 py-2 type-chrome text-muted-foreground">
           <span>No linked objects in this category.</span>
-          <Button size="xs" variant="ghost" className="h-6 text-[11px]" onClick={onAdd}>
+          <Button size="xs" variant="ghost" onClick={onAdd}>
             + Search & Link
           </Button>
         </div>
@@ -1239,23 +1210,23 @@ function RelatedObjectPill({
   return (
     <div className="group flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5 transition-colors hover:border-cyan-500/40">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-        <Badge variant="outline" className="shrink-0 font-mono text-[10px] text-muted-foreground">
+        <Badge variant="outline" className="shrink-0" size="xs">
           {item.predicateLabel}
         </Badge>
-        <Badge variant="outline" className={`shrink-0 px-1.5 py-0 font-mono text-[10px] ${meta.tone}`}>
+        <Badge variant="outline" className={`shrink-0 px-1.5 py-0  ${meta.tone}`}>
           {meta.label}
         </Badge>
         <Button
           size="xs"
           variant="ghost"
-          className="h-5 min-w-0 flex-1 justify-start px-1 text-left text-xs font-semibold text-foreground hover:text-cyan-300"
+          className="min-w-0 flex-1 justify-start"
           onClick={() => onNavigate(item.targetId)}
           title={`${item.targetName} (registry:${item.targetId})${item.targetSummary ? ` — ${item.targetSummary}` : ""}`}
         >
           <span className="min-w-0 truncate">{item.targetName}</span>
         </Button>
         {item.status === "proposed" ? (
-          <Badge variant="secondary" className="shrink-0 text-[9px]">
+          <Badge variant="secondary" className="shrink-0" size="xs">
             proposed
           </Badge>
         ) : null}
@@ -1264,7 +1235,6 @@ function RelatedObjectPill({
         <Button
           size="xs"
           variant="ghost"
-          className="size-5 p-0 text-muted-foreground hover:text-cyan-300"
           onClick={() => onNavigate(item.targetId)}
           title={`Go to ${item.targetName}`}
           aria-label={`Go to ${item.targetName}`}
@@ -1274,7 +1244,7 @@ function RelatedObjectPill({
         <Button
           size="xs"
           variant="ghost"
-          className="size-5 p-0 text-muted-foreground opacity-60 hover:text-destructive group-hover:opacity-100"
+          className="opacity-60 group-hover:opacity-100"
           onClick={() => onRemove(item.edgeId)}
           title="Unlink relationship"
           aria-label={`Unlink ${item.targetName}`}
@@ -1312,13 +1282,12 @@ function WikiMarkdownSection({
       <div className="flex items-center justify-between border-b border-border/50 pb-2">
         <div className="flex items-center gap-2">
           <Icon name={icon} className="size-3.5 text-cyan-400" />
-          <h3 className="font-mono text-xs font-bold tracking-wider text-foreground uppercase">{title}</h3>
+          <h3 className="type-title tracking-wider text-foreground uppercase">{title}</h3>
         </div>
         {!isEditing ? (
           <Button
             size="xs"
             variant="ghost"
-            className="size-6 p-0 text-muted-foreground hover:text-cyan-300"
             onClick={onStartEdit}
             title={`Inline edit ${title}`}
             aria-label={`Inline edit ${title}`}
@@ -1343,11 +1312,11 @@ function WikiMarkdownSection({
           value={draft}
           onChange={(e) => onChangeDraft(e.target.value)}
           rows={7}
-          className="font-mono text-xs leading-relaxed"
+          className="leading-relaxed"
           placeholder="Write wiki Markdown (supports Cite references like registry:project:surface, CW-..., ops:...)…"
         />
       ) : (
-        <div className="prose prose-invert max-w-none min-w-0 overflow-x-hidden break-words text-sm leading-relaxed [&_pre]:max-w-full [&_pre]:overflow-x-auto">
+        <div className="prose prose-invert max-w-none min-w-0 overflow-x-hidden break-words type-body [&_pre]:max-w-full [&_pre]:overflow-x-auto">
           <Markdown {...citeMarkdownExtensions}>{content}</Markdown>
         </div>
       )}
@@ -1372,7 +1341,7 @@ function DomainAtlasView({
   onOpenRelationshipsFor: (b: Brief) => void
 }) {
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none p-5">
+    <div className="min-h-0 min-w-0 shrink-0 overflow-x-hidden overscroll-x-none md:flex-1 md:overflow-y-auto p-5">
       <div className="mx-auto flex w-[94%] max-w-7xl min-w-0 flex-col gap-4 overflow-x-hidden">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {records.map((r) => {
@@ -1393,33 +1362,31 @@ function DomainAtlasView({
                   <RegistryKindLineArt kind={r.kind} lifecycle={r.lifecycle} size="sm" />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline" className={`px-1.5 py-0 font-mono text-[10px] ${meta.tone}`}>
+                      <Badge variant="outline" className={`px-1.5 py-0  ${meta.tone}`}>
                         {meta.label}
                       </Badge>
                       {r.lifecycle ? <Badge variant={tone(r.lifecycle)}>{r.lifecycle}</Badge> : null}
                       {r.isLocalOverlay ? (
-                        <Badge variant="outline" className="border-cyan-500/40 font-mono text-[10px] text-cyan-300">
+                        <Badge variant="outline" size="xs" tone="info">
                           edited
                         </Badge>
                       ) : null}
                     </div>
                     <Button
                       variant="ghost"
-                      className="h-auto min-w-0 justify-start p-0 text-left text-sm font-bold text-foreground hover:bg-transparent hover:text-cyan-300"
+                      className="h-auto min-w-0 justify-start"
                       onClick={() => onSelectRecord(r)}
                       title={`${humanTitle} (registry:${r.id})`}
                     >
                       <span className="truncate">{humanTitle}</span>
                     </Button>
-                    {r.summary ? (
-                      <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{r.summary}</p>
-                    ) : null}
+                    {r.summary ? <p className="line-clamp-2 type-body text-muted-foreground">{r.summary}</p> : null}
                   </div>
                 </div>
 
-                <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border/50 pt-2 text-xs">
+                <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border/50 pt-2 type-chrome">
                   <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-                    <span className="truncate text-[11px]" title={r.owner ? `Owner: ${r.owner}` : "Unassigned"}>
+                    <span className="truncate type-label" title={r.owner ? `Owner: ${r.owner}` : "Unassigned"}>
                       {ownerHuman}
                     </span>
                   </div>
@@ -1427,19 +1394,14 @@ function DomainAtlasView({
                     <Button
                       size="xs"
                       variant="ghost"
-                      className="h-6 gap-1 px-1.5 font-mono text-[11px] text-muted-foreground hover:text-cyan-300"
+                      className="gap-1"
                       onClick={() => onOpenRelationshipsFor(r)}
                       title="Link or inspect relationships"
                     >
                       <Icon name="git-fork" className="size-3" />
                       {r.edges}
                     </Button>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      className="h-6 px-2 text-[11px]"
-                      onClick={() => onSelectRecord(r)}
-                    >
+                    <Button size="xs" variant="outline" onClick={() => onSelectRecord(r)}>
                       Open Wiki
                     </Button>
                   </div>
@@ -1914,170 +1876,127 @@ function Registry({ win, desk, api }: ViewProps) {
 
   return (
     <div className="@container flex h-full min-h-0 w-full flex-col overflow-x-hidden overscroll-x-none bg-background">
-      {/* Top Ops-Styled Telemetry & Knowledge Navigation Bar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-card/30 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="xs"
-            variant="ghost"
-            className="size-7 p-0"
-            onClick={() => setRailCollapsed((c) => !c)}
-            title={railCollapsed ? "Expand Knowledge Explorer rail" : "Collapse Knowledge Explorer rail"}
-            aria-label="Toggle Knowledge Explorer rail"
-          >
-            <Icon name={railCollapsed ? "panel-left-open" : "panel-left-close"} className="size-4" />
-          </Button>
-
-          {navHistory.length > 0 ? (
+      <ViewHeader
+        title="System Knowledge & Registry"
+        icon={<Icon name="database" size={16} />}
+        primaryAction={{
+          id: "create",
+          label: "Create record",
+          icon: <Icon name="plus" size={14} />,
+          onSelect: () => setCreateModalOpen(true),
+        }}
+        actions={[
+          {
+            id: "rail",
+            label: railCollapsed ? "Expand Knowledge Explorer rail" : "Collapse Knowledge Explorer rail",
+            icon: <Icon name={railCollapsed ? "panel-left-open" : "panel-left-close"} size={14} />,
+            onSelect: () => setRailCollapsed((c) => !c),
+          },
+          ...(navHistory.length
+            ? [
+                {
+                  id: "back",
+                  label: backTargetName ? `Back to ${backTargetName}` : "Back to previous record",
+                  icon: <Icon name="arrow-left" size={14} />,
+                  onSelect: handleGoBack,
+                },
+              ]
+            : []),
+          {
+            id: "schema",
+            label: "Schema & Ontology Inspector",
+            icon: <Icon name="braces" size={14} />,
+            onSelect: () => {
+              setSchemaModalKind(detail?.brief.kind || kind || "project")
+              setSchemaModalOpen(true)
+            },
+          },
+          {
+            id: "governance",
+            label: `Governance, Reviews (${overview.reviews.length}) & Diagnostics`,
+            icon: <Icon name="shield-check" size={14} />,
+            onSelect: () => {
+              setHistoryModalTab(overview.reviews.length > 0 ? "review" : "diagnostics")
+              setHistoryModalOpen(true)
+            },
+          },
+          {
+            id: "refresh",
+            label: "Refresh Registry",
+            icon: <Icon name="refresh-cw" size={14} />,
+            onSelect: () => setTick((n) => n + 1),
+            disabled: busy,
+            pending: busy,
+          },
+        ]}
+      >
+        <MetaLine
+          wrap
+          items={[
+            `${overview.total} records`,
+            `${overview.kinds.length} domains`,
+            `${overview.reviews.length} reviews`,
+          ]}
+        />
+        <ToggleGroup
+          size="sm"
+          spacing={0}
+          value={[pub]}
+          onValueChange={(v: string[]) => v[0] && go({ publication: v[0], id })}
+          aria-label="Publication state"
+        >
+          <ToggleGroupItem value="draft" title="Working copy (all draft & active records)">
+            Working
+          </ToggleGroupItem>
+          <ToggleGroupItem value="published" title="Published snapshot">
+            Published
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <ToggleGroup
+          size="sm"
+          spacing={0}
+          value={[viewMode]}
+          onValueChange={(v: string[]) => v[0] && setViewMode(v[0] as RegistryViewMode)}
+          aria-label="Registry view mode"
+        >
+          <ToggleGroupItem value="wiki" title="Wiki Dossier & Operational Synthesis">
+            <Icon name="book-open" className="mr-1 size-3.5" />
+            Wiki
+          </ToggleGroupItem>
+          <ToggleGroupItem value="graph" title="Interactive Knowledge Graph Constellation">
+            <Icon name="git-fork" className="mr-1 size-3.5" />
+            Graph
+          </ToggleGroupItem>
+          <ToggleGroupItem value="atlas" title="Domain Atlas Card Grid">
+            <Icon name="layout-grid" className="mr-1 size-3.5" />
+            Atlas
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <div className="relative w-52 @4xl:w-64">
+          <Input
+            value={globalSearch}
+            onChange={(e) => setGlobalSearch(e.target.value)}
+            placeholder="Search knowledge graph, owners, IDs…"
+            className="pr-7"
+            controlSize="xs"
+            aria-label="Global Registry search"
+          />
+          {globalSearch ? (
             <Button
               size="xs"
-              variant="outline"
-              onClick={handleGoBack}
-              className="h-7 gap-1 border-cyan-500/40 bg-cyan-500/10 px-2 text-xs text-cyan-200 hover:bg-cyan-500/20"
-              title={backTargetName ? `Back to ${backTargetName}` : "Back to previous record"}
+              variant="ghost"
+              className="absolute top-1 right-1"
+              onClick={() => setGlobalSearch("")}
+              aria-label="Clear search"
             >
-              <Icon name="arrow-left" className="size-3.5" />
-              <span className="max-w-32 truncate">{backTargetName ?? "Back"}</span>
+              <Icon name="x" className="size-3" />
             </Button>
           ) : null}
-
-          <div className="flex items-center gap-2">
-            <span className="size-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-            <span className="text-sm font-bold tracking-tight">System Knowledge & Registry</span>
-          </div>
-
-          <div className="hidden items-center gap-1.5 @3xl:flex">
-            <Badge variant="outline" className="font-mono text-[10px] text-cyan-300">
-              {overview.total} records
-            </Badge>
-            <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground">
-              {overview.kinds.length} domains
-            </Badge>
-            {overview.reviews.length > 0 ? (
-              <Badge variant="secondary" className="font-mono text-[10px]">
-                {overview.reviews.length} review
-              </Badge>
-            ) : null}
-          </div>
-
-          <ToggleGroup
-            size="sm"
-            spacing={0}
-            value={[pub]}
-            onValueChange={(v: string[]) => v[0] && go({ publication: v[0], id })}
-            aria-label="Publication state"
-          >
-            <ToggleGroupItem value="draft" title="Working copy (all draft & active records)">
-              Working
-            </ToggleGroupItem>
-            <ToggleGroupItem value="published" title="Published snapshot">
-              Published
-            </ToggleGroupItem>
-          </ToggleGroup>
         </div>
-
-        {/* Center View Mode Switcher & Omni-Search */}
-        <div className="flex flex-wrap items-center gap-2">
-          <ToggleGroup
-            size="sm"
-            spacing={0}
-            value={[viewMode]}
-            onValueChange={(v: string[]) => v[0] && setViewMode(v[0] as RegistryViewMode)}
-            aria-label="Registry view mode"
-          >
-            <ToggleGroupItem value="wiki" title="Wiki Dossier & Operational Synthesis">
-              <Icon name="book-open" className="mr-1 size-3.5" />
-              Wiki
-            </ToggleGroupItem>
-            <ToggleGroupItem value="graph" title="Interactive Knowledge Graph Constellation">
-              <Icon name="git-fork" className="mr-1 size-3.5" />
-              Graph
-            </ToggleGroupItem>
-            <ToggleGroupItem value="atlas" title="Domain Atlas Card Grid">
-              <Icon name="layout-grid" className="mr-1 size-3.5" />
-              Atlas
-            </ToggleGroupItem>
-          </ToggleGroup>
-
-          <div className="relative w-52 @4xl:w-64">
-            <Input
-              value={globalSearch}
-              onChange={(e) => setGlobalSearch(e.target.value)}
-              placeholder="Search knowledge graph, owners, IDs…"
-              className="h-7 pr-7 text-xs"
-              aria-label="Global Registry search"
-            />
-            {globalSearch ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                className="absolute top-1 right-1 size-5 p-0"
-                onClick={() => setGlobalSearch("")}
-                aria-label="Clear search"
-              >
-                <Icon name="x" className="size-3" />
-              </Button>
-            ) : null}
-          </div>
-
-          {/* Icon-Only Action Buttons for Create, Schema, Governance/Diagnostics & Refresh */}
-          <div className="flex items-center gap-1 rounded-md border border-border/60 bg-background/60 p-0.5">
-            <Button
-              size="xs"
-              variant="ghost"
-              className="size-7 p-0 text-cyan-300 hover:bg-cyan-500/15"
-              onClick={() => setCreateModalOpen(true)}
-              title="Create new Wiki Record (+)"
-              aria-label="Create new Wiki Record"
-            >
-              <Icon name="plus" className="size-3.5" />
-            </Button>
-
-            <Button
-              size="xs"
-              variant="ghost"
-              className="size-7 p-0"
-              onClick={() => {
-                setSchemaModalKind(detail?.brief.kind || kind || "project")
-                setSchemaModalOpen(true)
-              }}
-              title="Schema & Ontology Inspector"
-              aria-label="Schema & Ontology Inspector"
-            >
-              <Icon name="braces" className="size-3.5" />
-            </Button>
-
-            <Button
-              size="xs"
-              variant="ghost"
-              className="size-7 p-0"
-              onClick={() => {
-                setHistoryModalTab(overview.reviews.length > 0 ? "review" : "diagnostics")
-                setHistoryModalOpen(true)
-              }}
-              title={`Governance, Reviews (${overview.reviews.length}) & Diagnostics`}
-              aria-label="Governance & Diagnostics"
-            >
-              <Icon name="shield-check" className="size-3.5" />
-            </Button>
-
-            <Button
-              size="xs"
-              variant="ghost"
-              className="size-7 p-0"
-              disabled={busy}
-              onClick={() => setTick((n) => n + 1)}
-              title="Refresh Registry"
-              aria-label="Refresh Registry"
-            >
-              {busy ? <Spinner /> : <Icon name="refresh-cw" className="size-3.5" />}
-            </Button>
-          </div>
-        </div>
-      </header>
+      </ViewHeader>
 
       {error ? (
-        <div className="flex items-center justify-between border-b border-destructive/40 bg-destructive/10 px-3 py-1 text-xs text-destructive">
+        <div className="flex items-center justify-between border-b border-destructive/40 bg-destructive/10 px-3 py-1 type-chrome text-destructive">
           <span>{error} — showing cached & local knowledge graph overlay.</span>
           <Button size="xs" variant="ghost" onClick={() => setTick((n) => n + 1)}>
             Retry
@@ -2086,7 +2005,7 @@ function Registry({ win, desk, api }: ViewProps) {
       ) : null}
 
       {/* Main Content Area: Collapsible Left Rail + Wiki / Graph / Atlas Canvas */}
-      <div className="flex min-h-0 min-w-0 flex-1 overflow-x-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden md:flex-row">
         {!railCollapsed ? (
           <KnowledgeExplorerRail
             overview={overview}
@@ -2132,17 +2051,12 @@ function Registry({ win, desk, api }: ViewProps) {
             }}
           />
         ) : viewMode === "graph" && detail ? (
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none p-5">
+          <div className="min-h-0 min-w-0 shrink-0 overflow-x-hidden overscroll-x-none md:flex-1 md:overflow-y-auto p-5">
             <div className="mx-auto flex w-[92%] max-w-6xl min-w-0 flex-col gap-4 overflow-x-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   {navHistory.length > 0 ? (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={handleGoBack}
-                      className="h-7 gap-1 border-cyan-500/40 bg-cyan-500/10 px-2 text-xs text-cyan-200 hover:bg-cyan-500/20"
-                    >
+                    <Button size="xs" variant="outline" onClick={handleGoBack} className="gap-1">
                       <Icon name="arrow-left" className="size-3.5" />
                       Back
                     </Button>
@@ -2150,12 +2064,12 @@ function Registry({ win, desk, api }: ViewProps) {
                   <RegistryKindLineArt kind={detail.brief.kind} lifecycle={detail.brief.lifecycle} size="sm" />
                   <div>
                     <div className="flex items-center gap-2">
-                      <h2 className="text-base font-bold">{formatHumanObjectName(detail.brief.id, catalogById)}</h2>
-                      <Badge variant="outline" className="font-mono text-[10px]">
+                      <h2 className="type-title">{formatHumanObjectName(detail.brief.id, catalogById)}</h2>
+                      <Badge variant="outline" size="xs">
                         {getKindMeta(detail.brief.kind).label}
                       </Badge>
                     </div>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="type-body text-muted-foreground">
                       Click any connected node in the constellation to traverse the knowledge graph, or link new objects
                       below.
                     </p>
@@ -2165,7 +2079,6 @@ function Registry({ win, desk, api }: ViewProps) {
                   <Button
                     size="xs"
                     variant="outline"
-                    className="border-cyan-500/40 bg-cyan-500/10 text-cyan-200"
                     onClick={() => {
                       setRelInitPredicate(undefined)
                       setRelInitKind(undefined)

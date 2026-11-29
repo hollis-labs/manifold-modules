@@ -239,37 +239,31 @@ export function SessionRowView({
           <div className="flex min-w-0 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               {s.agent_ref ? (
-                <span onClick={(e) => e.stopPropagation()} className="truncate font-mono text-sm font-bold">
+                <span onClick={(e) => e.stopPropagation()} className="truncate type-body">
                   <CiteRef refId={{ kind: "tether.agent", canonical: s.agent_ref }} label={baseName} />
                 </span>
               ) : (
-                <span className="truncate font-mono text-sm font-bold text-foreground">{baseName}</span>
+                <span className="truncate type-body text-foreground">{baseName}</span>
               )}
               {instanceTag && (
-                <span className="shrink-0 rounded-xs bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                <span className="shrink-0 rounded-xs bg-muted/60 px-1.5 py-0.5 type-meta text-muted-foreground">
                   {instanceTag}
                 </span>
               )}
-              <Badge
-                variant="outline"
-                className="h-4.5 shrink-0 border-border/80 bg-muted/40 px-1.5 py-0 font-mono text-[10px] uppercase tracking-wider text-muted-foreground"
-              >
+              <Badge variant="outline" className="shrink-0 uppercase tracking-wider" size="xs">
                 {roleLabel}
               </Badge>
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
               {s.stale && (
-                <Badge
-                  variant="outline"
-                  className="h-4.5 border-warning/45 bg-warning/10 px-1.5 py-0 font-mono text-[10px] text-warning"
-                >
+                <Badge variant="outline" size="xs" tone="warning">
                   Stale observation
                 </Badge>
               )}
               <Badge
                 variant={isAwake ? "default" : "secondary"}
-                className={`h-4.5 gap-1 px-1.5 py-0 font-mono text-[10px] ${
+                className={`h-4.5 gap-1 px-1.5 py-0  ${
                   isAwake
                     ? "border-success/40 bg-success/15 text-success hover:bg-success/20"
                     : isSleeping
@@ -297,11 +291,11 @@ export function SessionRowView({
 
           {/* Subheader: Session ID + Activity Pulse Bar + Raw State */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <span className="truncate font-mono text-[11px] text-muted-foreground">
+            <span className="truncate type-label text-muted-foreground">
               {s.kind} · {s.id}
             </span>
             <div className="flex items-center gap-2">
-              <span className="rounded-xs border border-border/70 bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              <span className="rounded-xs border border-border/70 bg-muted/40 px-1.5 py-0.5 type-meta text-muted-foreground">
                 raw: <strong className="text-foreground/90">{s.raw_state || "unknown"}</strong>
               </span>
               <AgentActivityBars session={s} />
@@ -315,9 +309,7 @@ export function SessionRowView({
         {/* Box 1: Host Placement */}
         <div className="flex min-w-0 flex-col justify-between gap-1 rounded-sm border border-border/75 bg-muted/25 p-2">
           <div className="flex items-center justify-between gap-1">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Host Node
-            </span>
+            <span className="type-meta uppercase tracking-wider text-muted-foreground">Host Node</span>
             <Icon name="server" size={11} className="text-primary/80" />
           </div>
           {s.host ? (
@@ -325,7 +317,7 @@ export function SessionRowView({
               <Button
                 variant="link"
                 size="xs"
-                className="h-auto justify-start p-0 font-mono text-xs font-semibold text-primary"
+                className="h-auto justify-start"
                 onClick={(e) => {
                   e.stopPropagation()
                   onOpenHost(s.host)
@@ -334,26 +326,24 @@ export function SessionRowView({
                 {s.host}
               </Button>
             ) : (
-              <span className="truncate font-mono text-xs font-semibold text-foreground">{s.host}</span>
+              <span className="truncate type-chrome text-foreground">{s.host}</span>
             )
           ) : (
-            <span className="truncate font-mono text-xs text-muted-foreground">Host unknown</span>
+            <span className="truncate type-chrome text-muted-foreground">Host unknown</span>
           )}
-          <span className="truncate font-mono text-[10px] text-muted-foreground">Tether runtime seat</span>
+          <span className="truncate type-meta text-muted-foreground">Tether runtime seat</span>
         </div>
 
         {/* Box 2: Last Activity */}
         <div className="flex min-w-0 flex-col justify-between gap-1 rounded-sm border border-border/75 bg-muted/25 p-2">
           <div className="flex items-center justify-between gap-1">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Last Activity
-            </span>
+            <span className="type-meta uppercase tracking-wider text-muted-foreground">Last Activity</span>
             <Icon name="clock" size={11} className="text-primary/80" />
           </div>
-          <span className="truncate font-mono text-xs font-semibold text-foreground" title={time(s.last_activity_at)}>
+          <span className="truncate type-chrome text-foreground" title={time(s.last_activity_at)}>
             {s.last_activity_at ? `${age(s.last_activity_at)} ago` : "Last activity unknown"}
           </span>
-          <span className="truncate font-mono text-[10px] text-muted-foreground">
+          <span className="truncate type-meta text-muted-foreground">
             {s.last_activity || (s.last_activity_at ? time(s.last_activity_at) : "No recent turn timestamp")}
           </span>
         </div>
@@ -364,9 +354,7 @@ export function SessionRowView({
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Assignment
-            </span>
+            <span className="type-meta uppercase tracking-wider text-muted-foreground">Assignment</span>
             <Icon name="radar" size={11} className="text-primary/80" />
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -381,17 +369,17 @@ export function SessionRowView({
               />
             )}
             {!s.task_id && !canonicalWorkstream && (
-              <span className="font-mono text-xs text-muted-foreground">Unassigned</span>
+              <span className="type-chrome text-muted-foreground">Unassigned</span>
             )}
           </div>
-          <span className="truncate font-mono text-[10px] text-muted-foreground">
+          <span className="truncate type-meta text-muted-foreground">
             {s.workstream_id ? s.workstream_id : "Standing agent session"}
           </span>
         </div>
       </div>
 
       {s.warning && (
-        <div className="flex items-center gap-1.5 rounded-xs border border-warning/35 bg-warning/10 px-2.5 py-1 text-xs text-warning">
+        <div className="flex items-center gap-1.5 rounded-xs border border-warning/35 bg-warning/10 px-2.5 py-1 type-chrome text-warning">
           <Icon name="triangle-exclamation-point" size={12} className="shrink-0" />
           <span>{s.warning}</span>
         </div>
@@ -399,15 +387,10 @@ export function SessionRowView({
 
       {onSelect && (
         <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
-          <span className="truncate font-mono text-[10.5px] text-muted-foreground" title={s.agent_ref || s.agent_id}>
+          <span className="truncate type-meta text-muted-foreground" title={s.agent_ref || s.agent_id}>
             {s.agent_ref || s.agent_id}
           </span>
-          <Button
-            variant="ghost"
-            size="xs"
-            className="h-6 shrink-0 gap-1 px-2 font-mono text-[11px] text-primary hover:bg-primary/12"
-            onClick={() => onSelect(s)}
-          >
+          <Button variant="ghost" size="xs" className="shrink-0 gap-1" onClick={() => onSelect(s)}>
             Inspect session
             <Icon name="chevron-right" size={12} />
           </Button>

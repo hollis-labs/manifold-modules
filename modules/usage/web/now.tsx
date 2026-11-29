@@ -18,7 +18,10 @@ import { Icon } from "@hollis-labs/surface-page/sdk"
 import { useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
+import { Progress } from "@/components/ui/progress"
+import { SectionLabel } from "@/components/ui/section-label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   COST_KIND_META,
@@ -77,17 +80,11 @@ function WindowRow({ win, account }: { win: UsageWindowItem; account: UsageAccou
     ((win.unit === "percent" && win.used != null && win.used >= 99.9) ||
       (isQuota && win.remaining != null && win.remaining <= 0))
 
-  const barTone = blocked
-    ? "bg-muted-foreground/35"
-    : exhausted
-      ? "bg-destructive"
-      : pct != null && pct >= 80
-        ? "bg-warning"
-        : "bg-primary"
+  const barTone = blocked ? "neutral" : exhausted ? "destructive" : pct != null && pct >= 80 ? "warning" : "info"
 
   return (
     <div
-      className={`flex flex-col gap-1.5 rounded-md border p-2.5 text-xs transition-colors ${
+      className={`flex flex-col gap-1.5 rounded-md border p-2.5 type-chrome transition-colors ${
         blocked
           ? "border-dashed border-warning/45 bg-muted/35 opacity-75"
           : exhausted
@@ -98,36 +95,30 @@ function WindowRow({ win, account }: { win: UsageWindowItem; account: UsageAccou
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {win.group && (
-            <Badge variant="secondary" className="h-4.5 px-1.5 font-mono text-[10px] uppercase">
+            <Badge variant="secondary" className="uppercase" size="xs">
               {win.group}
             </Badge>
           )}
           <span className="font-semibold text-foreground">{displayTitle}</span>
           {(win.model || FRIENDLY_WINDOW_LABELS[win.id]) && (
-            <code className="font-mono text-[10px] text-muted-foreground">({win.id})</code>
+            <Identifier className="  text-muted-foreground">({win.id})</Identifier>
           )}
           {win.rolling ? (
-            <Badge variant="outline" className="h-4 px-1 font-mono text-[9.5px] text-chart-2">
+            <Badge variant="outline" size="xs" tone="info">
               rolling
             </Badge>
           ) : win.resets_at ? (
-            <Badge variant="outline" className="h-4 px-1 font-mono text-[9.5px] text-muted-foreground">
+            <Badge variant="outline" size="xs">
               fixed reset
             </Badge>
           ) : null}
           {win.partial_reset && (
-            <Badge
-              variant="outline"
-              className="h-4 border-primary/40 bg-primary/10 px-1 font-mono text-[9.5px] text-primary"
-            >
+            <Badge variant="outline" size="xs">
               partial reset
             </Badge>
           )}
           {blocked && (
-            <Badge
-              variant="outline"
-              className="h-4 border-warning/50 bg-warning/15 px-1.5 font-mono text-[9.5px] text-warning"
-            >
+            <Badge variant="outline" size="xs" tone="warning">
               <Icon name="lock" size={10} />
               Blocked by {win.blocked_by_window || "exhausted parent"}
             </Badge>
@@ -135,7 +126,7 @@ function WindowRow({ win, account }: { win: UsageWindowItem; account: UsageAccou
         </div>
 
         {/* Right Value Readout (Unknown stays Unknown, never 0) */}
-        <div className="flex items-center gap-2 font-mono text-xs">
+        <div className="flex items-center gap-2 type-chrome">
           {isBalance ? (
             <span className="font-semibold text-foreground">
               {win.remaining != null ? `${formatValueWithUnit(win.remaining, win.unit)} left` : "Remaining: Unknown"}
@@ -155,14 +146,10 @@ function WindowRow({ win, account }: { win: UsageWindowItem; account: UsageAccou
       </div>
 
       {/* Progress Meter when percentage or limit is known */}
-      {pct !== null && (
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
-          <div className={`h-full rounded-full transition-all ${barTone}`} style={{ width: `${Math.max(2, pct)}%` }} />
-        </div>
-      )}
+      {pct !== null && <Progress value={pct} tone={barTone} density="compact" aria-label={`${displayTitle} usage`} />}
 
       {/* Reset Countdown & Window Metadata Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 type-meta text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
           {win.resets_at ? (
             <span className="inline-flex items-center gap-1 text-foreground/90">
@@ -174,7 +161,7 @@ function WindowRow({ win, account }: { win: UsageWindowItem; account: UsageAccou
           )}
         </div>
         {blocked && (
-          <span className="text-warning">
+          <span className="type-label text-warning">
             Parent window in {account.label} is exhausted — capacity unavailable until parent resets
           </span>
         )}
@@ -211,29 +198,26 @@ function AccountCard({
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/60 pb-2.5">
         <div className="flex flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-semibold text-foreground text-sm tracking-tight">{account.label || account.id}</h3>
-            <Badge variant="outline" className="h-4.5 px-1.5 font-mono text-[10px] uppercase">
+            <h3 className="text-foreground type-title tracking-tight">{account.label || account.id}</h3>
+            <Badge variant="outline" className="uppercase" size="xs">
               {account.provider}
             </Badge>
-            <Badge variant="secondary" className="h-4.5 px-1.5 font-mono text-[10px]">
+            <Badge variant="secondary" size="xs">
               {account.kind}
             </Badge>
             {account.plan && (
-              <Badge
-                variant="outline"
-                className="h-4.5 border-primary/40 bg-primary/10 px-1.5 font-mono text-[10px] text-primary"
-              >
+              <Badge variant="outline" size="xs">
                 plan: {account.plan}
               </Badge>
             )}
             {rateLimitTier && (
-              <Badge variant="outline" className="h-4.5 px-1.5 font-mono text-[10px] text-muted-foreground">
+              <Badge variant="outline" size="xs">
                 tier: {rateLimitTier}
               </Badge>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-muted-foreground">
-            <code>{account.id}</code>
+          <div className="flex flex-wrap items-center gap-2 type-meta text-muted-foreground">
+            <Identifier>{account.id}</Identifier>
             {account.observed_at && (
               <>
                 <span>·</span>
@@ -251,15 +235,13 @@ function AccountCard({
 
         {/* Health & Freshness Badges (Separate from Latest Error) */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="outline" className={`h-5 gap-1.5 px-2 font-mono text-[10px] ${hm.badgeClass}`}>
-            <span className={`size-1.5 rounded-full ${hm.dotClass}`} />
+          <Badge size="xs" tone={hm.tone} dot>
             {hm.label}
           </Badge>
           {account.source_id && onInspectSource && (
             <Button
               variant="ghost"
               size="xs"
-              className="h-5 px-1.5 font-mono text-[10px]"
               onClick={() => account.source_id && onInspectSource(account.source_id)}
               title="Inspect source health and raw capture"
             >
@@ -274,12 +256,12 @@ function AccountCard({
       {account.latest_error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-md border border-destructive/45 bg-destructive/10 px-2.5 py-1.5 text-destructive text-xs"
+          className="flex items-start gap-2 rounded-md border border-destructive/45 bg-destructive/10 px-2.5 py-1.5 text-destructive type-chrome"
         >
           <Icon name="triangle-exclamation-point" size={13} className="mt-0.5 shrink-0" />
           <div className="min-w-0 flex-1">
             <span className="font-semibold">Latest collector error: </span>
-            <span className="font-mono text-[11px]">{account.latest_error}</span>
+            <span className="type-body">{account.latest_error}</span>
           </div>
         </div>
       )}
@@ -294,35 +276,35 @@ function AccountCard({
         account.low_balance) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {resetCredits !== undefined && (
-            <Badge variant="outline" className="border-chart-2/40 bg-chart-2/10 font-mono text-[10px] text-chart-2">
+            <Badge variant="outline" size="xs" tone="info">
               <Icon name="rotate-ccw" size={10} />
               Reset credits: {String(resetCredits)}
             </Badge>
           )}
           {includedAiCredits !== undefined && (
-            <Badge variant="outline" className="border-primary/40 bg-primary/10 font-mono text-[10px] text-primary">
+            <Badge variant="outline" size="xs">
               Included AI credits: {includedAiCredits}
             </Badge>
           )}
           {overageUsd !== undefined && (
-            <Badge variant="outline" className="border-border bg-muted/40 font-mono text-[10px] text-muted-foreground">
+            <Badge variant="outline" size="xs">
               Overage USD: ${overageUsd}
             </Badge>
           )}
           {overageEnabled && (
-            <Badge variant="outline" className="border-warning/40 bg-warning/10 font-mono text-[10px] text-warning">
+            <Badge variant="outline" size="xs" tone="warning">
               Extra usage / overage enabled
             </Badge>
           )}
           {signinExpiresAt && (
-            <Badge variant="outline" className="border-border bg-muted/40 font-mono text-[10px] text-muted-foreground">
+            <Badge variant="outline" size="xs">
               Sign-in expires: {formatLocalTimestamp(signinExpiresAt)} ({formatCountdown(signinExpiresAt)})
             </Badge>
           )}
           {account.runway_days != null && (
             <Badge
               variant="outline"
-              className={`font-mono text-[10px] ${
+              className={`  ${
                 account.low_balance || account.runway_days < 7
                   ? "border-destructive/45 bg-destructive/15 text-destructive"
                   : "border-success/40 bg-success/10 text-success"
@@ -332,7 +314,7 @@ function AccountCard({
             </Badge>
           )}
           {account.low_balance && (
-            <Badge variant="destructive" className="font-mono text-[10px]">
+            <Badge variant="destructive" size="xs">
               Low Balance Floor
             </Badge>
           )}
@@ -347,7 +329,7 @@ function AccountCard({
           ))}
         </div>
       ) : account.health !== "spend_only" ? (
-        <div className="rounded-md border border-dashed border-border/70 bg-muted/20 px-3 py-2 font-mono text-[11px] text-muted-foreground">
+        <div className="rounded-md border border-dashed border-border/70 bg-muted/20 px-3 py-2 type-label text-muted-foreground">
           No quota or balance windows reported by collector (values: Unknown)
         </div>
       ) : null}
@@ -356,10 +338,10 @@ function AccountCard({
       {(account.spend_by_cost_kind?.length ?? 0) > 0 && (
         <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/25 p-2.5">
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className="type-meta uppercase tracking-wider text-muted-foreground">
               Observed Gateway Spend (Separated by Cost Kind)
             </span>
-            <span className="font-mono text-[10px] text-muted-foreground">Never summed across cost kinds</span>
+            <span className="type-meta text-muted-foreground">Never summed across cost kinds</span>
           </div>
           <div className="flex flex-col gap-1.5">
             {account.spend_by_cost_kind?.map((sp) => {
@@ -367,20 +349,20 @@ function AccountCard({
               return (
                 <div
                   key={sp.cost_kind || "unclassified"}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/60 bg-card/70 px-2.5 py-1.5 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/60 bg-card/70 px-2.5 py-1.5 type-chrome"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="outline" className={`h-4 px-1.5 font-mono text-[9.5px] ${meta.badgeClass}`}>
+                    <Badge size="xs" tone={meta.tone}>
                       {meta.shortLabel}
                     </Badge>
-                    <span className="font-mono text-[11px] text-muted-foreground">
+                    <span className="type-label text-muted-foreground">
                       {sp.events.toLocaleString()} events · {sp.known_tokens.toLocaleString()} tokens
                     </span>
                     {sp.unpriced_events > 0 && (
-                      <span className="font-mono text-[10px] text-warning">({sp.unpriced_events} unpriced)</span>
+                      <span className="type-meta text-warning">({sp.unpriced_events} unpriced)</span>
                     )}
                   </div>
-                  <span className="font-mono font-semibold text-foreground">
+                  <span className=" font-semibold text-foreground">
                     {sp.known_cost_usd != null ? formatUSD(sp.known_cost_usd) : "Cost: Unknown"}
                   </span>
                 </div>
@@ -450,21 +432,19 @@ export function UsageNowView({
                 <Icon name="flame" size={13} />
               </span>
               <div>
-                <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                  Use-It-Or-Lose-It · Expiring Subscription Capacity
-                </h3>
-                <p className="text-[11px] text-muted-foreground">
+                <SectionLabel>Use-It-Or-Lose-It · Expiring Subscription Capacity</SectionLabel>
+                <p className="type-body text-muted-foreground">
                   Ranked by forfeitable quota × plan value × reset urgency — use this capacity before it resets.
                 </p>
               </div>
             </div>
-            <Badge variant="outline" className="border-primary/40 bg-primary/10 font-mono text-[10px] text-primary">
+            <Badge variant="outline" size="xs">
               {data.use_it_or_lose_it.length} ranked windows
             </Badge>
           </div>
 
           {data.use_it_or_lose_it.length === 0 ? (
-            <p className="py-4 text-center font-mono text-xs text-muted-foreground">
+            <p className="py-4 text-center type-body text-muted-foreground">
               No expiring subscription windows currently at risk of forfeiture.
             </p>
           ) : (
@@ -472,10 +452,10 @@ export function UsageNowView({
               {data.use_it_or_lose_it.slice(0, 6).map((item) => (
                 <div
                   key={`${item.account_id}:${item.window_id}`}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/75 bg-background/70 px-3 py-2 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/75 bg-background/70 px-3 py-2 type-chrome"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/15 font-mono text-[10px] font-bold text-primary">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/15 type-meta text-primary">
                       #{item.rank}
                     </span>
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -483,35 +463,35 @@ export function UsageNowView({
                         <span className="font-semibold text-foreground">{item.account_label || item.account_id}</span>
                         <span className="text-muted-foreground">·</span>
                         <span className="font-medium text-primary">{item.model_group || item.window_id}</span>
-                        <code className="font-mono text-[10px] text-muted-foreground">({item.window_id})</code>
+                        <Identifier className="  text-muted-foreground">({item.window_id})</Identifier>
                         {item.reset_kind && (
-                          <Badge variant="outline" className="h-4 px-1 font-mono text-[9px] uppercase">
+                          <Badge variant="outline" className="uppercase" size="xs">
                             {item.reset_kind} reset
                           </Badge>
                         )}
                       </div>
                       {(item.gateway_models?.length ?? 0) > 0 && (
-                        <div className="flex flex-wrap items-center gap-1 font-mono text-[10px] text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-1 type-meta text-muted-foreground">
                           <span>Route work to:</span>
                           {item.gateway_models?.slice(0, 4).map((m) => (
-                            <code key={m} className="rounded-xs bg-muted px-1 py-0.5 text-foreground">
+                            <Identifier key={m} className="rounded-xs bg-muted px-1 py-0.5 text-foreground">
                               {m}
-                            </code>
+                            </Identifier>
                           ))}
                         </div>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-3 font-mono">
+                  <div className="flex shrink-0 items-center gap-3 ">
                     <div className="text-right">
-                      <div className="font-bold text-sm text-success">{formatPct(item.forfeitable_percent)} unused</div>
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="type-body text-success">{formatPct(item.forfeitable_percent)} unused</div>
+                      <div className="type-meta text-muted-foreground">
                         resets {formatCountdown(item.resets_at, item.seconds_to_reset)}
                       </div>
                     </div>
                     {item.urgency_score != null && (
-                      <Badge variant="secondary" className="font-mono text-[10px]">
+                      <Badge variant="secondary" size="xs">
                         score {formatNum(item.urgency_score, 0)}
                       </Badge>
                     )}
@@ -533,21 +513,19 @@ export function UsageNowView({
                 <Icon name="timer-reset" size={13} />
               </span>
               <div>
-                <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                  Next Window Resets
-                </h3>
-                <p className="text-[11px] text-muted-foreground">
+                <SectionLabel>Next Window Resets</SectionLabel>
+                <p className="type-body text-muted-foreground">
                   Upcoming full and partial window resets across all subscriptions.
                 </p>
               </div>
             </div>
-            <Badge variant="secondary" className="font-mono text-[10px]">
+            <Badge variant="secondary" size="xs">
               {data.next_resets.length} scheduled
             </Badge>
           </div>
 
           {data.next_resets.length === 0 ? (
-            <p className="py-4 text-center font-mono text-xs text-muted-foreground">
+            <p className="py-4 text-center type-body text-muted-foreground">
               No upcoming window reset timestamps reported.
             </p>
           ) : (
@@ -555,7 +533,7 @@ export function UsageNowView({
               {data.next_resets.slice(0, 7).map((r) => (
                 <div
                   key={`${r.account_id}:${r.window_id}`}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border/65 bg-background/60 px-2.5 py-1.5 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-md border border-border/65 bg-background/60 px-2.5 py-1.5 type-chrome"
                 >
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -563,27 +541,21 @@ export function UsageNowView({
                       <span className="text-muted-foreground">·</span>
                       <span className="truncate text-foreground/90">{r.model || r.window_id}</span>
                       {r.group && (
-                        <Badge variant="outline" className="h-4 px-1 font-mono text-[9px] uppercase">
+                        <Badge variant="outline" className="uppercase" size="xs">
                           {r.group}
                         </Badge>
                       )}
                       {r.partial_reset && (
-                        <Badge
-                          variant="outline"
-                          className="h-4 border-primary/40 bg-primary/10 px-1 font-mono text-[9px] text-primary"
-                        >
+                        <Badge variant="outline" size="xs">
                           partial
                         </Badge>
                       )}
                     </div>
-                    <span className="font-mono text-[10px] text-muted-foreground">
+                    <span className="type-meta text-muted-foreground">
                       {formatLocalTimestamp(r.resets_at)} · used: {formatValueWithUnit(r.used, r.unit)}
                     </span>
                   </div>
-                  <Badge
-                    variant="outline"
-                    className="shrink-0 border-chart-2/40 bg-chart-2/10 font-mono text-[10.5px] text-chart-2"
-                  >
+                  <Badge variant="outline" className="shrink-0" size="xs" tone="info">
                     {formatCountdown(r.resets_at, r.seconds_to_reset)}
                   </Badge>
                 </div>
@@ -594,10 +566,10 @@ export function UsageNowView({
       </div>
 
       {/* ==================== FILTER BAR (OPS ACTIVITY PATTERN) ==================== */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-card/60 px-3.5 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-card/60 px-3.5 py-2.5 type-chrome">
         <div className="flex flex-wrap items-center gap-2">
           <Select value={kindFilter} onValueChange={(v) => setKindFilter(String(v))}>
-            <SelectTrigger size="sm" aria-label="Account kind" className="h-7 min-w-38 text-xs">
+            <SelectTrigger size="sm" aria-label="Account kind" className="min-w-38">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -609,7 +581,7 @@ export function UsageNowView({
           </Select>
 
           <Select value={providerFilter} onValueChange={(v) => setProviderFilter(String(v))}>
-            <SelectTrigger size="sm" aria-label="Provider" className="h-7 min-w-36 text-xs">
+            <SelectTrigger size="sm" aria-label="Provider" className="min-w-36">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -623,7 +595,7 @@ export function UsageNowView({
           </Select>
 
           <Select value={healthFilter} onValueChange={(v) => setHealthFilter(String(v))}>
-            <SelectTrigger size="sm" aria-label="Health" className="h-7 min-w-36 text-xs">
+            <SelectTrigger size="sm" aria-label="Health" className="min-w-36">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -641,7 +613,8 @@ export function UsageNowView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter accounts, providers, or model windows…"
-            className="h-7 w-64 text-xs"
+            className="w-64"
+            controlSize="xs"
           />
           {(kindFilter !== "all" || providerFilter !== "all" || healthFilter !== "all" || search) && (
             <Button
@@ -666,11 +639,9 @@ export function UsageNowView({
           <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
             <div className="flex items-center gap-2">
               <Icon name="layers" size={14} className="text-primary" />
-              <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                Subscriptions ({subscriptions.length})
-              </h3>
+              <SectionLabel>Subscriptions ({subscriptions.length})</SectionLabel>
             </div>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="type-label text-muted-foreground">
               Per-model quota windows, reset countdowns, and parent-blocked shading
             </span>
           </div>
@@ -688,13 +659,9 @@ export function UsageNowView({
           <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
             <div className="flex items-center gap-2">
               <Icon name="wallet" size={14} className="text-chart-2" />
-              <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                Balances, Credits &amp; Prepaid API Accounts ({balancesAndCredits.length})
-              </h3>
+              <SectionLabel>Balances, Credits &amp; Prepaid API Accounts ({balancesAndCredits.length})</SectionLabel>
             </div>
-            <span className="font-mono text-[11px] text-muted-foreground">
-              Remaining balances, credits, and runway estimates
-            </span>
+            <span className="type-label text-muted-foreground">Remaining balances, credits, and runway estimates</span>
           </div>
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
             {balancesAndCredits.map((acct) => (
@@ -710,11 +677,9 @@ export function UsageNowView({
           <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
             <div className="flex items-center gap-2">
               <Icon name="activity" size={14} className="text-success" />
-              <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
-                Spend-Only Gateway Accounts ({spendOnlyAccounts.length})
-              </h3>
+              <SectionLabel>Spend-Only Gateway Accounts ({spendOnlyAccounts.length})</SectionLabel>
             </div>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="type-label text-muted-foreground">
               Gateway-metered spend separated by cost_kind (no quota collector)
             </span>
           </div>

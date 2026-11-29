@@ -15,13 +15,22 @@ import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Progress } from "@/components/ui/progress"
 import { age, type Card, type Check, type Link, RESOLVED_KINDS, stageLabel, type Task } from "./api"
 
 export const DRAG_TYPE = "application/x-ops-workstream"
 
 export function StageBadge({ stage }: { stage: string }) {
   const variant = stage === "in_flight" ? "default" : stage === "dropped" ? "destructive" : "secondary"
-  return <Badge variant={variant}>{stageLabel(stage)}</Badge>
+  return (
+    <Badge
+      variant={variant}
+      size="xs"
+      tone={stage === "in_flight" ? "info" : stage === "dropped" ? "destructive" : "neutral"}
+    >
+      {stageLabel(stage)}
+    </Badge>
+  )
 }
 
 /** A link as its Cite chip; a kind the page does not resolve (tether.team) as text. */
@@ -29,7 +38,7 @@ export function LinkChip({ link }: { link: Link }) {
   if (!RESOLVED_KINDS.has(link.kind)) {
     return (
       <span
-        className="font-mono text-muted-foreground text-xs"
+        className="text-muted-foreground type-chrome"
         title={`${link.kind} (shown as text until it has a resolver)`}
       >
         {link.kind}:{link.id}
@@ -157,7 +166,7 @@ export function UnitNotesInline({ targetRef, compact = false }: { targetRef: str
         <Button
           variant="ghost"
           size="xs"
-          className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+          className="gap-1"
           onClick={() => setOpen((v) => !v)}
           title="View or add notes on this unit of work"
         >
@@ -166,28 +175,18 @@ export function UnitNotesInline({ targetRef, compact = false }: { targetRef: str
         </Button>
       </div>
       {(open || (!compact && marks.length > 0)) && (
-        <div className="flex flex-col gap-1.5 rounded-sm border border-border/70 bg-muted/25 p-2 text-xs">
+        <div className="flex flex-col gap-1.5 rounded-sm border border-border/70 bg-muted/25 p-2 type-chrome">
           {marks.map((m) => (
             <div key={m.id} className="flex flex-col gap-1 border-b border-border/40 pb-1.5 last:border-b-0 last:pb-0">
-              <div className="flex items-center gap-1.5 text-[11px]">
+              <div className="flex items-center gap-1.5 type-label">
                 <Icon name={m.author === "agent" ? "bot" : "user"} size={11} className="text-primary" />
                 <span className="font-medium text-foreground">{m.author}</span>
                 <span className="text-muted-foreground">{age(m.created)} ago</span>
                 <span className="ml-auto flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="h-4 px-1 text-[10px]"
-                    onClick={() => setReplyingTo(replyingTo === m.id ? null : m.id)}
-                  >
+                  <Button variant="ghost" size="xs" onClick={() => setReplyingTo(replyingTo === m.id ? null : m.id)}>
                     reply
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="h-4 px-1 text-[10px] text-muted-foreground"
-                    onClick={() => void resolveMark(m.id)}
-                  >
+                  <Button variant="ghost" size="xs" onClick={() => void resolveMark(m.id)}>
                     resolve
                   </Button>
                 </span>
@@ -198,7 +197,7 @@ export function UnitNotesInline({ targetRef, compact = false }: { targetRef: str
               {m.replies?.map((r) => (
                 <div
                   key={r.created + r.body}
-                  className="ml-3 flex items-center gap-1.5 text-[11px] text-muted-foreground"
+                  className="ml-3 flex items-center gap-1.5 type-body text-muted-foreground"
                 >
                   <Icon name={r.author === "agent" ? "bot" : "user"} size={10} />
                   <span>{r.body}</span>
@@ -217,12 +216,13 @@ export function UnitNotesInline({ targetRef, compact = false }: { targetRef: str
                   }}
                 >
                   <Input
-                    className="h-6 flex-1 text-xs"
+                    className="flex-1"
+                    controlSize="xs"
                     placeholder="Write a reply…"
                     value={replyText}
                     onChange={(ev) => setReplyText(ev.target.value)}
                   />
-                  <Button type="submit" size="xs" className="h-6 text-[10px]">
+                  <Button type="submit" size="xs">
                     Send
                   </Button>
                 </form>
@@ -231,12 +231,13 @@ export function UnitNotesInline({ targetRef, compact = false }: { targetRef: str
           ))}
           <form onSubmit={(e) => void submit(e)} className="flex items-center gap-1">
             <Input
-              className="h-6 flex-1 text-xs"
+              className="flex-1"
+              controlSize="xs"
               placeholder="Add comment or note on this unit of work…"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
             />
-            <Button type="submit" size="xs" className="h-6 text-[11px]" disabled={!draft.trim()}>
+            <Button type="submit" size="xs" disabled={!draft.trim()}>
               Post
             </Button>
           </form>
@@ -443,11 +444,11 @@ export function EventBusHeaderMonitor({ activeCount = 0 }: { activeCount?: numbe
 
   return (
     <div
-      className="hidden items-center gap-1.5 rounded-sm border border-border/75 bg-muted/30 px-2 py-1 font-mono text-[10.5px] text-muted-foreground sm:flex"
+      className="hidden items-center gap-1.5 rounded-sm border border-border/75 bg-muted/30 px-2 py-1 type-meta text-muted-foreground sm:flex"
       title={`Event bus telemetry · ${activeCount} in flight${pulseCount > 0 ? ` · ${pulseCount} live events observed` : ""}`}
     >
       <span className="size-1.5 animate-pulse rounded-full bg-success" />
-      <span className="uppercase tracking-wider text-[9.5px] text-foreground/85">Bus</span>
+      <span className="uppercase tracking-wider type-meta text-foreground/85">Bus</span>
       <svg
         width={width}
         height={height}
@@ -513,7 +514,7 @@ export function WorkstreamCard({
   return (
     <div
       data-ops-card={w.id}
-      className="group flex min-w-0 cursor-pointer flex-col gap-2 rounded-md border border-border/85 bg-card/95 px-2.5 py-2 text-sm shadow-2xs transition-all hover:border-primary/45 hover:bg-card"
+      className="group flex min-w-0 cursor-pointer flex-col gap-2 rounded-md border border-border/85 bg-card/95 px-2.5 py-2 type-body shadow-2xs transition-all hover:border-primary/45 hover:bg-card"
       draggable={draggable && !w.settled_at}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_TYPE, w.id)
@@ -539,9 +540,7 @@ export function WorkstreamCard({
       <div className="flex min-w-0 items-start justify-between gap-1.5">
         <div className="flex min-w-0 flex-1 items-start gap-1.5">
           {lead}
-          <span className="line-clamp-2 min-w-0 flex-1 font-medium text-[13px] text-foreground leading-snug">
-            {w.title}
-          </span>
+          <span className="line-clamp-2 min-w-0 flex-1 type-body text-foreground">{w.title}</span>
         </div>
         <span className="shrink-0" onClick={(e) => e.stopPropagation()}>
           <ObjectActionsMenu
@@ -559,34 +558,27 @@ export function WorkstreamCard({
       <div className="flex items-center gap-2">
         <WorkstreamActivityPulse w={w} />
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted/80">
-            <div
-              className={`h-full transition-all ${
-                w.held
-                  ? "bg-warning"
-                  : progress.done === progress.total && progress.total > 0
-                    ? "bg-success"
-                    : "bg-primary"
-              }`}
-              style={{
-                width: `${
-                  progress.total > 0
-                    ? pct
-                    : w.stage === "complete"
-                      ? 100
-                      : w.stage === "landing"
-                        ? 80
-                        : w.stage === "in_flight"
-                          ? 45
-                          : w.stage === "queued"
-                            ? 20
-                            : 8
-                }%`,
-              }}
-            />
-          </div>
+          <Progress
+            className="flex-1"
+            density="compact"
+            aria-label="Workstream progress"
+            tone={w.held ? "warning" : progress.done === progress.total && progress.total > 0 ? "success" : "info"}
+            value={
+              progress.total > 0
+                ? pct
+                : w.stage === "complete"
+                  ? 100
+                  : w.stage === "landing"
+                    ? 80
+                    : w.stage === "in_flight"
+                      ? 45
+                      : w.stage === "queued"
+                        ? 20
+                        : 8
+            }
+          />
           {progress.total > 0 && (
-            <span className="shrink-0 font-mono text-[10px] text-muted-foreground tabular-nums">
+            <span className="shrink-0 type-meta text-muted-foreground tabular-nums">
               {progress.done}/{progress.total}
             </span>
           )}
@@ -594,7 +586,7 @@ export function WorkstreamCard({
       </div>
 
       {/* 3. Compact Icon-First State & Lifecycle Strip */}
-      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-1.5 type-meta text-muted-foreground">
         {w.stage_since && (
           <span
             className="inline-flex items-center gap-1 rounded-xs bg-muted/45 px-1.5 py-0.5"
@@ -675,16 +667,16 @@ export function WorkstreamCard({
 
       {/* 4. Concise Purpose Perspective & Latest Activity Snapshot */}
       {(purposeSnippet || w.last || w.held || w.problem) && (
-        <div className="flex flex-col gap-1 text-xs">
+        <div className="flex flex-col gap-1 type-chrome">
           {(w.held || w.problem) && (
-            <div className="flex items-start gap-1.5 rounded-xs border border-destructive/35 bg-destructive/8 px-2 py-1 text-[11px] text-destructive">
+            <div className="flex items-start gap-1.5 rounded-xs border border-destructive/35 bg-destructive/8 px-2 py-1 type-body text-destructive">
               <Icon name="triangle-exclamation-point" size={11} className="mt-0.5 shrink-0" />
               <span className="line-clamp-1">{w.held?.reason || w.problem}</span>
             </div>
           )}
           {purposeSnippet && (
             <div
-              className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"
+              className="flex items-center gap-1.5 type-body text-muted-foreground"
               title={w.purpose || w.active_means}
             >
               <Icon name="compass" size={11} className="shrink-0 text-primary/75" />
@@ -692,9 +684,9 @@ export function WorkstreamCard({
             </div>
           )}
           {w.last && (
-            <div className="flex items-center gap-1.5 rounded-xs border border-border/50 bg-muted/30 px-2 py-1 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-1.5 rounded-xs border border-border/50 bg-muted/30 px-2 py-1 type-label text-muted-foreground">
               <Icon name={LAST_SOURCE_ICON[w.last.source] ?? "activity"} size={11} className="shrink-0 text-primary" />
-              <span className="shrink-0 font-mono text-[10px] text-foreground/80">{age(w.last.at)}</span>
+              <span className="shrink-0 type-meta text-foreground/80">{age(w.last.at)}</span>
               <span className="min-w-0 flex-1 truncate text-foreground/90">
                 <CiteText text={w.last.summary} />
               </span>
@@ -706,29 +698,29 @@ export function WorkstreamCard({
       {/* 5. Inline Expandable Work Breakdown (x of y), Purpose & Notes (toggled by clicking Title/Body) */}
       {expanded && (
         <div
-          className="mt-0.5 flex flex-col gap-2 rounded-sm border border-border/70 bg-muted/20 p-2 text-xs"
+          className="mt-0.5 flex flex-col gap-2 rounded-sm border border-border/70 bg-muted/20 p-2 type-chrome"
           onClick={(e) => e.stopPropagation()}
         >
           {w.purpose && (
             <div className="flex flex-col gap-0.5 border-b border-border/50 pb-1.5">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="type-meta uppercase tracking-wider text-muted-foreground">
                 Purpose &amp; Active Signal
               </span>
-              <p className="text-[11.5px] text-foreground/90 leading-relaxed">
+              <p className="type-body text-foreground/90">
                 <CiteText text={w.purpose} />
               </p>
             </div>
           )}
 
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className="type-meta uppercase tracking-wider text-muted-foreground">
               Work Units ({progress.done} of {progress.total})
             </span>
-            {w.tasks && <span className="font-mono text-[10px] text-muted-foreground">{w.tasks}</span>}
+            {w.tasks && <span className="type-meta text-muted-foreground">{w.tasks}</span>}
           </div>
 
           {progress.units.length === 0 ? (
-            <p className="text-[11px] text-muted-foreground italic">No work units linked yet.</p>
+            <p className="type-body text-muted-foreground italic">No work units linked yet.</p>
           ) : (
             <ul className="flex flex-col gap-1">
               {progress.units.map((u) => (
@@ -751,17 +743,12 @@ export function WorkstreamCard({
                       className={u.done ? "shrink-0 text-success" : "shrink-0 text-muted-foreground"}
                     />
                     <span
-                      className={`min-w-0 flex-1 truncate text-[11px] ${
+                      className={`min-w-0 flex-1 truncate type-label ${
                         u.done ? "text-muted-foreground line-through" : "text-foreground"
                       }`}
                     >
                       {u.kind === "child" ? (
-                        <Button
-                          variant="link"
-                          size="xs"
-                          className="h-auto p-0 text-[11px]"
-                          onClick={() => open(u.objectRef.id, false)}
-                        >
+                        <Button variant="link" size="xs" className="h-auto" onClick={() => open(u.objectRef.id, false)}>
                           {u.title}
                         </Button>
                       ) : u.kind === "task" ? (
@@ -770,7 +757,7 @@ export function WorkstreamCard({
                         <CiteText text={u.title} />
                       )}
                     </span>
-                    <Badge variant="outline" className="h-4 shrink-0 px-1 text-[9px]">
+                    <Badge variant="outline" className="shrink-0" size="xs">
                       {u.status}
                     </Badge>
                     <ObjectActionsMenu object={u.objectRef} />
@@ -794,7 +781,6 @@ export function WorkstreamCard({
           <Button
             size="icon-xs"
             variant="ghost"
-            className="size-6 text-muted-foreground hover:text-foreground"
             onClick={() => setExpanded((v) => !v)}
             title={expanded ? "Collapse inline work units and notes" : "Expand inline work units and notes"}
             aria-label={expanded ? "Collapse inline work units" : "Expand inline work units"}
@@ -805,7 +791,7 @@ export function WorkstreamCard({
             <Button
               size="xs"
               variant="ghost"
-              className="h-6 gap-1 px-1.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground"
+              className="gap-1"
               onClick={() => enter(w.id)}
               title="Step inside child workstreams on the board"
             >
@@ -820,7 +806,6 @@ export function WorkstreamCard({
           <Button
             size="icon-xs"
             variant="ghost"
-            className="size-6 text-muted-foreground hover:text-foreground"
             title="Request status update from agent"
             aria-label={`Request status for ${w.title}`}
             onClick={() => {
@@ -832,7 +817,6 @@ export function WorkstreamCard({
           <Button
             size="icon-xs"
             variant="ghost"
-            className="size-6 text-primary hover:bg-primary/12 hover:text-primary"
             title="Open full workstream detail modal (⌘-click for separate window)"
             aria-label={`Open ${w.title} detail view`}
             onClick={(e) => {

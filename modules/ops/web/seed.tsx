@@ -65,7 +65,7 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
   }
   if (!plan) {
     return (
-      <div className="flex h-full items-center justify-center text-sm">
+      <div className="flex h-full items-center justify-center type-body">
         {error ? <span className="text-destructive">{error}</span> : <Spinner />}
       </div>
     )
@@ -117,8 +117,8 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
         <Icon name="sprout" className="size-4" />
-        <span className="font-semibold text-sm">Seed preview</span>
-        <span className="text-muted-foreground text-xs">
+        <span className="type-body">Seed preview</span>
+        <span className="text-muted-foreground type-chrome">
           {plan.source} · tracker as of {plan.tracker_updated || "?"} · {included.length} of {plan.workstreams.length}{" "}
           threads · {accepted.size} concepts ticked · {forOwner} follow-ups for you
         </span>
@@ -159,9 +159,9 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
           </Button>
         )}
       </div>
-      {error && <p className="shrink-0 border-b px-3 py-1.5 text-destructive text-xs">{error}</p>}
+      {error && <p className="shrink-0 border-b px-3 py-1.5 text-destructive type-body">{error}</p>}
       {result && (
-        <p className="shrink-0 border-b px-3 py-1.5 text-xs" data-seed-result>
+        <p className="shrink-0 border-b px-3 py-1.5 type-body" data-seed-result>
           Created {result.created.length}, skipped {result.skipped.length} (already in Ops), {result.failed.length}{" "}
           failed, {result.followups_for_owner} follow-ups on your list
           {result.noted.length > 0 ? `, follow-ups added to ${result.noted.length} workstreams already in Ops` : ""}.
@@ -172,17 +172,17 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
           ))}
         </p>
       )}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 text-sm">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 type-body">
         <section aria-label="Mapping">
-          <h3 className="mb-1 font-medium">How the tracker maps</h3>
-          <ul className="flex list-disc flex-col gap-0.5 pl-4 text-muted-foreground text-xs">
+          <h3 className="mb-1 ">How the tracker maps</h3>
+          <ul className="flex list-disc flex-col gap-0.5 pl-4 text-muted-foreground type-chrome">
             {plan.mapping.map((m) => (
               <li key={m}>{m}</li>
             ))}
           </ul>
         </section>
         <section aria-label="Proposed concepts">
-          <h3 className="mb-1 font-medium">Proposed concepts (tick to make them, and nest their threads under them)</h3>
+          <h3 className="mb-1 ">Proposed concepts (tick to make them, and nest their threads under them)</h3>
           <div className="flex flex-col gap-2">
             {plan.concepts.map((c, i) => (
               <div key={c.id} className="flex items-start gap-2 rounded-md border p-2" data-concept={c.id}>
@@ -198,11 +198,11 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
                 />
                 <div className="flex min-w-0 flex-col gap-1">
                   <span className="font-medium">
-                    {c.title} <span className="font-mono text-muted-foreground text-xs">ops:{c.id}</span>{" "}
+                    {c.title} <span className="text-muted-foreground type-chrome">ops:{c.id}</span>{" "}
                     <Badge variant="outline">{stageLabel(c.stage)}</Badge>
                     {c.exists && <Badge variant="secondary">already in Ops</Badge>}
                   </span>
-                  <span className="text-muted-foreground text-xs">{c.why}</span>
+                  <span className="text-muted-foreground type-chrome">{c.why}</span>
                   <span className="flex flex-wrap gap-1">
                     {plan.workstreams
                       .filter((w) => w.parent === c.id)
@@ -215,11 +215,11 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
                 </div>
               </div>
             ))}
-            {plan.concepts.length === 0 && <p className="text-muted-foreground text-xs">No groupings proposed.</p>}
+            {plan.concepts.length === 0 && <p className="text-muted-foreground type-body">No groupings proposed.</p>}
           </div>
         </section>
         <section aria-label="Workstreams">
-          <h3 className="mb-1 font-medium">Workstreams</h3>
+          <h3 className="mb-1 ">Workstreams</h3>
           <Table>
             <TableHeader>
               <TableRow>
@@ -252,7 +252,8 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
                       value={w.id}
                       disabled={applied}
                       aria-label={`Id of ${w.title}`}
-                      className="mt-1 h-7 font-mono text-xs"
+                      className="mt-1"
+                      controlSize="xs"
                       onChange={(e) =>
                         edit((p) => {
                           const old = p.workstreams[i].id
@@ -264,18 +265,18 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
                       }
                     />
                     {w.problems?.map((pr) => (
-                      <div key={pr} className="text-warning text-xs">
+                      <div key={pr} className="text-warning type-chrome">
                         {pr}
                       </div>
                     ))}
                     {w.notes && (
-                      <div className="mt-1 line-clamp-3 text-muted-foreground text-xs" title={w.notes}>
+                      <div className="mt-1 line-clamp-3 text-muted-foreground type-chrome" title={w.notes}>
                         {w.notes}
                       </div>
                     )}
                   </TableCell>
                   <TableCell className="align-top">
-                    <span className="mb-1 block text-muted-foreground text-xs">
+                    <span className="mb-1 block text-muted-foreground type-chrome">
                       tracker: {w.from_stage}
                       {w.phase ? ` (${w.phase})` : ""}
                     </span>
@@ -305,7 +306,8 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
                       value={w.owner ?? ""}
                       disabled={applied}
                       aria-label={`Owner of ${w.title}`}
-                      className="h-7 w-44 text-xs"
+                      className="w-44"
+                      controlSize="xs"
                       onChange={(e) =>
                         edit((p) => {
                           p.workstreams[i].owner = e.target.value
@@ -340,12 +342,12 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
                       </SelectContent>
                     </Select>
                     {w.parent && !accepted.has(w.parent) && plan.concepts.some((c) => c.id === w.parent) && (
-                      <span className="block text-muted-foreground text-xs">
+                      <span className="block text-muted-foreground type-chrome">
                         stays top level unless the concept is ticked
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="max-w-72 whitespace-normal align-top text-xs">
+                  <TableCell className="max-w-72 whitespace-normal align-top ">
                     {w.links.length > 0 ? (
                       <CiteText text={w.links.map((l) => l.id).join(" ")} />
                     ) : (
@@ -358,10 +360,10 @@ export function SeedView({ win, desk, api, onBack }: ViewProps & { onBack?: () =
           </Table>
         </section>
         <section aria-label="Follow-ups">
-          <h3 className="mb-1 font-medium">Follow-ups</h3>
+          <h3 className="mb-1 ">Follow-ups</h3>
           <div className="flex flex-col gap-1.5">
             {plan.followups.map((f, i) => (
-              <div key={f.index} className="flex items-start gap-2 border-b pb-1.5 text-xs">
+              <div key={f.index} className="flex items-start gap-2 border-b pb-1.5 type-chrome">
                 <Select
                   value={f.workstream || NONE}
                   disabled={applied}
@@ -417,7 +419,7 @@ function Source({
   const [text, setText] = useState("")
   const [file, setFile] = useState("")
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-background p-4 text-sm">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-background p-4 type-body">
       <div className="flex items-center gap-2">
         {onBack && (
           <Button size="xs" variant="ghost" onClick={onBack}>
@@ -425,7 +427,7 @@ function Source({
             Board
           </Button>
         )}
-        <h2 className="flex items-center gap-2 font-semibold text-base">
+        <h2 className="flex items-center gap-2 type-title">
           <Icon name="sprout" className="size-4" />
           Seed Operations from the tracker
         </h2>
@@ -442,11 +444,11 @@ function Source({
           </Button>
         )}
       </div>
-      <p className="text-muted-foreground text-xs">
+      <p className="text-muted-foreground type-body">
         The tracker is read as data and mapped into workstreams. You get a preview to edit; nothing is written to Caster
         until you apply it.
       </p>
-      <Label className="flex flex-col items-start gap-1 text-xs">
+      <Label className="flex flex-col items-start gap-1 ">
         Upload the tracker's JSON
         <Input
           type="file"
@@ -460,18 +462,17 @@ function Source({
           }}
         />
       </Label>
-      <Label className="flex flex-col items-start gap-1 text-xs">
+      <Label className="flex flex-col items-start gap-1 ">
         Or paste its JSON, or an absolute path to it on this machine
         <Textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={10}
-          className="font-mono text-xs"
           placeholder='{"threads": [...], "followups": [...]}'
         />
       </Label>
-      {file && <span className="text-muted-foreground text-xs">Read {file}</span>}
-      {error && <p className="text-destructive text-xs">{error}</p>}
+      {file && <span className="text-muted-foreground type-chrome">Read {file}</span>}
+      {error && <p className="text-destructive type-body">{error}</p>}
       <span>
         <Button
           disabled={busy || !text.trim()}
