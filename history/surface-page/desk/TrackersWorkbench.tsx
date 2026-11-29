@@ -629,7 +629,7 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                       setSelectedTrackerId(trk.id)
                       setTagFilter("all")
                     }}
-                    className="flex-col items-start text-left"
+                    className="flex-col items-start "
                   >
                     <div className="flex w-full items-center justify-between gap-1.5">
                       <span className="truncate text-foreground type-chrome">{trk.title}</span>
@@ -1002,9 +1002,9 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                   <Badge size="xs" variant="outline" className="text-primary">
                     TRACKER ITEM
                   </Badge>
-                  <Identifier className="type-identifier truncate type-label text-muted-foreground">
-                    tracker.item:{inspectedItem.id}
-                  </Identifier>
+                  <span className="truncate type-label text-muted-foreground">
+                    <Identifier>tracker.item:{inspectedItem.id}</Identifier>
+                  </span>
                 </div>
                 <h3 className="text-foreground type-body">{inspectedItem.title}</h3>
               </div>
@@ -1038,23 +1038,13 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                 <div>
                   <SectionLabel>metadata (JSON Object)</SectionLabel>
                 </div>
-                <Textarea
-                  value={metaDraft}
-                  onChange={(e) => setMetaDraft(e.target.value)}
-                  rows={7}
-                  className="type-chrome"
-                />
+                <Textarea value={metaDraft} onChange={(e) => setMetaDraft(e.target.value)} rows={7} />
               </div>
               <div className="flex flex-col gap-1">
                 <div>
                   <SectionLabel>extras (Agent Extras JSON Object)</SectionLabel>
                 </div>
-                <Textarea
-                  value={extrasDraft}
-                  onChange={(e) => setExtrasDraft(e.target.value)}
-                  rows={7}
-                  className="type-chrome"
-                />
+                <Textarea value={extrasDraft} onChange={(e) => setExtrasDraft(e.target.value)} rows={7} />
               </div>
             </div>
 

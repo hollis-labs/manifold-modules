@@ -165,7 +165,7 @@ function Timeline({ store }: { store: ConversationStore }) {
 function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
   return (
     <Collapsible>
-      <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1 text-left type-chrome text-muted-foreground hover:bg-accent/70">
+      <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1 text-left  text-muted-foreground hover:bg-accent/70">
         {streaming ? <Spinner className="size-3" /> : <Icon name="brain" size={12} />}
         <span className="min-w-0 flex-1 truncate">Thinking{text ? `: ${text.trim().split("\n")[0]}` : "…"}</span>
         <Icon name="chevron-down" size={12} />

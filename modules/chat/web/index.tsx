@@ -601,7 +601,7 @@ function RosterLabel({ children }: { children: string }) {
 // One row shape for a seat and for a session: a 16px lead (the state, or the seat's icon), the
 // name, and on the right when it last said something. The row's actions take the time's place
 // while the pointer or the keyboard is in the row, so nothing moves.
-const rowBase = "flex-nowrap text-left"
+const rowBase = "flex-nowrap"
 const rowTime =
   "pointer-events-none absolute right-2 type-label group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:opacity-0"
 const rowActs =

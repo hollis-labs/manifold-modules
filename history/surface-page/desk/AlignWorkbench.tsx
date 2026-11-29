@@ -2152,9 +2152,8 @@ export function AlignWorkbench({
                   <p className="text-foreground type-chrome">Drop Files, Folders, or Surface References Here</p>
                   <p className="type-label text-muted-foreground">
                     Drag files from Finder/Files or add a file path / Cite reference (e.g.{" "}
-                    <Identifier className="type-identifier ">registry:project:surface</Identifier>,{" "}
-                    <Identifier className="type-identifier ">ops:...</Identifier>,{" "}
-                    <Identifier className="type-identifier ">/path/to/file</Identifier>) below
+                    <Identifier>registry:project:surface</Identifier>, <Identifier>ops:...</Identifier>,{" "}
+                    <Identifier>/path/to/file</Identifier>) below
                   </p>
                 </div>
                 <div className="mt-1 flex w-full max-w-xl flex-wrap items-center gap-1.5">

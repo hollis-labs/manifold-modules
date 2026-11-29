@@ -972,7 +972,7 @@ export function DropPadOverlay({
           }
         }}
         onDrop={handleDrop}
-        className={`absolute z-40 inline-flex  min-w-[38px] items-center gap-1.5  border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_9%)]  shadow-surface-overlay transition-transform hover:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_12%)] ${
+        className={`absolute z-40 inline-flex  min-w-[38px] items-center gap-1.5  border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_9%)]   transition-transform hover:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_12%)] ${
           hot
             ? "scale-[1.08] border-primary text-primary shadow-[var(--glow)]"
             : "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))] text-foreground"
