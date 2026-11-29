@@ -83,6 +83,8 @@ func (m *mod) Manifest() module.Manifest {
 				Type: module.SettingInt, Default: 25},
 			{Key: "recent_minutes", Title: "Recently active (minutes)", About: "A seat that answered within this many minutes sits at the top of the roster, most recent first.",
 				Type: module.SettingInt, Default: 15},
+			{Key: "roster_width", Title: "Roster width", About: "Width of the seat roster, in pixels. Drag the divider beside it to change it.",
+				Type: module.SettingInt, Default: 256},
 			{Key: "pinned_seats", Title: "Pinned seats", About: "Seat ids pinned to the top of the roster, in order, comma separated. Pin and drag in the roster to change it.",
 				Type: module.SettingString, Default: ""},
 			{Key: "seat_names", Title: "Seat names", About: "Display names for seats, by seat id (only how they show here; the seat's definition is unchanged). Rename from a seat's menu.",

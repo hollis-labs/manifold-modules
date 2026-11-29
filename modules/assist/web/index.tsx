@@ -97,11 +97,23 @@ function DoneForYou({ win, desk, api }: ViewProps) {
   useEvent("cards.changed", load)
   useEffect(() => desk.report(win.id, { kind: "data", ref: "assist:activity" }), [desk, win.id])
 
-  const drop = (id: number) =>
-    void api
-      .del(`rules/${id}`)
-      .then(load)
-      .catch((e: Error) => setError(e.message))
+  const drop = (id: number) => {
+    void desk
+      .confirm({
+        title: "Remove this rule?",
+        message: "Future items will no longer be sorted by this rule.",
+        confirmLabel: "Remove",
+        danger: true,
+      })
+      .then((yes) => {
+        if (yes) {
+          void api
+            .del(`rules/${id}`)
+            .then(load)
+            .catch((e: Error) => setError(e.message))
+        }
+      })
+  }
 
   let lastDay = ""
   return (

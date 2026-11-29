@@ -1,15 +1,24 @@
-import { CiteRef, Icon, ObjectActionsMenu, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
+import {
+  CiteRef,
+  Icon,
+  isOwnerTyping,
+  ObjectActionsMenu,
+  useEvent,
+  type ViewProps,
+  WindowPaneHeader,
+  WindowStage,
+} from "@hollis-labs/surface-page/sdk"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { MessageNotice } from "@/components/ui/message"
 import { Spinner } from "@/components/ui/spinner"
 import { age, message, opsClient, time } from "./api"
 import { UnitNotesInline } from "./parts"
 import { AgentActivityBars, AgentLineArt, parseAgentIdentity, SessionRowView } from "./session-row"
-import type { SessionRow, SessionsResult } from "./sessions"
+import type { SessionsResult } from "./sessions"
 
 export function BoardAgents({ win, desk, api }: ViewProps) {
   const ops = useMemo(() => opsClient(api), [api])
@@ -19,8 +28,21 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
   const [stateFilter, setStateFilter] = useState<"all" | "awake" | "sleeping" | "stale">("all")
   const [hostFilter, setHostFilter] = useState<string>("all")
   const [search, setSearch] = useState("")
-  const [selected, setSelected] = useState<SessionRow | null>(null)
+  const selectedId = typeof win.args.agent === "string" ? win.args.agent : ""
+  const isPage = win.args.agent_page === true
   const request = useRef(0)
+
+  const setAgentArgs = useCallback(
+    (nextId: string | undefined, nextPage?: boolean) => {
+      const next = { ...win.args }
+      if (nextId) next.agent = nextId
+      else delete next.agent
+      if (nextPage) next.agent_page = true
+      else delete next.agent_page
+      void desk.setArgs(win.id, next)
+    },
+    [desk, win.args, win.id],
+  )
 
   const load = useCallback(async () => {
     const seq = ++request.current
@@ -94,12 +116,187 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
     })
   }, [sessions, stateFilter, hostFilter, search])
 
+  const selected = useMemo(
+    () => (selectedId ? (sessions.find((s) => s.id === selectedId || s.agent_id === selectedId) ?? null) : null),
+    [sessions, selectedId],
+  )
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isOwnerTyping(e) || filteredSessions.length === 0) return
+      if (e.key === "j" || e.key === "ArrowDown") {
+        e.preventDefault()
+        const idx = selected ? filteredSessions.findIndex((s) => s.id === selected.id) : -1
+        const next = filteredSessions[Math.min(idx + 1, filteredSessions.length - 1)]
+        if (next) setAgentArgs(next.id, isPage)
+      } else if (e.key === "k" || e.key === "ArrowUp") {
+        e.preventDefault()
+        const idx = selected ? filteredSessions.findIndex((s) => s.id === selected.id) : 1
+        const prev = filteredSessions[Math.max(idx - 1, 0)]
+        if (prev) setAgentArgs(prev.id, isPage)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [filteredSessions, selected, isPage, setAgentArgs])
+
   const openHostInFleet = (targetHost: string) => {
-    setSelected(null)
-    void desk.setArgs(win.id, { ...win.args, layout: "fleet", host: targetHost })
+    const next: Record<string, unknown> = { ...win.args, layout: "fleet", host: targetHost }
+    delete next.agent
+    delete next.agent_page
+    void desk.setArgs(win.id, next)
   }
 
-  return (
+  const detailContent = selected ? (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <WindowPaneHeader
+        title={`${parseAgentIdentity(selected.agent_name).baseName} (${selected.id})`}
+        icon="bot"
+        onBack={isPage ? () => setAgentArgs(selected.id, false) : undefined}
+        onExpand={!isPage ? () => setAgentArgs(selected.id, true) : undefined}
+        onClose={() => setAgentArgs(undefined, false)}
+        actions={
+          <ObjectActionsMenu
+            showQuickRow
+            obj={{
+              kind: "tether.agent",
+              id: selected.agent_ref || selected.agent_id || selected.id,
+              title: selected.agent_name,
+              subtitle: `${selected.state} on ${selected.host || "unknown host"}`,
+            }}
+          />
+        }
+      />
+      <div className="shrink-0 border-b border-border/80 bg-muted/30 px-4 py-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AgentLineArt state={selected.state} rawState={selected.raw_state} stale={selected.stale} size="lg" />
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-sm font-bold tracking-tight">
+                  {parseAgentIdentity(selected.agent_name).baseName}
+                </span>
+                {parseAgentIdentity(selected.agent_name).instanceTag && (
+                  <Badge variant="outline" className="font-mono text-[10.5px]">
+                    {parseAgentIdentity(selected.agent_name).instanceTag}
+                  </Badge>
+                )}
+                <Badge
+                  variant={selected.state === "awake" ? "default" : "secondary"}
+                  className="font-mono text-[10.5px]"
+                >
+                  {selected.state === "awake" ? "Awake" : selected.state === "sleeping" ? "Sleeping" : "State unknown"}
+                </Badge>
+                <Badge variant="outline" className="font-mono text-[10.5px]">
+                  raw: {selected.raw_state || "unknown"}
+                </Badge>
+              </div>
+              <p className="font-mono text-xs text-muted-foreground">
+                {selected.agent_ref || selected.agent_id} · {selected.id}
+              </p>
+            </div>
+          </div>
+          <AgentActivityBars session={selected} width={76} height={20} />
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-4 text-xs">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-3">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Host Placement
+            </span>
+            <span className="font-mono text-sm font-bold text-foreground">{selected.host || "Host unknown"}</span>
+            {selected.host && (
+              <Button
+                variant="link"
+                size="xs"
+                className="h-auto justify-start p-0 font-mono text-[11px] text-primary"
+                onClick={() => openHostInFleet(selected.host)}
+              >
+                Inspect host in Fleet →
+              </Button>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-3">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Last Observed Turn
+            </span>
+            <span className="font-mono text-sm font-bold text-foreground">
+              {selected.last_activity_at ? `${age(selected.last_activity_at)} ago` : "Unknown"}
+            </span>
+            <span className="font-mono text-[11px] text-muted-foreground">
+              {selected.last_activity_at ? time(selected.last_activity_at) : "No timestamp"}
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-3">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Observation Freshness
+            </span>
+            <span className={`font-mono text-sm font-bold ${selected.stale ? "text-warning" : "text-success"}`}>
+              {selected.stale ? "Stale observation" : "Live & current"}
+            </span>
+            <span className="font-mono text-[11px] text-muted-foreground">Kind: {selected.kind}</span>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-md border border-border/75 bg-muted/20 p-3.5">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-foreground">
+            Linked References &amp; Assignments
+          </span>
+          <dl className="grid grid-cols-[8rem_1fr] items-center gap-x-3 gap-y-2 text-xs">
+            <dt className="text-muted-foreground">Tether Agent</dt>
+            <dd>
+              {selected.agent_ref ? (
+                <CiteRef refId={{ kind: "tether.agent", canonical: selected.agent_ref }} label={selected.agent_name} />
+              ) : (
+                <span className="font-mono">{selected.agent_name}</span>
+              )}
+            </dd>
+            <dt className="text-muted-foreground">Active Task</dt>
+            <dd>
+              {selected.task_id ? (
+                <CiteRef refId={{ kind: "torque.task", canonical: selected.task_id }} />
+              ) : (
+                <span className="text-muted-foreground">None reported</span>
+              )}
+            </dd>
+            <dt className="text-muted-foreground">Workstream</dt>
+            <dd>
+              {selected.workstream_id ? (
+                <CiteRef
+                  refId={{
+                    kind: "registry.record",
+                    canonical: selected.workstream_id.startsWith("workstream:")
+                      ? selected.workstream_id
+                      : `workstream:${selected.workstream_id}`,
+                  }}
+                  label={selected.workstream_id}
+                />
+              ) : (
+                <span className="text-muted-foreground">None reported</span>
+              )}
+            </dd>
+            <dt className="text-muted-foreground">Mailbox / Wire URN</dt>
+            <dd className="flex items-center gap-2 font-mono text-[11px]">
+              <span className="truncate">{selected.agent_ref || selected.agent_id}</span>
+            </dd>
+          </dl>
+        </div>
+
+        <div className="flex flex-col gap-1.5 rounded-md border border-border/75 bg-muted/20 p-3.5">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-foreground">
+            Session Notes &amp; Marks
+          </span>
+          <UnitNotesInline targetRef={selected.agent_ref || selected.id} />
+        </div>
+      </div>
+    </div>
+  ) : null
+
+  const listContent = (
     <section
       aria-label="Live agents"
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-4"
@@ -221,28 +418,21 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
       {error && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          className="flex items-center justify-between gap-2 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          <Icon name="triangle-exclamation-point" size={14} />
-          <span>
+          <MessageNotice tone="error">
             {result ? "Showing the previous observation. " : ""}
             {error}
-          </span>
+          </MessageNotice>
+          <Button size="xs" variant="outline" onClick={() => void load()}>
+            Retry
+          </Button>
         </div>
       )}
 
-      {result?.warning && (
-        <div className="flex items-center gap-2 rounded-sm border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
-          <Icon name="info" size={13} className="shrink-0 text-primary" />
-          <span>{result.warning}</span>
-        </div>
-      )}
+      {result?.warning && <MessageNotice>{result.warning}</MessageNotice>}
 
-      {result?.truncated && (
-        <p role="status" className="font-mono text-xs text-warning">
-          The source limit was reached; this list is incomplete.
-        </p>
-      )}
+      {result?.truncated && <MessageNotice>The source limit was reached; this list is incomplete.</MessageNotice>}
 
       {!result && busy ? (
         <div className="flex flex-1 items-center justify-center py-12">
@@ -263,186 +453,44 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(26rem,1fr))] gap-4">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(24rem,1fr))] gap-4">
           {filteredSessions.map((session) => (
-            <SessionRowView key={session.id} session={session} onSelect={setSelected} onOpenHost={openHostInFleet} />
+            <SessionRowView
+              key={session.id}
+              session={session}
+              onSelect={(s) => setAgentArgs(s.id, false)}
+              onOpenHost={openHostInFleet}
+            />
           ))}
         </div>
       )}
-
-      {/* Click-Into Agent Session Inspector Modal */}
-      <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
-        <DialogContent className="flex max-h-[86vh] w-[min(52rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden overscroll-x-none p-0 sm:max-w-3xl">
-          {selected && (
-            <>
-              <DialogHeader className="shrink-0 border-b border-border/80 bg-muted/30 px-5 py-4 pr-10">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex items-start gap-3.5">
-                    <AgentLineArt
-                      state={selected.state}
-                      rawState={selected.raw_state}
-                      stale={selected.stale}
-                      size="lg"
-                    />
-                    <div className="flex flex-col gap-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <DialogTitle className="font-mono text-base font-bold tracking-tight">
-                          {parseAgentIdentity(selected.agent_name).baseName}
-                        </DialogTitle>
-                        {parseAgentIdentity(selected.agent_name).instanceTag && (
-                          <Badge variant="outline" className="font-mono text-[10.5px]">
-                            {parseAgentIdentity(selected.agent_name).instanceTag}
-                          </Badge>
-                        )}
-                        <Badge
-                          variant={selected.state === "awake" ? "default" : "secondary"}
-                          className="font-mono text-[10.5px]"
-                        >
-                          {selected.state === "awake"
-                            ? "Awake"
-                            : selected.state === "sleeping"
-                              ? "Sleeping"
-                              : "State unknown"}
-                        </Badge>
-                        <Badge variant="outline" className="font-mono text-[10.5px]">
-                          raw: {selected.raw_state || "unknown"}
-                        </Badge>
-                      </div>
-                      <DialogDescription className="font-mono text-xs text-muted-foreground">
-                        {selected.agent_ref || selected.agent_id} · {selected.id}
-                      </DialogDescription>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <AgentActivityBars session={selected} width={76} height={20} />
-                    <ObjectActionsMenu
-                      object={{
-                        kind: "tether.agent",
-                        id: selected.agent_ref || selected.agent_id || selected.id,
-                        title: selected.agent_name,
-                        subtitle: `${selected.state} on ${selected.host || "unknown host"}`,
-                      }}
-                    />
-                  </div>
-                </div>
-              </DialogHeader>
-
-              <div className="mx-auto flex min-h-0 w-[92%] flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none py-4 text-xs">
-                {/* 3 Telemetry Summary Boxes */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-3">
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Host Placement
-                    </span>
-                    <span className="font-mono text-sm font-bold text-foreground">
-                      {selected.host || "Host unknown"}
-                    </span>
-                    {selected.host && (
-                      <Button
-                        variant="link"
-                        size="xs"
-                        className="h-auto justify-start p-0 font-mono text-[11px] text-primary"
-                        onClick={() => openHostInFleet(selected.host)}
-                      >
-                        Inspect host in Fleet →
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-3">
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Last Observed Turn
-                    </span>
-                    <span className="font-mono text-sm font-bold text-foreground">
-                      {selected.last_activity_at ? `${age(selected.last_activity_at)} ago` : "Unknown"}
-                    </span>
-                    <span className="font-mono text-[11px] text-muted-foreground">
-                      {selected.last_activity_at ? time(selected.last_activity_at) : "No timestamp"}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-3">
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Observation Freshness
-                    </span>
-                    <span className={`font-mono text-sm font-bold ${selected.stale ? "text-warning" : "text-success"}`}>
-                      {selected.stale ? "Stale observation" : "Live & current"}
-                    </span>
-                    <span className="font-mono text-[11px] text-muted-foreground">Kind: {selected.kind}</span>
-                  </div>
-                </div>
-
-                {/* Linked References & Assignments */}
-                <div className="flex flex-col gap-2 rounded-md border border-border/75 bg-muted/20 p-3.5">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-foreground">
-                    Linked References &amp; Assignments
-                  </span>
-                  <dl className="grid grid-cols-[8rem_1fr] items-center gap-x-3 gap-y-2 text-xs">
-                    <dt className="text-muted-foreground">Tether Agent</dt>
-                    <dd>
-                      {selected.agent_ref ? (
-                        <CiteRef
-                          refId={{ kind: "tether.agent", canonical: selected.agent_ref }}
-                          label={selected.agent_name}
-                        />
-                      ) : (
-                        <span className="font-mono">{selected.agent_name}</span>
-                      )}
-                    </dd>
-                    <dt className="text-muted-foreground">Active Task</dt>
-                    <dd>
-                      {selected.task_id ? (
-                        <CiteRef refId={{ kind: "torque.task", canonical: selected.task_id }} />
-                      ) : (
-                        <span className="text-muted-foreground">None reported</span>
-                      )}
-                    </dd>
-                    <dt className="text-muted-foreground">Workstream</dt>
-                    <dd>
-                      {selected.workstream_id ? (
-                        <CiteRef
-                          refId={{
-                            kind: "registry.record",
-                            canonical: selected.workstream_id.startsWith("workstream:")
-                              ? selected.workstream_id
-                              : `workstream:${selected.workstream_id}`,
-                          }}
-                          label={selected.workstream_id}
-                        />
-                      ) : (
-                        <span className="text-muted-foreground">None reported</span>
-                      )}
-                    </dd>
-                    <dt className="text-muted-foreground">Mailbox / Wire URN</dt>
-                    <dd className="flex items-center gap-2 font-mono text-[11px]">
-                      <span className="truncate">{selected.agent_ref || selected.agent_id}</span>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        className="h-5 px-1.5 text-[10px]"
-                        onClick={() =>
-                          void navigator.clipboard?.writeText(selected.agent_ref || selected.agent_id || selected.id)
-                        }
-                      >
-                        <Icon name="copy" size={10} />
-                        Copy
-                      </Button>
-                    </dd>
-                  </dl>
-                </div>
-
-                {/* Operator Notes via Surface Marks */}
-                <div className="flex flex-col gap-1.5 rounded-md border border-border/75 bg-muted/20 p-3.5">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-foreground">
-                    Session Notes &amp; Marks
-                  </span>
-                  <UnitNotesInline targetRef={selected.agent_ref || selected.id} />
-                </div>
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
     </section>
+  )
+
+  return (
+    <WindowStage
+      list={listContent}
+      listWidthClass="md:w-[50%] lg:w-[52%]"
+      aside={!isPage ? detailContent : undefined}
+      page={isPage ? detailContent : undefined}
+      onEscape={() => {
+        if (isPage && selected) {
+          setAgentArgs(selected.id, false)
+          return true
+        }
+        if (selected) {
+          setAgentArgs(undefined, false)
+          return true
+        }
+        return false
+      }}
+      onEnter={() => {
+        if (selected && !isPage) {
+          setAgentArgs(selected.id, true)
+          return true
+        }
+        return false
+      }}
+    />
   )
 }

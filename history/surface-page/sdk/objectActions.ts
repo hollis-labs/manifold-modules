@@ -1,16 +1,19 @@
 /**
- * Reusable Object Actions registry & hooks.
+ * Reusable Object Actions registry & hooks (P6, P11).
  *
  * Any referenceable object in Surface (a cited record, workstream, task, note, draft, file,
- * design job, registry record, or URL) can expose a standard action menu with built-in actions
- * (copy, download, forward, bookmark, pin, add to context, send to location) plus custom actions
- * registered by modules or plugins via `registerObjectAction`.
+ * design job, registry record, or URL) exposes the shared action menu with:
+ * - Fixed group order: Open, Copy, Share, Organize, Save, custom (the kind's own), danger last.
+ * - Four Copy actions with fixed meanings: Copy (readable content), Copy raw (stored record),
+ *   Copy link (in-app deep link), Copy id (reference as written).
+ * - Quick row of up to three icon actions beside the menu trigger.
+ * - Stored Pins and Bookmarks (persisted in surface.objects_pinned / surface.objects_bookmarks).
  */
 import { useSyncExternalStore } from "react"
 import { agentSession } from "../agent"
 import { desk } from "../desk/store"
 import { addMark } from "./marks"
-import { call, getSetting, setSetting } from "./runtime"
+import { call, getSetting, onEvent, setSetting } from "./runtime"
 
 export interface ObjectRef {
   /** Cite or module kind, e.g. "ops.workstream", "torque.task", "notes.note", "files.file". */
@@ -32,7 +35,40 @@ export interface ObjectRef {
   meta?: Record<string, unknown>
 }
 
-export type ObjectActionGroup = "copy" | "context" | "organize" | "send" | "download" | "custom"
+export type ObjectActionGroup =
+  | "open"
+  | "copy"
+  | "share"
+  | "context"
+  | "organize"
+  | "save"
+  | "send"
+  | "download"
+  | "custom"
+  | "danger"
+
+export type CanonicalActionGroup = "open" | "copy" | "share" | "organize" | "save" | "custom" | "danger"
+
+export function normalizeActionGroup(group?: ObjectActionGroup, danger?: boolean): CanonicalActionGroup {
+  if (danger || group === "danger") return "danger"
+  switch (group) {
+    case "open":
+      return "open"
+    case "copy":
+      return "copy"
+    case "share":
+    case "context":
+      return "share"
+    case "organize":
+      return "organize"
+    case "save":
+    case "send":
+    case "download":
+      return "save"
+    default:
+      return "custom"
+  }
+}
 
 export interface ObjectActionContext {
   /** Send a prompt to the embedded agent and open the agent panel. */
@@ -41,7 +77,7 @@ export interface ObjectActionContext {
   openView: typeof desk.open
   /** Run a desk command. */
   runCommand: typeof desk.run
-  /** Show a transient status toast/feedback message in the menu if needed. */
+  /** Show a transient status toast/feedback message. */
   notify: (message: string) => void
 }
 
@@ -53,7 +89,13 @@ export interface ObjectActionDef {
   shortcut?: string
   /** Lower numbers appear first within their group. Default: 50. */
   order?: number
-  /** Submenu items when an action expands into destinations (e.g. "Send to location"). */
+  /** Show in the quick icon action row beside the menu button (at most 3 shown). */
+  quick?: boolean
+  /** Mark as a destructive action (placed in the final group and styled destructive). */
+  danger?: boolean
+  /** Toggle check state (for Pin / Bookmark). */
+  checked?: boolean
+  /** Submenu items when an action expands into destinations (e.g. "Save as"). */
   children?: {
     id: string
     label: string
@@ -72,11 +114,14 @@ export interface SavedObjectItem {
   kind: string
   id: string
   title: string
+  subtitle?: string
   savedAt: string
 }
 
-const PINNED_STORAGE_KEY = "surface.objects.pinned"
-const BOOKMARKS_STORAGE_KEY = "surface.objects.bookmarks"
+const PINNED_SETTING_KEY = "surface.objects_pinned"
+const BOOKMARKS_SETTING_KEY = "surface.objects_bookmarks"
+const LEGACY_PINNED_KEY = "surface.objects.pinned"
+const LEGACY_BOOKMARKS_KEY = "surface.objects.bookmarks"
 
 const customActions = new Map<string, ObjectActionDef>()
 let version = 0
@@ -91,6 +136,17 @@ function subscribe(fn: () => void) {
   listeners.add(fn)
   return () => {
     listeners.delete(fn)
+  }
+}
+
+let eventsBound = false
+function ensureEvents() {
+  if (eventsBound) return
+  eventsBound = true
+  try {
+    onEvent("config.changed", () => emit())
+  } catch {
+    // Standalone / test environment without runtime bus
   }
 }
 
@@ -110,26 +166,52 @@ export function formatObjectRef(obj: ObjectRef): string {
     "notes.note": "notes:",
     "drafts.draft": "drafts:",
     "design.job": "design:",
+    "align.proposal": "align:",
+    "align.droppad": "droppad:",
+    "tracker.list": "tracker:",
+    "tracker.item": "tracker.item:",
   }
   const prefix = prefixMap[obj.kind] ?? `${obj.kind}:`
   return `${prefix}${obj.id}`
 }
 
-function readList(key: string): SavedObjectItem[] {
-  try {
-    const fromSetting = getSetting(key) as SavedObjectItem[] | undefined
-    if (Array.isArray(fromSetting)) return fromSetting
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as SavedObjectItem[]) : []
-  } catch {
-    return []
+function parseSavedList(raw: unknown): SavedObjectItem[] | null {
+  if (Array.isArray(raw)) return raw as SavedObjectItem[]
+  if (typeof raw === "string" && raw.trim().startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed) ? (parsed as SavedObjectItem[]) : null
+    } catch {
+      return null
+    }
   }
+  return null
 }
 
-function writeList(key: string, items: SavedObjectItem[]) {
+function readList(settingKey: string, legacyKey: string): SavedObjectItem[] {
+  ensureEvents()
   try {
-    localStorage.setItem(key, JSON.stringify(items))
-    void setSetting(key, items).catch(() => {})
+    const fromSetting = parseSavedList(getSetting(settingKey))
+    if (fromSetting) return fromSetting
+    const fromLegacySetting = parseSavedList(getSetting(legacyKey))
+    if (fromLegacySetting) return fromLegacySetting
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem(settingKey) ?? localStorage.getItem(legacyKey)
+      const parsed = parseSavedList(raw)
+      if (parsed) return parsed
+    }
+  } catch {}
+  return []
+}
+
+function writeList(settingKey: string, legacyKey: string, items: SavedObjectItem[]) {
+  const serialized = JSON.stringify(items)
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(settingKey, serialized)
+      localStorage.setItem(legacyKey, serialized)
+    }
+    void setSetting(settingKey, serialized).catch(() => {})
   } catch {
     // Private browsing fallback
   }
@@ -138,42 +220,102 @@ function writeList(key: string, items: SavedObjectItem[]) {
 
 export function isObjectPinned(obj: ObjectRef): boolean {
   const ref = formatObjectRef(obj)
-  return readList(PINNED_STORAGE_KEY).some((i) => i.ref === ref)
+  return readList(PINNED_SETTING_KEY, LEGACY_PINNED_KEY).some((i) => i.ref === ref)
 }
 
 export function isObjectBookmarked(obj: ObjectRef): boolean {
   const ref = formatObjectRef(obj)
-  return readList(BOOKMARKS_STORAGE_KEY).some((i) => i.ref === ref)
+  return readList(BOOKMARKS_SETTING_KEY, LEGACY_BOOKMARKS_KEY).some((i) => i.ref === ref)
 }
 
 export function toggleObjectPin(obj: ObjectRef): boolean {
   const ref = formatObjectRef(obj)
-  const list = readList(PINNED_STORAGE_KEY)
+  const list = readList(PINNED_SETTING_KEY, LEGACY_PINNED_KEY)
   const exists = list.some((i) => i.ref === ref)
   const next = exists
     ? list.filter((i) => i.ref !== ref)
-    : [{ ref, kind: obj.kind, id: obj.id, title: obj.title || obj.id, savedAt: new Date().toISOString() }, ...list]
-  writeList(PINNED_STORAGE_KEY, next)
+    : [
+        {
+          ref,
+          kind: obj.kind,
+          id: obj.id,
+          title: obj.title || obj.id,
+          subtitle: obj.subtitle,
+          savedAt: new Date().toISOString(),
+        },
+        ...list,
+      ]
+  writeList(PINNED_SETTING_KEY, LEGACY_PINNED_KEY, next)
   return !exists
 }
 
 export function toggleObjectBookmark(obj: ObjectRef): boolean {
   const ref = formatObjectRef(obj)
-  const list = readList(BOOKMARKS_STORAGE_KEY)
+  const list = readList(BOOKMARKS_SETTING_KEY, LEGACY_BOOKMARKS_KEY)
   const exists = list.some((i) => i.ref === ref)
   const next = exists
     ? list.filter((i) => i.ref !== ref)
-    : [{ ref, kind: obj.kind, id: obj.id, title: obj.title || obj.id, savedAt: new Date().toISOString() }, ...list]
-  writeList(BOOKMARKS_STORAGE_KEY, next)
+    : [
+        {
+          ref,
+          kind: obj.kind,
+          id: obj.id,
+          title: obj.title || obj.id,
+          subtitle: obj.subtitle,
+          savedAt: new Date().toISOString(),
+        },
+        ...list,
+      ]
+  writeList(BOOKMARKS_SETTING_KEY, LEGACY_BOOKMARKS_KEY, next)
   return !exists
 }
 
 export function listPinnedObjects(): SavedObjectItem[] {
-  return readList(PINNED_STORAGE_KEY)
+  return readList(PINNED_SETTING_KEY, LEGACY_PINNED_KEY)
 }
 
 export function listBookmarkedObjects(): SavedObjectItem[] {
-  return readList(BOOKMARKS_STORAGE_KEY)
+  return readList(BOOKMARKS_SETTING_KEY, LEGACY_BOOKMARKS_KEY)
+}
+
+const savedSnapshotCache = { at: -1, pinned: [] as SavedObjectItem[], bookmarks: [] as SavedObjectItem[] }
+export function useSavedObjects(): { pinned: SavedObjectItem[]; bookmarks: SavedObjectItem[] } {
+  return useSyncExternalStore(subscribe, () => {
+    if (savedSnapshotCache.at !== version) {
+      savedSnapshotCache.at = version
+      savedSnapshotCache.pinned = listPinnedObjects()
+      savedSnapshotCache.bookmarks = listBookmarkedObjects()
+    }
+    return savedSnapshotCache
+  })
+}
+
+// ---------- In-app Mark / Note dialog request hook (replaces window.prompt) ----------
+export interface MarkPromptRequest {
+  obj: ObjectRef
+  ref: string
+  onSaved: () => void
+}
+let activeMarkPrompt: MarkPromptRequest | null = null
+const markPromptListeners = new Set<() => void>()
+
+export function requestMarkPrompt(req: MarkPromptRequest | null) {
+  activeMarkPrompt = req
+  for (const fn of markPromptListeners) fn()
+}
+
+export function useMarkPrompt(): MarkPromptRequest | null {
+  return useSyncExternalStore(
+    (fn) => {
+      markPromptListeners.add(fn)
+      return () => markPromptListeners.delete(fn)
+    },
+    () => activeMarkPrompt,
+  )
+}
+
+export async function submitObjectMark(ref: string, body: string): Promise<void> {
+  await addMark({ ref, body: body.trim() })
 }
 
 /**
@@ -225,88 +367,146 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
   const bookmarked = isObjectBookmarked(obj)
 
   return [
+    // ---- Group 1: Open ----
     {
-      id: "builtin.copy-ref",
-      label: "Copy reference",
-      icon: "copy",
+      id: "builtin.open-new-window",
+      label: "Open in new window",
+      icon: "external-link",
+      group: "open",
+      order: 20,
+      run: async (_, ctx) => {
+        if (obj.url && (obj.kind === "url" || obj.kind.startsWith("forge."))) {
+          window.open(obj.url, "_blank", "noopener")
+          ctx.notify("Opened in new tab")
+          return
+        }
+        await desk.open("surface.cite", {
+          key: `${obj.kind}:${obj.id}:${Date.now()}`,
+          title: obj.title || ref,
+          args: { kind: obj.kind, id: obj.id },
+        })
+        ctx.notify(`Opened ${ref} in new window`)
+      },
+    },
+
+    // ---- Group 2: Copy (4 fixed meanings: Copy, Copy raw, Copy link, Copy id) ----
+    {
+      id: "builtin.copy-content",
+      label: "Copy",
+      icon: "file-text",
       group: "copy",
       order: 10,
+      run: async (_, ctx) => {
+        const readable =
+          obj.body?.trim() ||
+          [obj.title, obj.subtitle, obj.url || ref]
+            .map((s) => s?.trim())
+            .filter(Boolean)
+            .join("\n")
+        await navigator.clipboard?.writeText(readable || ref).catch(() => {})
+        ctx.notify("Copied content")
+      },
+    },
+    {
+      id: "builtin.copy-raw",
+      label: "Copy raw",
+      icon: "braces",
+      group: "copy",
+      order: 20,
+      run: async (_, ctx) => {
+        let rawText = ""
+        try {
+          const rec = await call<Record<string, unknown>>(
+            "GET",
+            `/api/cite/record?kind=${encodeURIComponent(obj.kind)}&id=${encodeURIComponent(obj.id)}`,
+          )
+          rawText =
+            typeof rec.body === "string" && rec.body.trim().startsWith("{") ? rec.body : JSON.stringify(rec, null, 2)
+        } catch {
+          rawText = JSON.stringify(obj, null, 2)
+        }
+        await navigator.clipboard?.writeText(rawText).catch(() => {})
+        ctx.notify("Copied raw record")
+      },
+    },
+    {
+      id: "builtin.copy-link",
+      label: "Copy link",
+      icon: "link",
+      group: "copy",
+      order: 30,
+      run: async (_, ctx) => {
+        const link =
+          obj.url && /^https?:\/\//i.test(obj.url)
+            ? obj.url
+            : typeof window !== "undefined"
+              ? `${window.location.origin}/?cite=${encodeURIComponent(ref)}`
+              : `tach:${obj.kind}/${obj.id}`
+        await navigator.clipboard?.writeText(link).catch(() => {})
+        ctx.notify("Copied link")
+      },
+    },
+    {
+      id: "builtin.copy-ref",
+      label: "Copy id",
+      icon: "copy",
+      group: "copy",
+      order: 40,
+      quick: true,
       run: async (_, ctx) => {
         await navigator.clipboard?.writeText(ref).catch(() => {})
         ctx.notify(`Copied ${ref}`)
       },
     },
-    {
-      id: "builtin.copy-markdown",
-      label: "Copy as Markdown link",
-      icon: "code",
-      group: "copy",
-      order: 20,
-      run: async (_, ctx) => {
-        const md = obj.title ? `[${obj.title}](${obj.url || ref})` : `\`${ref}\``
-        await navigator.clipboard?.writeText(md).catch(() => {})
-        ctx.notify("Copied Markdown link")
-      },
-    },
+
+    // ---- Group 3: Share ----
     {
       id: "builtin.add-to-context",
       label: "Add to agent context",
       icon: "sparkles",
-      group: "context",
+      group: "share",
       order: 10,
+      quick: true,
       run: async (_, ctx) => {
-        // Dispatch an event that the AgentPanel listens to so it inserts/attaches into the composer without sending immediately,
-        // and open the agent panel.
-        window.dispatchEvent(
-          new CustomEvent("surface:add-to-context", {
-            detail: { ref, kind: obj.kind, id: obj.id, title: obj.title || obj.id },
-          }),
-        )
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("surface:add-to-context", {
+              detail: { ref, kind: obj.kind, id: obj.id, title: obj.title || obj.id },
+            }),
+          )
+        }
         void desk.run("agent.toggle", { open: true })
         ctx.notify(`Added ${ref} to agent context`)
       },
     },
     {
-      id: "builtin.pin",
-      label: pinned ? "Unpin object" : "Pin object",
-      icon: "pin",
-      group: "organize",
-      order: 10,
-      run: (_, ctx) => {
-        const nowPinned = toggleObjectPin(obj)
-        ctx.notify(nowPinned ? `Pinned ${ref}` : `Unpinned ${ref}`)
-      },
-    },
-    {
-      id: "builtin.bookmark",
-      label: bookmarked ? "Remove bookmark" : "Bookmark",
-      icon: "bookmark",
-      group: "organize",
-      order: 20,
-      run: (_, ctx) => {
-        const nowBookmarked = toggleObjectBookmark(obj)
-        ctx.notify(nowBookmarked ? `Bookmarked ${ref}` : `Removed bookmark`)
-      },
-    },
-    {
-      id: "builtin.mark",
-      label: "Add note / mark…",
-      icon: "message-square-quote",
-      group: "organize",
-      order: 30,
+      id: "builtin.send-droppad",
+      label: "Send to Drop Pad",
+      icon: "folder-input",
+      group: "share",
+      order: 15,
+      quick: true,
       run: async (_, ctx) => {
-        const body = window.prompt(`Add a note/mark on ${obj.title || ref}:`)
-        if (!body?.trim()) return
-        await addMark({ ref, body: body.trim() })
-        ctx.notify("Mark saved")
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("surface:droppad-add", {
+              detail: {
+                kind: obj.kind === "files.file" || obj.kind === "path" ? "file" : "ref",
+                ref_or_path: obj.path || ref,
+                label: obj.title || obj.id,
+              },
+            }),
+          )
+        }
+        ctx.notify(`Added ${obj.title || ref} to Drop Pad`)
       },
     },
     {
       id: "builtin.forward",
-      label: "Forward / Share…",
+      label: "Forward to agent…",
       icon: "forward",
-      group: "send",
-      order: 10,
+      group: "share",
+      order: 20,
       children: [
         {
           id: "forward.agent",
@@ -314,18 +514,6 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
           icon: "bot",
           run: async (_, ctx) => {
             await ctx.askAgent(`Look at ${ref}${obj.title ? ` (“${obj.title}”)` : ""}:`)
-          },
-        },
-        {
-          id: "forward.tether",
-          label: "Forward via Tether mail",
-          icon: "mail",
-          run: async () => {
-            await desk
-              .open("tether", {
-                args: { compose: true, subject: obj.title || ref, body: `Reference: ${ref}\n\n${obj.subtitle || ""}` },
-              })
-              .catch(() => desk.run("agent.ask", { text: `Forward ${ref} (${obj.title || ""}) over Tether mail.` }))
           },
         },
         {
@@ -341,12 +529,54 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
         },
       ],
     },
+
+    // ---- Group 4: Organize ----
+    {
+      id: "builtin.pin",
+      label: pinned ? "Pinned" : "Pin",
+      icon: "pin",
+      group: "organize",
+      order: 10,
+      checked: pinned,
+      run: (_, ctx) => {
+        const nowPinned = toggleObjectPin(obj)
+        ctx.notify(nowPinned ? `Pinned ${ref}` : `Unpinned ${ref}`)
+      },
+    },
+    {
+      id: "builtin.bookmark",
+      label: bookmarked ? "Bookmarked" : "Bookmark",
+      icon: "bookmark",
+      group: "organize",
+      order: 20,
+      checked: bookmarked,
+      run: (_, ctx) => {
+        const nowBookmarked = toggleObjectBookmark(obj)
+        ctx.notify(nowBookmarked ? `Bookmarked ${ref}` : `Removed bookmark`)
+      },
+    },
+    {
+      id: "builtin.mark",
+      label: "Add note…",
+      icon: "message-square-quote",
+      group: "organize",
+      order: 30,
+      run: (_, ctx) => {
+        requestMarkPrompt({
+          obj,
+          ref,
+          onSaved: () => ctx.notify("Note saved to Marks"),
+        })
+      },
+    },
+
+    // ---- Group 5: Save ----
     {
       id: "builtin.send-to",
-      label: "Send to location",
+      label: "Save as…",
       icon: "send",
-      group: "send",
-      order: 20,
+      group: "save",
+      order: 10,
       children: [
         {
           id: "send.scratch",
@@ -376,26 +606,28 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
         },
         {
           id: "send.notes",
-          label: "Create Note from object",
+          label: "Save as Note",
           icon: "notebook-pen",
-          run: async () => {
+          run: async (_, ctx) => {
             const title = obj.title || obj.id
             await desk.run("notes.new", {
               title,
               text: `# ${title}\n\nSource: ${ref}\n\n${obj.body || obj.subtitle || ""}\n`,
             })
+            ctx.notify("Saved as Note")
           },
         },
         {
           id: "send.drafts",
           label: "Create Draft from object",
           icon: "file-pen",
-          run: async () => {
+          run: async (_, ctx) => {
             const title = obj.title || obj.id
             await desk.run("drafts.new", {
               title,
               body: `# ${title}\n\nReference: ${ref}\n\n${obj.body || obj.subtitle || ""}\n`,
             })
+            ctx.notify("Created Draft")
           },
         },
       ],
@@ -404,8 +636,8 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
       id: "builtin.download",
       label: "Download",
       icon: "download",
-      group: "download",
-      order: 10,
+      group: "save",
+      order: 20,
       run: (_, ctx) => {
         downloadObject(obj)
         ctx.notify("Downloaded")

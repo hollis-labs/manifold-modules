@@ -14,10 +14,13 @@ import {
   ObjectActionsMenu,
   replyMark,
   resolveMark,
+  SystemInstancePane,
+  type SystemInstanceTarget,
   useEvent,
   useMarks,
   useSetting,
   type ViewProps,
+  WindowStage,
 } from "@hollis-labs/surface-page/sdk"
 import { type ComponentProps, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
@@ -380,6 +383,7 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
   const [selection, setSelection] = useState("")
   const [showMarks, setShowMarks] = useState(true)
   const [asking, setAsking] = useState<Question | null>(null)
+  const [toolInstance, setToolInstance] = useState<SystemInstanceTarget | null>(null)
   const opensIn = (useSetting<LayoutMode>("notes.layout") ?? "preview") as LayoutMode
   // How this note shows: the setting's choice when it opens (a new note opens for writing), then
   // the owner's, from the Read / Edit / Split switch.
@@ -589,10 +593,17 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
         return (
           <a
             href={href}
+            title={href ? `${href} (click to open beside note, ⌘-click to open in new Browser window)` : undefined}
             onClick={(e) => {
               e.preventDefault()
-              if (href)
-                void desk.open("browser", { args: { url: href } }).catch(() => window.open(href, "_blank", "noopener"))
+              if (!href) return
+              if (e.metaKey || e.ctrlKey || e.shiftKey) {
+                void desk
+                  .open("browser", { key: `browser:${href}:${Date.now()}`, title: href, args: { url: href } })
+                  .catch(() => window.open(href, "_blank", "noopener"))
+                return
+              }
+              setToolInstance({ kind: "browser", url: href })
             }}
           >
             {children}
@@ -721,83 +732,97 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
       )}
       {error && <p className="px-3 py-1.5 text-destructive">{error}</p>}
       {/* A narrow window stacks the text, the preview and the marks instead of squeezing them. */}
-      <div className="flex min-h-0 flex-1 flex-col @3xl/main:flex-row" data-layout={layout}>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col divide-y divide-border @2xl/main:flex-row @2xl/main:divide-x @2xl/main:divide-y-0">
-          {layout !== "preview" && (
-            <div className="min-h-0 min-w-0 flex-1 basis-0">
-              <TextEditor
-                ref={area}
-                markdown
-                autoFocus={layout === "edit" && win.args.fresh === true}
-                value={text}
-                spellCheck
-                aria-label="The note's Markdown"
-                onChange={(e) => change(e.target.value)}
-                onSelect={onSelect}
-                onBlur={() => void save()}
-                placeholder="Write in Markdown. Link notes with [[name]]."
-              />
-            </div>
-          )}
-          {layout !== "edit" && (
-            <div className="flex min-h-0 min-w-0 flex-1 basis-0">
-              {layout === "preview" && headings.length > 2 && (
-                <nav
-                  aria-label="Outline"
-                  className="hidden w-44 shrink-0 flex-col gap-px overflow-auto border-r border-border py-3 @4xl/main:flex"
-                >
-                  {headings.map((h) => (
-                    <Button
-                      key={h.id}
-                      variant="ghost"
-                      size="xs"
-                      className="justify-start"
-                      style={{ paddingLeft: `${0.5 + (Math.min(h.level, 4) - 1) * 0.75}rem` }}
-                      title={h.text}
-                      onClick={() => goTo(h.id)}
-                    >
-                      <span className="truncate">{h.text}</span>
-                    </Button>
-                  ))}
-                </nav>
+      <WindowStage
+        tool={
+          toolInstance ? <SystemInstancePane target={toolInstance} onClose={() => setToolInstance(null)} /> : undefined
+        }
+        onEscape={() => {
+          if (toolInstance) {
+            setToolInstance(null)
+            return true
+          }
+          return false
+        }}
+        list={
+          <div className="flex min-h-0 flex-1 flex-col @3xl/main:flex-row" data-layout={layout}>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col divide-y divide-border @2xl/main:flex-row @2xl/main:divide-x @2xl/main:divide-y-0">
+              {layout !== "preview" && (
+                <div className="min-h-0 min-w-0 flex-1 basis-0">
+                  <TextEditor
+                    ref={area}
+                    markdown
+                    autoFocus={layout === "edit" && win.args.fresh === true}
+                    value={text}
+                    spellCheck
+                    aria-label="The note's Markdown"
+                    onChange={(e) => change(e.target.value)}
+                    onSelect={onSelect}
+                    onBlur={() => void save()}
+                    placeholder="Write in Markdown. Link notes with [[name]]."
+                  />
+                </div>
               )}
-              <article
-                ref={page}
-                className="notes-preview min-h-0 min-w-0 flex-1 overflow-auto px-6 pt-4 pb-10"
-                onDoubleClick={() => layout === "preview" && setLayout("edit")}
-              >
-                <div className="mx-auto max-w-3xl">
-                  <Markdown size="document" images components={components} onHeadings={setHeadings}>
-                    {drawn}
-                  </Markdown>
-                  {loaded && loaded.backlinks.length > 0 && (
-                    <footer className="mt-6 flex flex-wrap items-center gap-x-1 gap-y-0.5 border-t border-border pt-2.5">
-                      <span className="text-xs text-muted-foreground">Linked from</span>
-                      {loaded.backlinks.map((b) => (
+              {layout !== "edit" && (
+                <div className="flex min-h-0 min-w-0 flex-1 basis-0">
+                  {layout === "preview" && headings.length > 2 && (
+                    <nav
+                      aria-label="Outline"
+                      className="hidden w-44 shrink-0 flex-col gap-px overflow-auto border-r border-border py-3 @4xl/main:flex"
+                    >
+                      {headings.map((h) => (
                         <Button
-                          key={b.path}
-                          variant="link"
+                          key={h.id}
+                          variant="ghost"
                           size="xs"
-                          onClick={(e) => onOpen(b.path, e.metaKey || e.ctrlKey || e.shiftKey)}
+                          className="justify-start"
+                          style={{ paddingLeft: `${0.5 + (Math.min(h.level, 4) - 1) * 0.75}rem` }}
+                          title={h.text}
+                          onClick={() => goTo(h.id)}
                         >
-                          {b.title}
+                          <span className="truncate">{h.text}</span>
                         </Button>
                       ))}
-                    </footer>
+                    </nav>
                   )}
+                  <article
+                    ref={page}
+                    className="notes-preview min-h-0 min-w-0 flex-1 overflow-auto px-6 pt-4 pb-10"
+                    onDoubleClick={() => layout === "preview" && setLayout("edit")}
+                  >
+                    <div className="mx-auto max-w-3xl">
+                      <Markdown size="document" images components={components} onHeadings={setHeadings}>
+                        {drawn}
+                      </Markdown>
+                      {loaded && loaded.backlinks.length > 0 && (
+                        <footer className="mt-6 flex flex-wrap items-center gap-x-1 gap-y-0.5 border-t border-border pt-2.5">
+                          <span className="text-xs text-muted-foreground">Linked from</span>
+                          {loaded.backlinks.map((b) => (
+                            <Button
+                              key={b.path}
+                              variant="link"
+                              size="xs"
+                              onClick={(e) => onOpen(b.path, e.metaKey || e.ctrlKey || e.shiftKey)}
+                            >
+                              {b.title}
+                            </Button>
+                          ))}
+                        </footer>
+                      )}
+                    </div>
+                  </article>
                 </div>
-              </article>
+              )}
             </div>
-          )}
-        </div>
-        {showMarks && openMarks.length > 0 && (
-          <aside className="flex max-h-1/3 shrink-0 flex-col gap-2 overflow-auto border-t border-border bg-muted/50 p-2 @3xl/main:max-h-none @3xl/main:w-64 @3xl/main:border-t-0 @3xl/main:border-l">
-            {openMarks.map((m) => (
-              <MarkNote key={m.id} mark={m} />
-            ))}
-          </aside>
-        )}
-      </div>
+            {showMarks && openMarks.length > 0 && (
+              <aside className="flex max-h-1/3 shrink-0 flex-col gap-2 overflow-auto border-t border-border bg-muted/50 p-2 @3xl/main:max-h-none @3xl/main:w-64 @3xl/main:border-t-0 @3xl/main:border-l">
+                {openMarks.map((m) => (
+                  <MarkNote key={m.id} mark={m} />
+                ))}
+              </aside>
+            )}
+          </div>
+        }
+      />
       <Ask q={asking} onClose={() => setAsking(null)} />
     </div>
   )

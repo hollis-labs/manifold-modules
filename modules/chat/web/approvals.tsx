@@ -273,10 +273,26 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
     <>
       {!open && (
         // In the empty middle of the top bar: clear of the windows' title bars and the composers.
-        <div className="fixed top-1 left-1/2 z-50 -translate-x-[calc(100%+0.25rem)]">
+        <div className="fixed top-1 left-1/2 z-50 -translate-x-[calc(100%+0.25rem)] flex items-center gap-1">
           <Button size="xs" variant="outline" className="h-6 gap-1.5 bg-card" onClick={() => setOpen(true)}>
             <Icon name="shield-question-mark" size={12} />
             {items.length === 1 ? "1 approval waiting" : `${items.length} approvals waiting`}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            className="h-6 bg-card/80 px-2 font-mono text-[11px]"
+            title="Open unified Requests window"
+            onClick={() =>
+              void fetch("/api/desk/actions", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ type: "open", view: "surface.requests" }),
+              })
+            }
+          >
+            Requests
           </Button>
         </div>
       )}

@@ -26,11 +26,14 @@ import {
 } from "@hollis-labs/surface-chat"
 import {
   ChatItemView,
+  type Desk,
+  handleComposerSmallPieceShortcut,
   Icon,
   type ModuleAPI,
   type ModuleWeb,
   ObjectActionsMenu,
   setSetting,
+  useCurrentSmallPiece,
   useSetting,
   type ViewProps,
 } from "@hollis-labs/surface-page/sdk"
@@ -47,6 +50,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { MessageNotice } from "@/components/ui/message"
 import { PromptInput, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { Spinner } from "@/components/ui/spinner"
 import { ActivityLine, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
@@ -242,6 +246,11 @@ function ChatView({ win, desk, api }: ViewProps) {
       (hidden.includes(seat) ? hidden.filter((h) => h !== seat) : [...hidden, seat]).join(","),
     )
   const [details, setDetails] = useState<Seat | null>(null)
+  // Read once: the panel takes its width when it mounts, and the drag keeps it from then on.
+  const savedRosterWidth = Number(useSetting<number>("chat.roster_width"))
+  const [rosterWidth] = useState(() =>
+    Number.isFinite(savedRosterWidth) && savedRosterWidth >= 176 ? Math.min(savedRosterWidth, 480) : 256,
+  )
   const pins = parsePins(useSetting<string>("chat.pinned_seats"))
   const recentMin = useSetting<number>("chat.recent_minutes") ?? 15
   const roster = orderRoster(all, pins, recentMin * 60_000, Date.now())
@@ -270,95 +279,125 @@ function ChatView({ win, desk, api }: ViewProps) {
     hidden: hidden.includes(s.seat),
   })
 
+  const [rosterCollapsed, setRosterCollapsed] = useState(false)
+
   useEffect(() => {
     desk.report(win.id, { kind: "chat", ref: selected ? `chat:${selected}` : "chat:seats" })
     void desk.setTitle(win.id, seat && session ? `Chat · ${seat.name}` : "Agent chat")
   }, [desk, win.id, selected, seat, session])
 
   return (
-    <div className="flex h-full min-h-0 text-sm">
-      <aside className="flex w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-[var(--color-border)] p-2">
-        <div className="flex items-center justify-between px-1 pb-1 text-xs text-[var(--color-muted-foreground)]">
-          <span>{reply ? `Seats on ${reply.host}` : "Seats"}</span>
-          <Button type="button" variant="ghost" size="icon-xs" title="Refresh" onClick={() => void reload()}>
-            <Icon name="refresh-cw" size={12} />
-          </Button>
-        </div>
-        {error && <MessageNotice tone="error">{error}</MessageNotice>}
-        {roster.pinned.length > 0 && (
-          <div
-            className="flex flex-col"
-            onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
-            onDrop={() => dropOn(null)}
-          >
-            <span className="px-1 pt-1 text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
-              Pinned
-            </span>
-            {roster.pinned.map((s) => (
+    <ResizablePanelGroup orientation="horizontal" className="h-full min-h-0 text-sm">
+      {/* The roster's width is the owner's: drag the divider (or focus it and use the arrow keys);
+          it is kept as the live setting chat.roster_width. */}
+      {!rosterCollapsed && (
+        <ResizablePanel
+          id="roster"
+          defaultSize={rosterWidth}
+          minSize={176}
+          maxSize={480}
+          groupResizeBehavior="preserve-pixel-size"
+          onResize={(size) => keepRosterWidth(Math.round(size.inPixels))}
+        >
+          <aside className="flex size-full min-h-0 flex-col gap-1 overflow-y-auto p-2">
+            <div className="flex items-center justify-between px-1 pb-1 text-xs text-[var(--color-muted-foreground)]">
+              <span>{reply ? `Seats on ${reply.host}` : "Seats"}</span>
+              <Button type="button" variant="ghost" size="icon-xs" title="Refresh" onClick={() => void reload()}>
+                <Icon name="refresh-cw" size={12} />
+              </Button>
+            </div>
+            {error && <MessageNotice tone="error">{error}</MessageNotice>}
+            {roster.pinned.length > 0 && (
               <div
-                key={s.seat}
-                draggable
-                onDragStart={() => setDragging(s.seat)}
-                onDragEnd={() => setDragging("")}
+                className="flex flex-col"
                 onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
-                onDrop={(e: DragEvent) => {
-                  e.stopPropagation()
-                  dropOn(s.seat)
-                }}
-                className={dragging === s.seat ? "opacity-50" : ""}
+                onDrop={() => dropOn(null)}
               >
-                <SeatRow {...rowProps(s)} />
+                <span className="px-1 pt-1 text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
+                  Pinned
+                </span>
+                {roster.pinned.map((s) => (
+                  <div
+                    key={s.seat}
+                    draggable
+                    onDragStart={() => setDragging(s.seat)}
+                    onDragEnd={() => setDragging("")}
+                    onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
+                    onDrop={(e: DragEvent) => {
+                      e.stopPropagation()
+                      dropOn(s.seat)
+                    }}
+                    className={dragging === s.seat ? "opacity-50" : ""}
+                  >
+                    <SeatRow {...rowProps(s)} />
+                  </div>
+                ))}
+                <div className="my-1 border-b border-[var(--color-border)]" />
               </div>
+            )}
+            {roster.rest.map((s) => (
+              <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
             ))}
-            <div className="my-1 border-b border-[var(--color-border)]" />
-          </div>
-        )}
-        {roster.rest.map((s) => (
-          <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
-        ))}
-        {reply && every.length === 0 && (
-          <p className="px-1 text-xs text-[var(--color-muted-foreground)]">No seats on this host.</p>
-        )}
-        {hidden.length > 0 && (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="mt-1 justify-start text-[var(--color-muted-foreground)]"
-            onClick={() => setShowHidden((v) => !v)}
-          >
-            <Icon name={showHidden ? "eye-off" : "eye"} size={12} />
-            {showHidden ? "Hide hidden seats" : `${hidden.length} hidden ${hidden.length === 1 ? "seat" : "seats"}`}
-          </Button>
-        )}
-        <SeatDetails
-          api={api}
-          seat={details}
-          open={!!details}
-          onOpenChange={(o) => !o && setDetails(null)}
-          onChanged={reload}
-          onSelect={select}
-        />
-      </aside>
-      <main className="flex min-w-0 flex-1 flex-col">
-        {session && seat ? (
-          <SessionPane
-            key={`${session.id}:${session.conversation_id ?? ""}`}
-            api={api}
-            seat={seat}
-            session={session}
-            onChanged={reload}
-            onSelect={select}
-          />
-        ) : (
-          <ConversationEmptyState
-            icon={<Icon name="messages-square" size={28} />}
-            title="Pick a seat"
-            description="A continuity seat keeps one long-running session; a concurrent seat can run several."
-          />
-        )}
-      </main>
-    </div>
+            {reply && every.length === 0 && (
+              <p className="px-1 text-xs text-[var(--color-muted-foreground)]">No seats on this host.</p>
+            )}
+            {hidden.length > 0 && (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="mt-1 justify-start text-[var(--color-muted-foreground)]"
+                onClick={() => setShowHidden((v) => !v)}
+              >
+                <Icon name={showHidden ? "eye-off" : "eye"} size={12} />
+                {showHidden ? "Hide hidden seats" : `${hidden.length} hidden ${hidden.length === 1 ? "seat" : "seats"}`}
+              </Button>
+            )}
+            <SeatDetails
+              api={api}
+              seat={details}
+              open={!!details}
+              onOpenChange={(o) => !o && setDetails(null)}
+              onChanged={reload}
+              onSelect={select}
+            />
+          </aside>
+        </ResizablePanel>
+      )}
+      {!rosterCollapsed && <ResizableHandle aria-label="Resize the roster" />}
+      <ResizablePanel id="thread" minSize={320}>
+        <main className="flex size-full min-w-0 flex-col">
+          {session && seat ? (
+            <SessionPane
+              key={`${session.id}:${session.conversation_id ?? ""}`}
+              api={api}
+              desk={desk}
+              seat={seat}
+              session={session}
+              rosterCollapsed={rosterCollapsed}
+              onToggleRoster={() => setRosterCollapsed((v) => !v)}
+              onChanged={reload}
+              onSelect={select}
+            />
+          ) : (
+            <ConversationEmptyState
+              icon={<Icon name="messages-square" size={28} />}
+              title="Pick a seat"
+              description="A continuity seat keeps one long-running session; a concurrent seat can run several."
+            />
+          )}
+        </main>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   )
+}
+
+/** The roster's width is a live setting: a drag is kept once it stops. */
+let rosterTimer: ReturnType<typeof setTimeout> | undefined
+function keepRosterWidth(px: number) {
+  clearTimeout(rosterTimer)
+  rosterTimer = setTimeout(() => {
+    if (px > 0) void setSetting("chat.roster_width", px).catch(() => {})
+  }, 400)
 }
 
 function SeatRow({
@@ -501,14 +540,20 @@ function SeatRow({
 
 function SessionPane({
   api,
+  desk,
   seat,
   session,
+  rosterCollapsed,
+  onToggleRoster,
   onChanged,
   onSelect,
 }: {
   api: ModuleAPI
+  desk: Desk
   seat: Seat
   session: Session
+  rosterCollapsed: boolean
+  onToggleRoster: () => void
   onChanged: () => Promise<void>
   onSelect: (id: string) => void
 }) {
@@ -563,6 +608,15 @@ function SessionPane({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-center gap-2 border-b border-[var(--color-border)] px-3 py-2">
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          title={rosterCollapsed ? "Show seats roster" : "Hide seats roster"}
+          aria-label={rosterCollapsed ? "Show seats roster" : "Hide seats roster"}
+          onClick={onToggleRoster}
+        >
+          <Icon name={rosterCollapsed ? "panel-left-open" : "panel-left-close"} size={14} />
+        </Button>
         <StateDot state={session.state} />
         <div className="min-w-0 flex-1">
           {renaming ? (
@@ -657,6 +711,15 @@ function SessionPane({
             <Icon name="scroll-text" size={14} />
           </Button>
         )}
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Pop out session into its own window"
+          aria-label="Pop out session"
+          onClick={() => void desk.open("chat", { key: session.id, args: { session: session.id } })}
+        >
+          <Icon name="external-link" size={14} />
+        </Button>
       </header>
       {logs && (
         <pre className="max-h-48 overflow-auto border-b border-[var(--color-border)] bg-[var(--color-muted)] p-2 text-[11px] leading-tight">
@@ -750,8 +813,16 @@ const Thread = memo(function Thread({
               description="The seat's agent answers here."
             />
           )}
-          {ids.map((id) => (
-            <Row key={id} store={store} id={id} session={session} seatName={seatName} />
+          {ids.map((id, idx) => (
+            <Row
+              key={id}
+              store={store}
+              id={id}
+              session={session}
+              seatName={seatName}
+              isLatest={idx === ids.length - 1}
+              onSendReply={(text) => void store.send(text)}
+            />
           ))}
           {error && (
             <MessageNotice tone="error">
@@ -775,18 +846,22 @@ const Row = memo(function Row({
   id,
   session,
   seatName,
+  isLatest = false,
+  onSendReply,
 }: {
   store: ConversationStore
   id: string
   session: string
   seatName: string
+  isLatest?: boolean
+  onSendReply?: (text: string) => void
 }) {
   const item = useChatItem(store, id)
   if (!item || isFolded(item)) return null
   const text = item.kind === "user" ? item.text : item.kind === "text" ? item.text : ""
   return (
     <div data-item={id} className="group/msg relative rounded">
-      <ChatItemView item={item} />
+      <ChatItemView item={item} isLatest={isLatest} onSendReply={onSendReply} />
       {text && !(item.kind === "text" && item.streaming) && (
         <div className="absolute top-0 right-0 opacity-0 transition-opacity group-hover/msg:opacity-100">
           <ObjectActionsMenu
@@ -893,6 +968,7 @@ const writeDraft = (session: string, text: string) => {
 function Composer({ store, session }: { store: ConversationStore; session: string }) {
   const busy = useChatBusy(store)
   const approval = useChat(store, (s) => s.approval)
+  const waitingPiece = useCurrentSmallPiece()
   const [draft, setDraftState] = useState(() => readDraft(session))
   const setDraft = (text: string) => {
     setDraftState(text)
@@ -926,7 +1002,46 @@ function Composer({ store, session }: { store: ConversationStore; session: strin
   }
 
   return (
-    <div className="flex flex-col gap-2 border-t border-[var(--color-border)] p-2">
+    <div
+      className="flex flex-col gap-2 border-t border-[var(--color-border)] p-2"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("application/x-surface-cite")) {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = "copy"
+        }
+      }}
+      onDrop={(e) => {
+        const raw = e.dataTransfer.getData("application/x-surface-cite")
+        if (!raw) return
+        e.preventDefault()
+        try {
+          const parsed = JSON.parse(raw) as { ref?: string }
+          if (parsed.ref) {
+            setDraft(draft ? `${draft} ${parsed.ref}` : parsed.ref)
+          }
+        } catch {
+          // ignore malformed drag payload
+        }
+      }}
+    >
+      {waitingPiece && (
+        <div
+          data-slot="composer-waiting-piece"
+          className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--color-muted-foreground)]"
+        >
+          <span className="truncate">
+            Waiting on you: <strong className="text-[var(--color-chart-3)]">{waitingPiece.label}</strong> ·{" "}
+            <kbd className="rounded-xs border border-[var(--color-border)] bg-[var(--color-muted)] px-1 py-0.5 text-[9px]">
+              ⌥1–⌥9
+            </kbd>{" "}
+            /{" "}
+            <kbd className="rounded-xs border border-[var(--color-border)] bg-[var(--color-muted)] px-1 py-0.5 text-[9px]">
+              ⌥⏎
+            </kbd>{" "}
+            answer without leaving this box
+          </span>
+        </div>
+      )}
       {approval && (
         <div className="flex items-center gap-2 rounded border border-violet-500/40 bg-violet-500/10 px-2 py-1.5 text-xs">
           <span className="min-w-0 flex-1 truncate">
@@ -974,6 +1089,9 @@ function Composer({ store, session }: { store: ConversationStore; session: strin
           aria-label="Message"
           placeholder={busy ? "The agent is working. Type to queue the next message…" : "Message the seat…"}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            handleComposerSmallPieceShortcut(e)
+          }}
         />
         <PromptInputSubmit
           status={busy && !draft.trim() ? "streaming" : "ready"}

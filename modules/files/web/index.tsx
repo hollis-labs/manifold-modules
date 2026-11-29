@@ -554,6 +554,22 @@ function Files({ win, desk, api }: ViewProps) {
                     key={e.path}
                     data-state={e.path === selection ? "selected" : undefined}
                     data-locked={e.locked === true}
+                    draggable={!e.locked}
+                    onDragStart={(ev) => {
+                      if (e.locked) return
+                      const ref = `files:${place}:${e.path}`
+                      ev.dataTransfer.setData(
+                        "application/x-surface-cite",
+                        JSON.stringify({
+                          ref,
+                          title: e.name,
+                          kind: e.dir ? "folder" : "file",
+                          sub: `${placeName ?? place} · ${e.dir ? "Folder" : formatSize(e.size)}`,
+                        }),
+                      )
+                      ev.dataTransfer.setData("text/plain", ref)
+                      ev.dataTransfer.effectAllowed = "copy"
+                    }}
                   >
                     {renaming ? (
                       <TableCell className="py-1 pl-3">
@@ -629,7 +645,7 @@ function Files({ win, desk, api }: ViewProps) {
               <span className="min-w-0 flex-1 truncate font-medium" title={current.path}>
                 {current.name}
               </span>
-              {NOTE.test(current.name) && !remote && (
+              {/\.md$/i.test(current.name) && !remote && (
                 <Button
                   variant="outline"
                   size="sm"

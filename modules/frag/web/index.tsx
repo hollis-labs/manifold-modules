@@ -340,7 +340,8 @@ function Outbox({ win, desk, api, onBackToCapture }: ViewProps & { onBackToCaptu
             variant="outline"
             title="Switch to Capture (⌘-click for new window)"
             onClick={(e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey) void desk.run("frag.capture")
+              if (e.metaKey || e.ctrlKey || e.shiftKey)
+                void desk.open("frag", { key: `frag:${Date.now()}`, args: { view: "capture", compose: true } })
               else if (onBackToCapture) onBackToCapture()
               else void desk.setArgs(win.id, { ...win.args, view: "capture" })
             }}

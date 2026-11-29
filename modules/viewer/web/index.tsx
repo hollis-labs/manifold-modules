@@ -336,12 +336,15 @@ function Artifact({ place, path, win, desk }: { place: string; path: string } & 
           <Button
             size="sm"
             variant="ghost"
-            title="Open the folder in Files"
-            onClick={() =>
+            title="Open the folder in a Files window"
+            onClick={() => {
+              const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""
               void desk.open("files", {
-                args: { place, path: path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "" },
+                key: `files:${place}:${folder}:${Date.now()}`,
+                title: folder || place,
+                args: { place, path: folder, select: path },
               })
-            }
+            }}
           >
             <Icon name="folder-open" />
           </Button>

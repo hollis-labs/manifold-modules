@@ -20,6 +20,8 @@ var coreSettings = []module.Setting{
 	{Key: "type", Title: "Type", About: "Mono chrome over a sans body (mixed), or mono everywhere (mono).", Type: module.SettingEnum, Default: "mixed", Options: []string{"mixed", "mono"}},
 	{Key: "gap", Title: "Window gap", About: "Space between tiled windows, in pixels.", Type: module.SettingInt, Default: 10},
 	{Key: "agent_panel_width", Title: "Agent panel width", About: "Width of the agent panel, in pixels.", Type: module.SettingInt, Default: 420},
+	{Key: "top_bar", Title: "Top bar", About: "show: the bar is always there. auto: it stays out of sight and slides in when the pointer reaches the top edge. hide: it stays out of sight until you bring it back. A hidden bar gives the windows its row. The shortcut ctrl+alt+h switches between shown and hidden.", Type: module.SettingEnum, Default: "show", Options: []string{"show", "auto", "hide"}},
+	{Key: "window_tabs", Title: "Window tabs in the bar", About: "always: every open window has a tab. auto: the bar shows how many windows are open, and the tabs appear while the pointer or the keyboard is in them. never: no tabs; switch windows from the palette.", Type: module.SettingEnum, Default: "always", Options: []string{"always", "auto", "never"}},
 	{Key: "confirm_close_dirty", Title: "Ask before closing unsaved work", Type: module.SettingBool, Default: true},
 	{Key: "agent_selector", Title: "Who picks the agent's context", About: "focus: the window in front picks the slot (and a slot you pin holds). classifier: the classifier may overrule the window in front when it is sure (p ≥ 0.7) the message is about another slot; a pin still wins. Check its record first at /api/agent/classify/replay.", Type: module.SettingEnum, Default: "focus", Options: []string{"focus", "classifier"}},
 	{Key: "agent_trace", Title: "Keep a context trace", About: "Record, in this app's database, what each message put in front of the agent and why, and what you did after it (a re-pin, a move to another window). It is what a classifier that picks the agent's context learns from. Read it at /api/agent/trace.", Type: module.SettingBool, Default: true},
@@ -27,6 +29,9 @@ var coreSettings = []module.Setting{
 	{Key: "card_display", Title: "Where the agent's cards open", About: "inline: in the agent panel above the composer. window: in the Cards window (holding questions so you can keep chatting until you submit or they expire).", Type: module.SettingEnum, Default: "inline", Options: []string{"inline", "window"}},
 	{Key: "card_window_slots", Title: "Slots that open cards in the Cards window", About: "Comma-separated slot names (or * for all) where the agent's questions open in the Cards window instead of inline.", Type: module.SettingString, Default: ""},
 	{Key: "card_page_size", Title: "Cards shown at a time in the Cards window", About: "How many open question cards to show per wizard step in the Cards window.", Type: module.SettingInt, Default: 3},
+	{Key: "github_token_file", Title: "GitHub token file", About: "Path to a file containing a read-only GitHub token for pull request and commit reference previews (optional for public repositories).", Type: module.SettingString, Default: ""},
+	{Key: "objects_pinned", Title: "Pinned objects", About: "JSON list of pinned object references saved across the desk.", Type: module.SettingString, Default: "[]"},
+	{Key: "objects_bookmarks", Title: "Bookmarked objects", About: "JSON list of bookmarked object references saved across the desk.", Type: module.SettingString, Default: "[]"},
 }
 
 // coreViews are the core's own windows. Their bodies are in the page's core (web/src/desk).
@@ -34,7 +39,8 @@ var coreViews = []module.View{
 	{ID: "surface.settings", Title: "Settings", Icon: "settings", Width: 640, Height: 620, Menu: true, Render: module.Component("surface/settings")},
 	{ID: "surface.layouts", Title: "Layouts", Icon: "layout-dashboard", Width: 520, Height: 560, Menu: true, Render: module.Component("surface/layouts")},
 	{ID: "surface.marks", Title: "Marks", Icon: "message-square-quote", Width: 480, Height: 600, Menu: true, Render: module.Component("surface/marks")},
-	{ID: "surface.cards", Title: "Cards", Icon: "gallery-vertical-end", Width: 480, Height: 640, Menu: true, Render: module.Component("surface/cards")},
+	{ID: "surface.requests", Title: "Requests", Icon: "inbox", Width: 960, Height: 680, Menu: true, Render: module.Component("surface/requests")},
+	{ID: "surface.cards", Title: "Cards", Icon: "gallery-vertical-end", Width: 960, Height: 680, Menu: false, Render: module.Component("surface/cards")},
 	{ID: "surface.activity", Title: "Activity", Icon: "activity", Width: 660, Height: 680, Menu: true, Render: module.Component("surface/activity")},
 	{ID: "surface.workflows", Title: "Workflows", Icon: "sparkles", Width: 980, Height: 740, Menu: true, Render: module.Component("surface/workflows")},
 	// Why the agent gets the context it gets: now, and turn by turn (the context trace).
@@ -882,25 +888,25 @@ func (a *App) parseEntityRef(rawRef, hintKind string) (string, string) {
 		return "path", rawRef
 	}
 	prefixMap := map[string]string{
-		"ops":            "ops.workstream",
-		"ops.workstream": "ops.workstream",
-		"ops.agent":      "ops.agent",
-		"ops.host":       "ops.host",
-		"ops.followup":   "ops.followup",
-		"registry":       "registry.record",
+		"ops":             "ops.workstream",
+		"ops.workstream":  "ops.workstream",
+		"ops.agent":       "ops.agent",
+		"ops.host":        "ops.host",
+		"ops.followup":    "ops.followup",
+		"registry":        "registry.record",
 		"registry.record": "registry.record",
-		"work":           "work.item",
-		"work.item":      "work.item",
-		"tracker":        "tracker.list",
-		"tracker.list":   "tracker.list",
-		"tracker.item":   "tracker.item",
-		"align":          "align.proposal",
-		"align.proposal": "align.proposal",
-		"droppad":        "align.droppad",
-		"align.droppad":  "align.droppad",
-		"tesseract":      "tesseract.item",
-		"fragment":       "fragments.fragment",
-		"frag":           "fragments.fragment",
+		"work":            "work.item",
+		"work.item":       "work.item",
+		"tracker":         "tracker.list",
+		"tracker.list":    "tracker.list",
+		"tracker.item":    "tracker.item",
+		"align":           "align.proposal",
+		"align.proposal":  "align.proposal",
+		"droppad":         "align.droppad",
+		"align.droppad":   "align.droppad",
+		"tesseract":       "tesseract.item",
+		"fragment":        "fragments.fragment",
+		"frag":            "fragments.fragment",
 	}
 	if prefix, rest, ok := strings.Cut(rawRef, ":"); ok && rest != "" {
 		if k, mapped := prefixMap[prefix]; mapped {

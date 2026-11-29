@@ -6,17 +6,25 @@
  * concepts by default; "N inside" steps into one. What it shows is in the window's args
  * (parent, layout), so the agent knows the level in front.
  */
-import { Icon, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
+import {
+  Icon,
+  isOwnerTyping,
+  useEvent,
+  type ViewProps,
+  WindowBreadcrumbs,
+  type WindowCrumb,
+  WindowPaneHeader,
+  WindowStage,
+} from "@hollis-labs/surface-page/sdk"
 import { type DragEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { MessageNotice } from "@/components/ui/message"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
-import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { WorkstreamActions } from "./actions"
 import { BoardActivity } from "./activity"
@@ -35,6 +43,11 @@ export function Board({ win, desk, api }: ViewProps) {
   const ops = useMemo(() => opsClient(api), [api])
   const parent = typeof win.args.parent === "string" ? win.args.parent : ""
   const activeWorkstream = typeof win.args.view_workstream === "string" ? win.args.view_workstream : ""
+  const isWorkstreamPage = win.args.workstream_page === true
+  const workstreamTrail = useMemo(
+    () => (Array.isArray(win.args.workstream_trail) ? (win.args.workstream_trail as string[]) : []),
+    [win.args.workstream_trail],
+  )
   const activeSeed = win.args.seed === true
   const layout =
     win.args.layout === "fleet"
@@ -50,8 +63,9 @@ export function Board({ win, desk, api }: ViewProps) {
               : win.args.layout === "cards"
                 ? "cards"
                 : "kanban"
-  const showSettled = win.args.show_settled === true || layout === "activity"
-  const dropped = win.args.dropped === true
+  // Contract Rule 8: "Show settled" and "Dropped" unified into one "Show done (n)" toggle.
+  const showDone =
+    win.args.show_done === true || win.args.show_settled === true || win.args.dropped === true || layout === "activity"
   const [data, setData] = useState<BoardData | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -62,7 +76,7 @@ export function Board({ win, desk, api }: ViewProps) {
     async (force = false) => {
       try {
         if (force) setBusy(true)
-        const d = await ops.board(force, showSettled)
+        const d = await ops.board(force, showDone)
         setData(d)
         setError(d.error ?? "")
       } catch (e) {
@@ -71,7 +85,7 @@ export function Board({ win, desk, api }: ViewProps) {
         setBusy(false)
       }
     },
-    [ops, showSettled],
+    [ops, showDone],
   )
   useEffect(() => {
     void load()
@@ -79,11 +93,14 @@ export function Board({ win, desk, api }: ViewProps) {
   useEvent("ops.changed", () => void load())
   useEvent("ops.activity", () => void load())
 
-  const go = (set: Record<string, unknown>) => {
-    const next = { ...win.args, ...set }
-    for (const [k, v] of Object.entries(next)) if (v === undefined) delete next[k]
-    void desk.setArgs(win.id, next)
-  }
+  const go = useCallback(
+    (set: Record<string, unknown>) => {
+      const next = { ...win.args, ...set }
+      for (const [k, v] of Object.entries(next)) if (v === undefined) delete next[k]
+      void desk.setArgs(win.id, next)
+    },
+    [desk, win.args, win.id],
+  )
   useEffect(() => {
     desk.report(win.id, {
       kind: "data",
@@ -105,21 +122,196 @@ export function Board({ win, desk, api }: ViewProps) {
     }
     return m
   }, [data])
-  const level = (data?.workstreams ?? []).filter((w) => (w.parent ?? "") === parent)
-  const queued = (data?.queue ?? [])
-    .map((id) => byID.get(id))
-    .filter((w): w is Card => !!w && (w.parent ?? "") === parent)
-  const path: Card[] = []
-  for (let p = byID.get(parent); p && path.length < 8; p = p.parent ? byID.get(p.parent) : undefined) path.unshift(p)
+  const level = useMemo(() => (data?.workstreams ?? []).filter((w) => (w.parent ?? "") === parent), [data, parent])
+  const queued = useMemo(
+    () => (data?.queue ?? []).map((id) => byID.get(id)).filter((w): w is Card => !!w && (w.parent ?? "") === parent),
+    [data, byID, parent],
+  )
+  const path = useMemo(() => {
+    const out: Card[] = []
+    for (let p = byID.get(parent); p && out.length < 8; p = p.parent ? byID.get(p.parent) : undefined) out.unshift(p)
+    return out
+  }, [byID, parent])
 
-  const open = (id: string, newWindow = false) => {
-    if (newWindow) {
-      void desk.run("ops.open", { id })
+  const open = useCallback(
+    (id: string, newWindow = false, asPage = false) => {
+      if (newWindow) {
+        void desk.run("ops.open", { id })
+        return
+      }
+      const nextTrail =
+        activeWorkstream && activeWorkstream !== id
+          ? [...workstreamTrail.filter((t) => t !== activeWorkstream && t !== id), activeWorkstream]
+          : workstreamTrail
+      go({
+        view_workstream: id,
+        workstream_page: asPage || isWorkstreamPage ? true : undefined,
+        workstream_trail: nextTrail.length > 0 ? nextTrail : undefined,
+        seed: undefined,
+      })
+    },
+    [activeWorkstream, desk, go, isWorkstreamPage, workstreamTrail],
+  )
+  const closeWorkstreamPane = useCallback(() => {
+    go({
+      view_workstream: undefined,
+      workstream_page: undefined,
+      workstream_trail: undefined,
+    })
+  }, [go])
+  const stepBackWorkstream = useCallback(() => {
+    if (workstreamTrail.length > 0) {
+      const prev = workstreamTrail[workstreamTrail.length - 1]
+      const rest = workstreamTrail.slice(0, -1)
+      go({
+        view_workstream: prev,
+        workstream_trail: rest.length > 0 ? rest : undefined,
+      })
       return
     }
-    go({ view_workstream: id, seed: undefined })
-  }
-  const enter = (id: string) => go({ parent: id, view_workstream: undefined, seed: undefined })
+    if (isWorkstreamPage && activeWorkstream) {
+      go({ workstream_page: undefined })
+      return
+    }
+    closeWorkstreamPane()
+  }, [activeWorkstream, closeWorkstreamPane, go, isWorkstreamPage, workstreamTrail])
+  const enter = useCallback(
+    (id: string) =>
+      go({
+        parent: id,
+        view_workstream: undefined,
+        workstream_page: undefined,
+        workstream_trail: undefined,
+        seed: undefined,
+      }),
+    [go],
+  )
+
+  const lanes: Stage[] = useMemo(() => [...MAIN, ...(showDone ? (["dropped"] as Stage[]) : [])], [showDone])
+  const inLane = useCallback(
+    (s: Stage) => level.filter((w) => w.stage === s).sort((a, b) => a.title.localeCompare(b.title)),
+    [level],
+  )
+  const unknown = useMemo(() => level.filter((w) => !STAGES.some((s) => s === w.stage)), [level])
+  const orderedWorkstreams = useMemo(
+    () => lanes.flatMap((s) => (s === "queued" ? queued : inLane(s))),
+    [lanes, queued, inLane],
+  )
+  const doneCount = useMemo(
+    () => level.filter((w) => w.stage === "complete" || w.stage === "dropped" || Boolean(w.settled_at)).length,
+    [level],
+  )
+
+  useEffect(() => {
+    const isBoard = layout === "kanban" || layout === "cards"
+    if (activeSeed || !isBoard || orderedWorkstreams.length === 0) return
+    const onKey = (e: KeyboardEvent) => {
+      if (isOwnerTyping(e)) return
+      if (e.key === "j" || e.key === "ArrowDown") {
+        e.preventDefault()
+        const idx = activeWorkstream ? orderedWorkstreams.findIndex((w) => w.id === activeWorkstream) : -1
+        const next = orderedWorkstreams[Math.min(idx + 1, orderedWorkstreams.length - 1)]
+        if (next) open(next.id, false, isWorkstreamPage)
+      } else if (e.key === "k" || e.key === "ArrowUp") {
+        e.preventDefault()
+        const idx = activeWorkstream ? orderedWorkstreams.findIndex((w) => w.id === activeWorkstream) : 1
+        const prev = orderedWorkstreams[Math.max(idx - 1, 0)]
+        if (prev) open(prev.id, false, isWorkstreamPage)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [activeSeed, activeWorkstream, isWorkstreamPage, layout, open, orderedWorkstreams])
+
+  const layoutLabel =
+    layout === "fleet"
+      ? "Fleet"
+      : layout === "usage"
+        ? "Usage"
+        : layout === "agents"
+          ? "Agents"
+          : layout === "followups"
+            ? "Follow-ups"
+            : layout === "activity"
+              ? "Activity"
+              : layout === "cards"
+                ? "Cards"
+                : "Kanban"
+
+  const isBoardView = layout === "kanban" || layout === "cards"
+  const inFlightCount = (data?.workstreams ?? []).filter((w) => w.stage === "in_flight").length
+
+  const headerCrumbs = useMemo<WindowCrumb[]>(() => {
+    const crumbs: WindowCrumb[] = [
+      {
+        id: "root",
+        label: `Operations · ${layoutLabel}`,
+        onSelect: () => {
+          if (activeWorkstream) closeWorkstreamPane()
+          else if (parent) go({ parent: "" })
+          else if (layout === "fleet" && win.args.host) go({ host: undefined, host_page: undefined })
+          else if (layout === "agents" && win.args.agent) go({ agent: undefined, agent_page: undefined })
+          else if (layout === "usage" && win.args.source) go({ source: undefined, source_page: undefined })
+        },
+      },
+    ]
+    if (isBoardView || activeWorkstream) {
+      for (const p of path) {
+        crumbs.push({
+          id: `parent:${p.id}`,
+          label: p.title,
+          onSelect: () =>
+            go({
+              parent: p.id,
+              view_workstream: undefined,
+              workstream_page: undefined,
+              workstream_trail: undefined,
+            }),
+        })
+      }
+      for (let i = 0; i < workstreamTrail.length; i++) {
+        const tid = workstreamTrail[i]
+        const tw = byID.get(tid)
+        crumbs.push({
+          id: `trail:${tid}`,
+          label: tw?.title || `ops:${tid}`,
+          onSelect: () =>
+            go({
+              view_workstream: tid,
+              workstream_trail: workstreamTrail.slice(0, i),
+            }),
+        })
+      }
+      if (activeWorkstream) {
+        const aw = byID.get(activeWorkstream)
+        crumbs.push({
+          id: `ws:${activeWorkstream}`,
+          label: aw?.title || `ops:${activeWorkstream}`,
+        })
+      }
+    } else if (layout === "fleet" && typeof win.args.host === "string" && win.args.host) {
+      crumbs.push({ id: `host:${win.args.host}`, label: win.args.host })
+    } else if (layout === "agents" && typeof win.args.agent === "string" && win.args.agent) {
+      crumbs.push({ id: `agent:${win.args.agent}`, label: win.args.agent })
+    } else if (layout === "usage" && typeof win.args.source === "string" && win.args.source) {
+      crumbs.push({ id: `source:${win.args.source}`, label: win.args.source })
+    }
+    return crumbs
+  }, [
+    layoutLabel,
+    isBoardView,
+    activeWorkstream,
+    closeWorkstreamPane,
+    go,
+    parent,
+    layout,
+    win.args.host,
+    win.args.agent,
+    win.args.source,
+    path,
+    workstreamTrail,
+    byID,
+  ])
 
   if (activeSeed) {
     return <SeedView win={win} desk={desk} api={api} onBack={() => go({ seed: undefined, plan: undefined })} />
@@ -172,10 +364,6 @@ export function Board({ win, desk, api }: ViewProps) {
     },
     onDrop,
   })
-
-  const lanes: Stage[] = [...MAIN, ...(dropped ? (["dropped"] as Stage[]) : [])]
-  const inLane = (s: Stage) => level.filter((w) => w.stage === s).sort((a, b) => a.title.localeCompare(b.title))
-  const unknown = level.filter((w) => !STAGES.some((s) => s === w.stage))
 
   const card = (w: Card) => (
     <WorkstreamCard
@@ -290,24 +478,6 @@ export function Board({ win, desk, api }: ViewProps) {
     )
   }
 
-  const layoutLabel =
-    layout === "fleet"
-      ? "Fleet"
-      : layout === "usage"
-        ? "Usage"
-        : layout === "agents"
-          ? "Agents"
-          : layout === "followups"
-            ? "Follow-ups"
-            : layout === "activity"
-              ? "Activity"
-              : layout === "cards"
-                ? "Cards"
-                : "Kanban"
-
-  const isBoardView = layout === "kanban" || layout === "cards"
-  const inFlightCount = (data?.workstreams ?? []).filter((w) => w.stage === "in_flight").length
-
   const workstreamsToolbar = (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-md border border-border/80 bg-card/80 px-3.5 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -341,11 +511,17 @@ export function Board({ win, desk, api }: ViewProps) {
               size="icon-xs"
               variant="ghost"
               className="size-6"
-              onClick={() => open(parent)}
-              title="Open this workstream"
-              aria-label="Open this workstream"
+              onClick={(e) => open(parent, e.metaKey || e.ctrlKey || e.shiftKey)}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault()
+                  open(parent, true)
+                }
+              }}
+              title="Inspect this workstream (⌘-click to open in new window)"
+              aria-label="Inspect this workstream"
             >
-              <Icon name="external-link" size={12} />
+              <Icon name="panel-right-open" size={12} />
             </Button>
           )}
         </nav>
@@ -362,15 +538,23 @@ export function Board({ win, desk, api }: ViewProps) {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Label className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-          <Switch checked={showSettled} onCheckedChange={(c) => go({ show_settled: c })} aria-label="Show settled" />
-          Show settled
-        </Label>
-        <Label className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-          <Switch checked={dropped} onCheckedChange={(c) => go({ dropped: c })} aria-label="Dropped" />
-          Dropped
-        </Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="xs"
+          variant={showDone ? "secondary" : "ghost"}
+          className="h-6 gap-1 px-2 font-mono text-[11px]"
+          onClick={() =>
+            go({
+              show_done: !showDone ? true : undefined,
+              show_settled: undefined,
+              dropped: undefined,
+            })
+          }
+          aria-pressed={showDone}
+        >
+          <Icon name={showDone ? "eye-off" : "eye"} size={11} />
+          Show done{doneCount > 0 ? ` (${doneCount})` : ""}
+        </Button>
         <div className="h-4 w-px bg-border/70" />
         <Button
           size="xs"
@@ -398,17 +582,46 @@ export function Board({ win, desk, api }: ViewProps) {
     </div>
   )
 
+  const workstreamDetailPane = activeWorkstream ? (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <WindowPaneHeader
+        title={byID.get(activeWorkstream)?.title || `ops:${activeWorkstream}`}
+        icon="radar"
+        onBack={isWorkstreamPage || workstreamTrail.length > 0 ? stepBackWorkstream : undefined}
+        onExpand={!isWorkstreamPage ? () => go({ workstream_page: true }) : undefined}
+        onPopOut={() => void desk.run("ops.open", { id: activeWorkstream })}
+        popOutTitle="Pop out workstream into its own window"
+        onClose={closeWorkstreamPane}
+      />
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <WorkstreamView
+          win={{ ...win, args: { ...win.args, id: activeWorkstream } }}
+          desk={desk}
+          api={api}
+          onBack={stepBackWorkstream}
+          onOpenWorkstream={(nextId, newWin) => open(nextId, newWin)}
+        />
+      </div>
+    </div>
+  ) : null
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* Invariant Top Subnav Bar — fixed layout across all views so tabs never jump */}
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b bg-card/30 px-3">
         <div className="flex min-w-0 items-center gap-2">
           <Icon name="radar" className="size-4 shrink-0 text-primary" />
-          <span className="font-semibold text-sm tracking-tight">Operations</span>
-          <span className="text-border">/</span>
-          <Badge variant="outline" className="h-5 px-2 font-mono text-[11px] text-muted-foreground">
-            {layoutLabel}
-          </Badge>
+          {headerCrumbs.length > 1 ? (
+            <WindowBreadcrumbs crumbs={headerCrumbs} />
+          ) : (
+            <>
+              <span className="font-semibold text-sm tracking-tight">Operations</span>
+              <span className="text-border">/</span>
+              <Badge variant="outline" className="h-5 px-2 font-mono text-[11px] text-muted-foreground">
+                {layoutLabel}
+              </Badge>
+            </>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -417,7 +630,15 @@ export function Board({ win, desk, api }: ViewProps) {
             size="sm"
             spacing={0}
             value={[layout]}
-            onValueChange={(v: string[]) => v[0] && go({ layout: v[0] })}
+            onValueChange={(v: string[]) =>
+              v[0] &&
+              go({
+                layout: v[0],
+                view_workstream: undefined,
+                workstream_page: undefined,
+                workstream_trail: undefined,
+              })
+            }
             aria-label="Layout"
           >
             <ToggleGroupItem value="kanban" aria-label="Kanban" title="Kanban Board" className="size-7 p-0">
@@ -464,7 +685,12 @@ export function Board({ win, desk, api }: ViewProps) {
         </div>
       </div>
       {error && layout !== "agents" && (
-        <p className="shrink-0 border-b px-3 py-1.5 text-destructive text-xs">{error}</p>
+        <div className="flex shrink-0 items-center justify-between border-b bg-destructive/10 px-3 py-1.5">
+          <MessageNotice tone="error">{error}</MessageNotice>
+          <Button size="xs" variant="outline" onClick={() => void load(true)}>
+            Retry
+          </Button>
+        </div>
       )}
       {making && isBoardView && (
         <NewForm
@@ -488,63 +714,90 @@ export function Board({ win, desk, api }: ViewProps) {
           followups={data.followups}
           workstreams={data.workstreams}
           ops={ops}
-          onOpenWorkstream={open}
+          onOpenWorkstream={(wsId, newWin) => open(wsId, newWin)}
           onRefresh={() => void load()}
         />
       ) : layout === "activity" ? (
-        <BoardActivity win={win} desk={desk} api={api} workstreams={data.workstreams} onOpenWorkstream={open} />
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3">
-          {workstreamsToolbar}
-          {level.length === 0 ? (
-            <Empty className="flex-1">
-              <EmptyHeader>
-                <EmptyTitle>{parent ? "Nothing inside yet" : "No workstreams yet"}</EmptyTitle>
-                <EmptyDescription>
-                  Add one with New, ask the agent, or seed the board from the tracker (a preview first; nothing is
-                  written until you apply it).
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : layout === "kanban" ? (
-            <div className="flex min-h-0 flex-1 items-start gap-2 overflow-auto">
-              {lanes.map((s) => lane(s))}
-              {unknownLane}
-            </div>
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-              {lanes.map((s) => lane(s, true))}
-              {unknownLane}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Large Workstream Detail Modal */}
-      <Dialog
-        open={!!activeWorkstream}
-        onOpenChange={(isOpen) => {
-          if (!isOpen) go({ view_workstream: undefined })
-        }}
-      >
-        <DialogContent className="flex h-[88vh] max-h-[88vh] w-[min(60rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden overscroll-x-none p-0 sm:max-w-4xl lg:max-w-[60rem]">
-          <DialogTitle className="sr-only">
-            {activeWorkstream ? `Workstream ops:${activeWorkstream}` : "Workstream Detail"}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            Full workstream overview, tasks, activity timeline, and revision history.
-          </DialogDescription>
-          {activeWorkstream && (
-            <WorkstreamView
-              win={{ ...win, args: { ...win.args, id: activeWorkstream } }}
+        <WindowStage
+          list={
+            <BoardActivity
+              win={win}
               desk={desk}
               api={api}
-              onBack={() => go({ view_workstream: undefined })}
-              onOpenWorkstream={(nextId, newWin) => open(nextId, newWin)}
+              workstreams={data.workstreams}
+              onOpenWorkstream={(wsId, newWin) => open(wsId, newWin)}
             />
-          )}
-        </DialogContent>
-      </Dialog>
+          }
+          listWidthClass="md:w-[48%] lg:w-[50%]"
+          aside={!isWorkstreamPage ? workstreamDetailPane : undefined}
+          page={isWorkstreamPage ? workstreamDetailPane : undefined}
+          onEscape={() => {
+            if (activeWorkstream) {
+              stepBackWorkstream()
+              return true
+            }
+            return false
+          }}
+          onEnter={() => {
+            if (activeWorkstream && !isWorkstreamPage) {
+              go({ workstream_page: true })
+              return true
+            }
+            return false
+          }}
+        />
+      ) : (
+        <WindowStage
+          list={
+            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3">
+              {workstreamsToolbar}
+              {level.length === 0 ? (
+                <Empty className="flex-1">
+                  <EmptyHeader>
+                    <EmptyTitle>{parent ? "Nothing inside yet" : "No workstreams yet"}</EmptyTitle>
+                    <EmptyDescription>
+                      Add one with New, ask the agent, or seed the board from the tracker (a preview first; nothing is
+                      written until you apply it).
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              ) : layout === "kanban" ? (
+                <div className="flex min-h-0 flex-1 items-start gap-2 overflow-auto">
+                  {lanes.map((s) => lane(s))}
+                  {unknownLane}
+                </div>
+              ) : (
+                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+                  {lanes.map((s) => lane(s, true))}
+                  {unknownLane}
+                </div>
+              )}
+            </div>
+          }
+          listWidthClass="md:w-[50%] lg:w-[54%]"
+          aside={!isWorkstreamPage ? workstreamDetailPane : undefined}
+          page={isWorkstreamPage ? workstreamDetailPane : undefined}
+          onEscape={() => {
+            if (activeWorkstream) {
+              stepBackWorkstream()
+              return true
+            }
+            if (parent) {
+              const parentCard = byID.get(parent)
+              go({ parent: parentCard?.parent ?? "" })
+              return true
+            }
+            return false
+          }}
+          onEnter={() => {
+            if (activeWorkstream && !isWorkstreamPage) {
+              go({ workstream_page: true })
+              return true
+            }
+            return false
+          }}
+        />
+      )}
     </div>
   )
 }

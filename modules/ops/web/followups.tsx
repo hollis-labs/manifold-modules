@@ -11,18 +11,19 @@
  *   extracted references, inline notes/marks, one-click "Attach to Workstream Notes",
  *   and the structured template representation.
  */
-import { CiteRef, CiteText, Icon, ObjectActionsMenu, useMarks } from "@hollis-labs/surface-page/sdk"
-import { useMemo, useState } from "react"
+import {
+  CiteRef,
+  CiteText,
+  Icon,
+  isOwnerTyping,
+  ObjectActionsMenu,
+  useMarks,
+  WindowPaneHeader,
+  WindowStage,
+} from "@hollis-labs/surface-page/sdk"
+import { useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -439,9 +440,9 @@ export function FollowupsView({
 }) {
   const [filterKind, setFilterKind] = useState<string>("all")
   const [search, setSearch] = useState("")
-  const [selected, setSelected] = useState<FollowupRecord | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [isPage, setIsPage] = useState(false)
   const [showTemplate, setShowTemplate] = useState(false)
-  const [copiedTemplate, setCopiedTemplate] = useState(false)
   const [targetWs, setTargetWs] = useState<string>("")
   const [attaching, setAttaching] = useState(false)
   const [attachNotice, setAttachNotice] = useState("")
@@ -472,11 +473,36 @@ export function FollowupsView({
     })
   }, [records, filterKind, search])
 
-  const openModal = (rec: FollowupRecord) => {
-    setSelected(rec)
+  const selected = useMemo(
+    () => (selectedId ? (records.find((r) => r.id === selectedId) ?? null) : null),
+    [records, selectedId],
+  )
+
+  const openModal = (rec: FollowupRecord, asPage = false) => {
+    setSelectedId(rec.id)
+    setIsPage(asPage)
     setTargetWs(rec.matchedWorkstream?.id ?? workstreams[0]?.id ?? "")
     setAttachNotice("")
   }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isOwnerTyping(e) || filtered.length === 0) return
+      if (e.key === "j" || e.key === "ArrowDown") {
+        e.preventDefault()
+        const idx = selected ? filtered.findIndex((r) => r.id === selected.id) : -1
+        const next = filtered[Math.min(idx + 1, filtered.length - 1)]
+        if (next) openModal(next, isPage)
+      } else if (e.key === "k" || e.key === "ArrowUp") {
+        e.preventDefault()
+        const idx = selected ? filtered.findIndex((r) => r.id === selected.id) : 1
+        const prev = filtered[Math.max(idx - 1, 0)]
+        if (prev) openModal(prev, isPage)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  })
 
   const attachToWorkstream = async (rec: FollowupRecord) => {
     if (!targetWs) return
@@ -495,10 +521,210 @@ export function FollowupsView({
     }
   }
 
-  return (
+  const detailContent = selected ? (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <WindowPaneHeader
+        title={`#${selected.index + 1} · ${selected.title}`}
+        icon={KIND_META[selected.kind].icon}
+        onBack={isPage ? () => setIsPage(false) : undefined}
+        onExpand={!isPage ? () => setIsPage(true) : undefined}
+        onClose={() => {
+          setSelectedId(null)
+          setIsPage(false)
+        }}
+        actions={
+          <ObjectActionsMenu
+            showQuickRow
+            obj={{
+              kind: "ops.followup",
+              id: selected.id,
+              title: selected.title,
+              subtitle: KIND_META[selected.kind].label,
+              body: formatFollowupAsTemplate(selected),
+            }}
+          />
+        }
+      />
+      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4 text-xs">
+        <div className="flex flex-col gap-1.5 border-b border-dashed border-border/80 pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`flex size-7 shrink-0 items-center justify-center rounded-full ${KIND_META[selected.kind].circleClass}`}
+            >
+              <Icon name={KIND_META[selected.kind].icon} size={14} />
+            </div>
+            <Badge
+              variant="outline"
+              className={`h-5 px-2 font-mono text-[10.5px] ${KIND_META[selected.kind].badgeClass}`}
+            >
+              {KIND_META[selected.kind].label}
+            </Badge>
+            <Badge
+              variant={selected.priority === "needs_you" ? "default" : "secondary"}
+              className="font-mono text-[10.5px]"
+            >
+              priority: {selected.priority}
+            </Badge>
+            {selected.timestamp && (
+              <span className="font-mono text-muted-foreground text-xs">at {selected.timestamp}</span>
+            )}
+          </div>
+          <h3 className="mt-1 font-semibold text-foreground text-sm leading-snug">{selected.title}</h3>
+          <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+            <span>Source: caster://ops/followups</span>
+            {selected.actor && (
+              <>
+                <span>|</span>
+                <span>
+                  Owner / Actor: <strong className="text-foreground">{selected.actor}</strong>
+                </span>
+              </>
+            )}
+            {selected.matchedWorkstream && (
+              <>
+                <span>|</span>
+                <span className="inline-flex items-center gap-1">
+                  Workstream: <OpsChip id={selected.matchedWorkstream.id} />
+                  <StageBadge stage={selected.matchedWorkstream.stage} />
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Shaded Action / Decision Required Callout */}
+        {selected.actionNeeded && (
+          <div className="rounded-md border border-primary/40 bg-primary/10 px-3.5 py-2.5">
+            <div className="flex items-center gap-1.5 font-semibold text-primary">
+              <Icon name="sparkles" size={13} />
+              <span>Action / Decision Required</span>
+            </div>
+            <p className="mt-1 text-foreground leading-relaxed">
+              <CiteText text={selected.actionNeeded} />
+            </p>
+          </div>
+        )}
+
+        {/* Shaded Structured Breakdown & Evidence Div */}
+        <div className="rounded-md border border-border/60 bg-muted/45 px-3.5 py-3">
+          <span className={`font-semibold ${KIND_META[selected.kind].calloutTitleClass}`}>
+            Structured Breakdown & Details
+          </span>
+          <ul className="mt-1.5 flex list-disc flex-col gap-1.5 pl-4 text-foreground/90 leading-relaxed">
+            {selected.bullets.map((b) => (
+              <li key={`${b.label ?? ""}:${b.text}`}>
+                {b.label && <strong className="font-semibold text-foreground">{b.label}: </strong>}
+                <CiteText text={b.text} />
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Extracted References & Citations */}
+        {selected.refs.length > 0 && (
+          <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-card/60 p-3">
+            <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+              Referenced Objects ({selected.refs.length})
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {selected.refs.map((r) =>
+                /^CW-\d{8}-\d{4}$/.test(r) ? (
+                  <CiteRef key={r} refId={{ kind: "torque.task", canonical: r }} />
+                ) : /^EP-\d{8}-\d{4}$/.test(r) ? (
+                  <CiteRef key={r} refId={{ kind: "torque.epic", canonical: r }} />
+                ) : r.startsWith("ops:") ? (
+                  <OpsChip key={r} id={r.slice(4)} />
+                ) : (
+                  <Badge key={r} variant="outline" className="font-mono text-[11px]">
+                    <CiteText text={r} />
+                  </Badge>
+                ),
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Attach / Route to Workstream */}
+        <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-card/60 p-3">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+              Route / Attach to Workstream Notes
+            </span>
+            {selected.matchReason && (
+              <span className="font-mono text-[10.5px] text-primary">{selected.matchReason}</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={targetWs} onValueChange={(v) => setTargetWs(String(v))}>
+              <SelectTrigger size="sm" className="h-7 min-w-52 flex-1 text-xs" aria-label="Target workstream">
+                <SelectValue>
+                  {(v: string) => {
+                    const w = workstreams.find((x) => x.id === v)
+                    return w ? `${w.title} (ops:${w.id} · ${stageLabel(w.stage)})` : "Choose a workstream…"
+                  }}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {workstreams.map((w) => (
+                  <SelectItem key={w.id} value={w.id}>
+                    {w.title} (ops:{w.id} · {stageLabel(w.stage)})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-7 text-xs"
+              disabled={!targetWs || attaching}
+              onClick={() => void attachToWorkstream(selected)}
+            >
+              <Icon name="notebook-pen" size={12} />
+              {attaching ? "Appending…" : "Append to Workstream Notes"}
+            </Button>
+            {targetWs && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs"
+                onClick={() => {
+                  const wsId = targetWs
+                  setSelectedId(null)
+                  onOpenWorkstream(wsId, false)
+                }}
+              >
+                Open Workstream
+                <Icon name="arrow-right" size={12} />
+              </Button>
+            )}
+          </div>
+          {attachNotice && <p className="text-[11px] text-primary">{attachNotice}</p>}
+        </div>
+
+        {/* Inline Comments / Notes via Surface Marks */}
+        <div className="rounded-md border border-border/70 bg-card/60 p-3">
+          <span className="mb-1.5 block font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+            Triage Notes & Comments
+          </span>
+          <UnitNotesInline targetRef={`ops:followup:${selected.id}`} />
+        </div>
+
+        {/* Structured Template Representation */}
+        <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/30 p-3">
+          <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+            Formatted Template Record (ops/followup/v1)
+          </span>
+          <pre className="overflow-x-auto rounded-sm border border-border/60 bg-background/70 p-2 font-mono text-[11px] text-foreground/85 whitespace-pre-wrap">
+            {formatFollowupAsTemplate(selected)}
+          </pre>
+        </div>
+      </div>
+    </div>
+  ) : null
+
+  const listContent = (
     <section aria-label="Follow-ups" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-        {/* Top Itinerary-Style Route & Summary Header */}
         <header className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/50 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-border/80 pb-3">
             <div className="flex flex-col gap-1">
@@ -550,7 +776,6 @@ export function FollowupsView({
             </div>
           </div>
 
-          {/* Expandable Data Template Specification Card */}
           {showTemplate && (
             <div className="flex flex-col gap-2.5 rounded-md border border-border/70 bg-muted/45 p-3.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -560,18 +785,15 @@ export function FollowupsView({
                     Canonical Follow-up Data Template (ops/followup/v1)
                   </span>
                 </div>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(`${FOLLOWUP_TEMPLATE_SPEC}\n\n${FOLLOWUP_TEMPLATE_EXAMPLE}`)
-                    setCopiedTemplate(true)
-                    window.setTimeout(() => setCopiedTemplate(false), 1500)
+                <ObjectActionsMenu
+                  showQuickRow
+                  obj={{
+                    kind: "ops.followup",
+                    id: "template-v1",
+                    title: "Canonical Follow-up Data Template (ops/followup/v1)",
+                    body: `${FOLLOWUP_TEMPLATE_SPEC}\n\n${FOLLOWUP_TEMPLATE_EXAMPLE}`,
                   }}
-                >
-                  <Icon name={copiedTemplate ? "check" : "copy"} size={11} />
-                  {copiedTemplate ? "Copied template" : "Copy template"}
-                </Button>
+                />
               </div>
               <p className="text-muted-foreground leading-relaxed">
                 Follow-ups in <code className="font-mono">caster://ops/followups</code> are formatted with a leading{" "}
@@ -594,7 +816,6 @@ export function FollowupsView({
             </div>
           )}
 
-          {/* Filter Pills & Search Input */}
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
@@ -639,7 +860,6 @@ export function FollowupsView({
           </div>
         </header>
 
-        {/* Cards Grid */}
         {filtered.length === 0 ? (
           <Empty className="py-12">
             <EmptyHeader>
@@ -655,241 +875,40 @@ export function FollowupsView({
               <FollowupCard
                 key={rec.id}
                 rec={rec}
-                onSelect={() => openModal(rec)}
+                onSelect={() => openModal(rec, false)}
                 onOpenWorkstream={onOpenWorkstream}
               />
             ))}
           </div>
         )}
       </div>
-
-      {/* Follow-up Rich Detail Modal */}
-      <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
-        {selected && (
-          <DialogContent className="flex max-h-[85vh] flex-col gap-4 sm:max-w-2xl">
-            <DialogHeader className="border-b border-dashed border-border/80 pb-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <div
-                  className={`flex size-7 shrink-0 items-center justify-center rounded-full ${KIND_META[selected.kind].circleClass}`}
-                >
-                  <Icon name={KIND_META[selected.kind].icon} size={14} />
-                </div>
-                <Badge
-                  variant="outline"
-                  className={`h-5 px-2 font-mono text-[10.5px] ${KIND_META[selected.kind].badgeClass}`}
-                >
-                  {KIND_META[selected.kind].label}
-                </Badge>
-                <Badge
-                  variant={selected.priority === "needs_you" ? "default" : "secondary"}
-                  className="font-mono text-[10.5px]"
-                >
-                  priority: {selected.priority}
-                </Badge>
-                {selected.timestamp && (
-                  <span className="font-mono text-muted-foreground text-xs">at {selected.timestamp}</span>
-                )}
-                <span className="ml-auto flex items-center gap-1">
-                  <code className="font-mono text-[11px] text-muted-foreground">#{selected.index + 1}</code>
-                  <ObjectActionsMenu
-                    obj={{
-                      kind: "ops.followup",
-                      id: selected.id,
-                      title: selected.title,
-                      subtitle: KIND_META[selected.kind].label,
-                      body: formatFollowupAsTemplate(selected),
-                    }}
-                  />
-                </span>
-              </div>
-              <DialogTitle className="mt-1.5 text-base leading-snug">{selected.title}</DialogTitle>
-              <DialogDescription className="flex flex-wrap items-center gap-2 text-xs">
-                <span>Source: caster://ops/followups</span>
-                {selected.actor && (
-                  <>
-                    <span>|</span>
-                    <span>
-                      Owner / Actor: <strong className="text-foreground">{selected.actor}</strong>
-                    </span>
-                  </>
-                )}
-                {selected.matchedWorkstream && (
-                  <>
-                    <span>|</span>
-                    <span className="inline-flex items-center gap-1">
-                      Workstream: <OpsChip id={selected.matchedWorkstream.id} />
-                      <StageBadge stage={selected.matchedWorkstream.stage} />
-                    </span>
-                  </>
-                )}
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto pr-1 text-xs">
-              {/* Shaded Action / Decision Required Callout */}
-              {selected.actionNeeded && (
-                <div className="rounded-md border border-primary/40 bg-primary/10 px-3.5 py-2.5">
-                  <div className="flex items-center gap-1.5 font-semibold text-primary">
-                    <Icon name="sparkles" size={13} />
-                    <span>Action / Decision Required</span>
-                  </div>
-                  <p className="mt-1 text-foreground leading-relaxed">
-                    <CiteText text={selected.actionNeeded} />
-                  </p>
-                </div>
-              )}
-
-              {/* Shaded Structured Breakdown & Evidence Div */}
-              <div className="rounded-md border border-border/60 bg-muted/45 px-3.5 py-3">
-                <span className={`font-semibold ${KIND_META[selected.kind].calloutTitleClass}`}>
-                  Structured Breakdown & Details
-                </span>
-                <ul className="mt-1.5 flex list-disc flex-col gap-1.5 pl-4 text-foreground/90 leading-relaxed">
-                  {selected.bullets.map((b) => (
-                    <li key={`${b.label ?? ""}:${b.text}`}>
-                      {b.label && <strong className="font-semibold text-foreground">{b.label}: </strong>}
-                      <CiteText text={b.text} />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Extracted References & Citations */}
-              {selected.refs.length > 0 && (
-                <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-card/60 p-3">
-                  <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
-                    Referenced Objects ({selected.refs.length})
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {selected.refs.map((r) =>
-                      /^CW-\d{8}-\d{4}$/.test(r) ? (
-                        <CiteRef key={r} refId={{ kind: "torque.task", canonical: r }} />
-                      ) : /^EP-\d{8}-\d{4}$/.test(r) ? (
-                        <CiteRef key={r} refId={{ kind: "torque.epic", canonical: r }} />
-                      ) : r.startsWith("ops:") ? (
-                        <OpsChip key={r} id={r.slice(4)} />
-                      ) : (
-                        <Badge key={r} variant="outline" className="font-mono text-[11px]">
-                          <CiteText text={r} />
-                        </Badge>
-                      ),
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Attach / Route to Workstream */}
-              <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-card/60 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
-                    Route / Attach to Workstream Notes
-                  </span>
-                  {selected.matchReason && (
-                    <span className="font-mono text-[10.5px] text-primary">{selected.matchReason}</span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Select value={targetWs} onValueChange={(v) => setTargetWs(String(v))}>
-                    <SelectTrigger size="sm" className="h-7 min-w-64 flex-1 text-xs" aria-label="Target workstream">
-                      <SelectValue>
-                        {(v: string) => {
-                          const w = workstreams.find((x) => x.id === v)
-                          return w ? `${w.title} (ops:${w.id} · ${stageLabel(w.stage)})` : "Choose a workstream…"
-                        }}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {workstreams.map((w) => (
-                        <SelectItem key={w.id} value={w.id}>
-                          {w.title} (ops:{w.id} · {stageLabel(w.stage)})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="h-7 text-xs"
-                    disabled={!targetWs || attaching}
-                    onClick={() => void attachToWorkstream(selected)}
-                  >
-                    <Icon name="notebook-pen" size={12} />
-                    {attaching ? "Appending…" : "Append to Workstream Notes"}
-                  </Button>
-                  {targetWs && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-xs"
-                      onClick={() => {
-                        const wsId = targetWs
-                        setSelected(null)
-                        onOpenWorkstream(wsId, false)
-                      }}
-                    >
-                      Open Workstream
-                      <Icon name="arrow-right" size={12} />
-                    </Button>
-                  )}
-                </div>
-                {attachNotice && <p className="text-[11px] text-primary">{attachNotice}</p>}
-              </div>
-
-              {/* Inline Comments / Notes via Surface Marks */}
-              <div className="rounded-md border border-border/70 bg-card/60 p-3">
-                <span className="mb-1.5 block font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
-                  Triage Notes & Comments
-                </span>
-                <UnitNotesInline targetRef={`ops:followup:${selected.id}`} />
-              </div>
-
-              {/* Structured Template Representation */}
-              <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/30 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
-                    Formatted Template Record (ops/followup/v1)
-                  </span>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    className="h-5 px-1.5 text-[10px]"
-                    onClick={() => void navigator.clipboard?.writeText(formatFollowupAsTemplate(selected))}
-                  >
-                    <Icon name="copy" size={10} />
-                    Copy formatted line
-                  </Button>
-                </div>
-                <pre className="overflow-x-auto rounded-sm border border-border/60 bg-background/70 p-2 font-mono text-[11px] text-foreground/85 whitespace-pre-wrap">
-                  {formatFollowupAsTemplate(selected)}
-                </pre>
-              </div>
-            </div>
-
-            <DialogFooter className="border-t border-border/60 pt-2.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  window.dispatchEvent(
-                    new CustomEvent("surface:add-to-context", {
-                      detail: {
-                        ref: `ops:followup:${selected.id}`,
-                        title: selected.title,
-                      },
-                    }),
-                  )
-                }}
-              >
-                <Icon name="bot" size={13} />
-                Add to Agent Context
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => setSelected(null)}>
-                Done
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
     </section>
+  )
+
+  return (
+    <WindowStage
+      list={listContent}
+      listWidthClass="md:w-[50%] lg:w-[52%]"
+      aside={!isPage ? detailContent : undefined}
+      page={isPage ? detailContent : undefined}
+      onEscape={() => {
+        if (isPage && selected) {
+          setIsPage(false)
+          return true
+        }
+        if (selected) {
+          setSelectedId(null)
+          return true
+        }
+        return false
+      }}
+      onEnter={() => {
+        if (selected && !isPage) {
+          setIsPage(true)
+          return true
+        }
+        return false
+      }}
+    />
   )
 }
