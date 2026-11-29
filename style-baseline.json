@@ -27,52 +27,26 @@
       }
     },
     "modules/chat/web/activity.tsx": {
-      "arbitrary-type": {
-        "text-[10.5px]": 2,
-        "text-[11px]": 2
-      },
       "component-restyle": {
         "Button:border-border": 1,
-        "Button:font-mono": 1,
-        "Button:font-normal": 1,
-        "Button:h-7": 1,
-        "Button:px-5": 1,
-        "Button:rounded-none": 1,
-        "Button:text-[11px]": 1,
         "Button:text-muted-foreground": 1,
         "CollapsibleTrigger:hover:bg-accent/70": 1,
         "CollapsibleTrigger:rounded-sm": 1,
         "CollapsibleTrigger:text-left": 1,
         "CollapsibleTrigger:text-muted-foreground": 1,
-        "CollapsibleTrigger:text-xs": 1,
         "Spinner:text-chart-2": 1
-      },
-      "module-font": {
-        "font-mono": 4
       }
     },
     "modules/chat/web/approvals.tsx": {
-      "arbitrary-type": {
-        "text-[10px]": 1,
-        "text-[11px]": 2
-      },
       "browser-storage": {
         "localStorage": 2
       },
       "component-restyle": {
-        "Badge:text-[10px]": 1,
         "Button:bg-card": 1,
-        "Button:bg-card/80": 1,
-        "Button:font-mono": 1,
-        "Button:h-6": 2,
-        "Button:px-2": 1,
-        "Button:text-[11px]": 1
+        "Button:bg-card/80": 1
       },
       "fixed-palette": {
         "text-red-500": 1
-      },
-      "module-font": {
-        "font-mono": 3
       },
       "raw-variable": {
         "bg-[var(--color-muted)]": 1,
@@ -81,102 +55,22 @@
       }
     },
     "modules/chat/web/index.tsx": {
-      "arbitrary-style": {
-        "aria-[current=true]:shadow-[inset_2px_0_0_var(--color-primary)]": 1,
-        "tracking-[0.08em]": 3
-      },
-      "arbitrary-type": {
-        "text-[10.5px]": 8,
-        "text-[10px]": 1,
-        "text-[11px]": 3,
-        "text-[12.5px]": 1,
-        "text-[13px]": 3,
-        "text-[9px]": 2
-      },
       "browser-storage": {
         "localStorage": 3
       },
       "component-restyle": {
-        "Badge:bg-current/5": 1,
-        "Badge:border-current/25": 1,
-        "Badge:font-mono": 1,
-        "Badge:h-5": 1,
-        "Badge:px-1.5": 1,
-        "Badge:text-[10.5px]": 1,
-        "Badge:text-chart-2": 1,
-        "Badge:text-chart-3": 1,
-        "Badge:text-destructive": 1,
-        "Badge:text-muted-foreground": 1,
-        "Badge:text-success": 1,
-        "Badge:text-warning": 2,
-        "Badge:text-xs": 1,
-        "Button:aria-[current=true]:bg-accent": 2,
-        "Button:aria-[current=true]:shadow-[inset_2px_0_0_var(--color-primary)]": 2,
-        "Button:font-normal": 5,
-        "Button:font-sans": 1,
-        "Button:h-[26px]": 1,
-        "Button:h-6": 2,
-        "Button:h-7": 5,
-        "Button:hover:bg-accent/70": 2,
-        "Button:hover:text-foreground": 1,
-        "Button:pr-14": 1,
-        "Button:pr-9": 2,
-        "Button:px-1": 1,
-        "Button:px-2": 4,
-        "Button:rounded-sm": 2,
-        "Button:size-6": 7,
-        "Button:text-[12.5px]": 1,
-        "Button:text-[13px]": 2,
-        "Button:text-left": 3,
-        "Button:text-muted-foreground": 5,
-        "Button:text-xs": 1,
-        "Input:h-7": 1,
-        "Input:pl-7": 1,
-        "Input:text-xs": 1
-      },
-      "module-font": {
-        "font-mono": 11,
-        "font-sans": 1
-      },
-      "raw-kbd": {
-        "kbd": 2
+        "Button:size-6": 1,
+        "Button:text-left": 1,
+        "Button:text-muted-foreground": 2,
+        "Input:pl-7": 1
       },
       "raw-variable": {
         "ring-[var(--color-primary)]": 2
       }
     },
     "modules/chat/web/manage.tsx": {
-      "arbitrary-style": {
-        "tracking-[0.08em]": 3
-      },
-      "arbitrary-type": {
-        "text-[10.5px]": 6,
-        "text-[10px]": 2,
-        "text-[11px]": 3
-      },
       "component-restyle": {
-        "Button:bg-chart-3/10": 1,
-        "Button:font-mono": 2,
-        "Button:font-normal": 1,
-        "Button:h-6": 2,
-        "Button:hover:bg-chart-3/15": 1,
-        "Button:hover:text-chart-3": 1,
-        "Button:px-1.5": 2,
-        "Button:size-6": 1,
-        "Button:text-[10.5px]": 1,
-        "Button:text-[11px]": 1,
-        "Button:text-chart-3": 1,
-        "Button:text-muted-foreground": 2,
-        "Input:h-6": 1,
-        "Input:text-xs": 1,
-        "TooltipContent:font-mono": 1,
-        "TooltipContent:rounded-sm": 2
-      },
-      "icon-name": {
-        "Button:icon": 2
-      },
-      "module-font": {
-        "font-mono": 11
+        "Button:text-muted-foreground": 1
       }
     },
     "modules/design/web/index.tsx": {
