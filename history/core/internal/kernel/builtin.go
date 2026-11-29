@@ -39,7 +39,8 @@ var coreViews = []module.View{
 	{ID: "surface.settings", Title: "Settings", Icon: "settings", Width: 640, Height: 620, Menu: true, Render: module.Component("surface/settings")},
 	{ID: "surface.layouts", Title: "Layouts", Icon: "layout-dashboard", Width: 520, Height: 560, Menu: true, Render: module.Component("surface/layouts")},
 	{ID: "surface.marks", Title: "Marks", Icon: "message-square-quote", Width: 480, Height: 600, Menu: true, Render: module.Component("surface/marks")},
-	{ID: "surface.cards", Title: "Cards", Icon: "gallery-vertical-end", Width: 480, Height: 640, Menu: true, Render: module.Component("surface/cards")},
+	{ID: "surface.requests", Title: "Requests", Icon: "inbox", Width: 960, Height: 680, Menu: true, Render: module.Component("surface/requests")},
+	{ID: "surface.cards", Title: "Cards", Icon: "gallery-vertical-end", Width: 960, Height: 680, Menu: false, Render: module.Component("surface/cards")},
 	{ID: "surface.activity", Title: "Activity", Icon: "activity", Width: 660, Height: 680, Menu: true, Render: module.Component("surface/activity")},
 	{ID: "surface.workflows", Title: "Workflows", Icon: "sparkles", Width: 980, Height: 740, Menu: true, Render: module.Component("surface/workflows")},
 	// Why the agent gets the context it gets: now, and turn by turn (the context trace).

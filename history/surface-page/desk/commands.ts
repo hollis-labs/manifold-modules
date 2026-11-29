@@ -65,12 +65,19 @@ export async function jumpTo(item: AttendItem | undefined, ui: UI): Promise<bool
   }
   if (item.card) {
     const c = cardById(item.card)
-    if (c && (isClaimed(c) || (c.subject ?? "").startsWith("mcp:"))) {
-      await call("POST", "/api/desk/actions", { type: "open", view: "chat" })
-    } else if (item.by === "agent" && !c?.agent && !(c && lateOpen(c))) {
+    if (
+      item.by === "agent" &&
+      !c?.agent &&
+      !(c && lateOpen(c)) &&
+      !(c && (isClaimed(c) || (c.subject ?? "").startsWith("mcp:")))
+    ) {
       ui.toggleAgent(true)
     } else {
-      await call("POST", "/api/desk/actions", { type: "open", view: "surface.cards" })
+      await call("POST", "/api/desk/actions", {
+        type: "open",
+        view: "surface.requests",
+        args: { card: item.card },
+      })
     }
     return true
   }
