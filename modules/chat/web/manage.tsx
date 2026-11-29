@@ -1,14 +1,13 @@
 /**
  * Managing the roster: a seat's menu (pin, hide, details), its details (what it runs with,
  * its archived sessions to restore or delete), a session's menu (rename, archive), and the
- * session header's usage strip and ask-before-tools switch.
+ * session header's usage meter, ask-before-tools toggle and actions menu.
  *
  * Seats are defined in agent-system (rendered boot dirs); this only shows them. Sessions are
  * the seat host's: everything here is its routes.
  */
 import { Icon, type ModuleAPI } from "@hollis-labs/surface-page/sdk"
 import { type FormEvent, useCallback, useEffect, useState } from "react"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
@@ -19,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { Switch } from "@/components/ui/switch"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 export interface SessionInfo {
   id: string
@@ -161,25 +160,30 @@ export function SeatDetails({
             .filter(([, v]) => v)
             .map(([k, v]) => (
               <div key={k} className="contents">
-                <dt className="text-[var(--color-muted-foreground)]">{k}</dt>
+                <dt className="text-muted-foreground">{k}</dt>
                 <dd className="min-w-0 break-words font-mono">{v}</dd>
               </div>
             ))}
         </dl>
-        <h3 className="border-b border-[var(--color-border)] pb-1 text-xs font-medium">Use, last 7 days</h3>
-        <SeatUsage api={api} seat={seat.seat} />
-        <h3 className="border-b border-[var(--color-border)] pb-1 text-xs font-medium">
-          Archived sessions ({archived.length})
+        <h3 className="border-b border-border pb-1.5 font-mono text-[10.5px] font-semibold tracking-[0.08em] text-chart-2 uppercase">
+          Use, last 7 days
         </h3>
-        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-          {archived.length === 0 && <p className="text-xs text-[var(--color-muted-foreground)]">None.</p>}
+        <SeatUsage api={api} seat={seat.seat} />
+        <h3 className="flex items-baseline gap-2 border-b border-border pb-1.5">
+          <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-chart-2 uppercase">
+            Archived sessions
+          </span>
+          <span className="font-mono text-[10.5px] text-muted-foreground">{archived.length}</span>
+        </h3>
+        <div className="-mt-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {archived.length === 0 && <p className="pt-1.5 text-xs text-muted-foreground">None.</p>}
           {archived.map((s) => (
             <div
               key={s.id}
-              className="flex items-center gap-2 rounded border border-[var(--color-border)] px-2 py-1 text-xs"
+              className="flex items-center gap-2 border-b border-border/60 py-1 pl-1 text-xs last:border-b-0"
             >
               <span className="min-w-0 flex-1 truncate">{s.title || "Untitled session"}</span>
-              <span className="shrink-0 text-[var(--color-muted-foreground)]">
+              <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">
                 {new Date(s.created_at).toLocaleDateString()}
               </span>
               <Button
@@ -211,7 +215,7 @@ export function SeatDetails({
             </div>
           ))}
         </div>
-        {error && <p className="text-xs text-red-500">{error}</p>}
+        {error && <p className="text-xs text-destructive">{error}</p>}
       </DialogContent>
     </Dialog>
   )
@@ -326,29 +330,31 @@ function resets(at?: string) {
   const d = new Date(at)
   return Number.isNaN(d.getTime())
     ? ""
-    : `resets ${d.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}`
+    : d.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })
 }
 
-function pricedTitle(p: Priced) {
-  const lines = p.models.map(
-    (m) =>
-      `${m.model || "unknown model"}: ${m.usd == null ? "no price" : money(m.usd)}${m.partial ? " (some tokens unpriced)" : ""}`,
-  )
-  return [p.basis, ...lines, p.error ? `Prices: ${p.error}` : ""].filter(Boolean).join("\n")
-}
+/** How close to a limit: quiet, then warning from 75%, then destructive from 90%. */
+const nearTone = (n: number) => (n >= 90 ? "destructive" : n >= 75 ? "warning" : "")
 
-/** What the session has used: tokens priced at API rates (the agents run on subscriptions, so
- * this is what the same work would have cost), the runtime's subscription window, the context. */
-export function UsageStrip({
+/**
+ * What the session has used, as one quiet meter in the header: how full the context is and
+ * what the same tokens would have cost at API rates (the agents run on subscriptions, so it is
+ * not a bill). The runtime's subscription window joins the meter only once it is nearly used
+ * up. Everything else (models, the window, the seat's share, tokens) is a hover or a focus away.
+ * It sits in the session header and sizes itself by that header's container (`@container/head`).
+ */
+export function UsageMeter({
   api,
   session,
   seat,
   refresh,
+  className = "",
 }: {
   api: ModuleAPI
   session: string
   seat: string
   refresh: number
+  className?: string
 }) {
   const [r, setR] = useState<PricedUsage | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: refresh is the signal to read again
@@ -363,35 +369,113 @@ export function UsageStrip({
   const ctx = u.context_size ? Math.round(((u.context_used ?? 0) / u.context_size) * 100) : null
   const api$ = r.api_equivalent
   const sub = r.subscription
+  const used = sub?.window.used_percent ?? null
+  const windowName = sub ? sub.window.group || sub.window.id : ""
+  const price = api$.priced ? `≈${money(api$.usd)}` : money(u.cost)
+  const ctxTone = ctx === null ? "" : nearTone(ctx)
+  const usedTone = used === null ? "" : nearTone(used)
+
+  type Row = [string, string, ("sub" | "head")?]
+  const rows: Row[] = []
+  if (ctx !== null) rows.push(["Context", `${ctx}% · ${tokens(u.context_used ?? 0)} of ${tokens(u.context_size ?? 0)}`])
+  if (api$.priced) {
+    rows.push(["At API rates", `≈${money(api$.usd)}`])
+    if (api$.models.length > 1)
+      for (const m of api$.models)
+        rows.push([
+          m.model || "unknown model",
+          `${m.usd == null ? "no price" : money(m.usd)}${m.partial ? " (part)" : ""}`,
+          "sub",
+        ])
+  } else {
+    rows.push(["Agent's estimate", money(u.cost)])
+  }
+  rows.push(["Turns", String(u.turns)])
+  rows.push(["Tokens", `${tokens(u.input_tokens)} in · ${tokens(u.output_tokens)} out`])
+  rows.push(["Cache", `${tokens(u.cache_read_tokens)} read · ${tokens(u.cache_write_tokens)} written`])
+  if (sub && used !== null) {
+    rows.push([`${sub.account}${sub.plan ? ` ${sub.plan}` : ""}`, "", "head"])
+    rows.push([`${windowName} window`, `${pct(used)} used`])
+    if (sub.seat_share != null) rows.push(["This seat", `~${pct(sub.seat_share * 100)} of seat use`])
+    if (resets(sub.window.resets_at)) rows.push(["Resets", resets(sub.window.resets_at)])
+  }
+  const notes = [
+    api$.priced ? api$.basis : api$.error ? `No API prices: ${api$.error}` : "",
+    sub && used !== null ? sub.basis : "",
+  ].filter(Boolean)
+  const says = [
+    ctx !== null ? `context ${ctx}% full` : "",
+    api$.priced ? `about ${money(api$.usd)} at API rates` : `${money(u.cost)} by the agent's estimate`,
+    usedTone ? `${windowName} window ${pct(used ?? 0)} used` : "",
+  ]
+    .filter(Boolean)
+    .join(", ")
   return (
-    <div
-      className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[var(--color-muted-foreground)]"
-      title={`Tokens over ${u.turns} turns: ${tokens(u.input_tokens)} in, ${tokens(u.output_tokens)} out, ${tokens(u.cache_read_tokens)} cache read, ${tokens(u.cache_write_tokens)} cache write`}
-    >
-      {api$.priced ? (
-        <span title={pricedTitle(api$)}>
-          <Icon name="coins" size={11} /> ≈{money(api$.usd)} at API rates
-        </span>
-      ) : (
-        <span title={api$.error ? `No API prices: ${api$.error}` : "The agent's own estimate"}>
-          <Icon name="coins" size={11} /> {money(u.cost)} session
-        </span>
-      )}
-      {sub && sub.window.used_percent != null && (
-        <span title={sub.basis}>
-          {sub.account}
-          {sub.plan ? ` ${sub.plan}` : ""} {sub.window.group || sub.window.id} {pct(sub.window.used_percent)} used
-          {sub.seat_share != null && ` · this seat ~${pct(sub.seat_share * 100)} of seat use`}
-          {resets(sub.window.resets_at) && ` · ${resets(sub.window.resets_at)}`}
-        </span>
-      )}
-      {ctx !== null && (
-        <span>
-          context {ctx}% ({tokens(u.context_used ?? 0)}/{tokens(u.context_size ?? 0)})
-        </span>
-      )}
-      <span>{u.turns} turns</span>
-    </div>
+    <Tooltip>
+      <TooltipTrigger
+        delay={250}
+        render={
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-label={`Usage: ${says}`}
+            className={`h-6 shrink-0 gap-2 px-1.5 font-mono text-[10.5px] font-normal text-muted-foreground ${className}`}
+          >
+            {ctx !== null && (
+              <span className="flex items-center gap-1.5">
+                <span className="h-1 w-9 overflow-hidden rounded-full bg-secondary">
+                  <span
+                    data-tone={ctxTone}
+                    className="block h-full rounded-full bg-chart-2 data-[tone=destructive]:bg-destructive data-[tone=warning]:bg-warning"
+                    style={{ width: `${Math.min(ctx, 100)}%` }}
+                  />
+                </span>
+                {ctx}%
+              </span>
+            )}
+            {/* The meter keeps to two figures where the header is short of room: a window that
+                is nearly used up takes the price's place there (the price is in the details). */}
+            <span className={usedTone ? "hidden @2xl/head:inline" : ""}>{price}</span>
+            {usedTone && (
+              <span
+                data-tone={usedTone}
+                className="flex items-center gap-1 data-[tone=destructive]:text-destructive data-[tone=warning]:text-warning"
+              >
+                <Icon name="gauge" size={11} />
+                {windowName} {pct(used ?? 0)}
+              </span>
+            )}
+          </Button>
+        }
+      />
+      <TooltipContent side="bottom" align="end" sideOffset={6} className="max-w-none rounded-sm px-2.5 py-2">
+        {/* A column of its own: the tooltip lays its children out in a row. */}
+        <div className="flex w-64 flex-col">
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 font-mono text-[11px] whitespace-nowrap">
+            {rows.map(([k, v, kind]) =>
+              kind === "head" ? (
+                <dt
+                  key={k}
+                  className="col-span-2 mt-1 border-t border-current/20 pt-1.5 text-[10px] tracking-[0.08em] uppercase opacity-70"
+                >
+                  {k}
+                </dt>
+              ) : (
+                <div key={k} className="contents">
+                  <dt className={kind === "sub" ? "truncate pl-2 opacity-55" : "opacity-70"}>{k}</dt>
+                  <dd className={kind === "sub" ? "text-right opacity-70" : "text-right"}>{v}</dd>
+                </div>
+              ),
+            )}
+          </dl>
+          {notes.map((n) => (
+            <p key={n} className="mt-1.5 text-[10px] leading-snug opacity-60">
+              {n}
+            </p>
+          ))}
+        </div>
+      </TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -405,26 +489,37 @@ function SeatUsage({ api, seat }: { api: ModuleAPI; seat: string }) {
       .then((x) => setR(x.seats[seat] ?? null))
       .catch(() => setR(null))
   }, [api, seat])
-  if (r === undefined) return <p className="text-xs text-[var(--color-muted-foreground)]">Loading…</p>
+  if (r === undefined) return <p className="-mt-1.5 text-xs text-muted-foreground">Loading…</p>
   if (!r || r.usage.turns === 0)
-    return <p className="text-xs text-[var(--color-muted-foreground)]">No turns in the last 7 days.</p>
+    return <p className="-mt-1.5 text-xs text-muted-foreground">No turns in the last 7 days.</p>
   const p = r.api_equivalent
   return (
-    <div className="flex flex-col gap-0.5 text-xs" title={p.basis}>
-      <span>
-        {r.usage.turns} turns · {p.priced ? `≈${money(p.usd)} at API rates` : "no API prices"}
-      </span>
-      {p.models.map((m) => (
-        <span key={m.model} className="font-mono text-[11px] text-[var(--color-muted-foreground)]">
-          {m.model || "unknown model"}: {m.turns} turns · {m.usd == null ? "no price" : money(m.usd)}
+    <div className="-mt-1.5 flex flex-col text-xs" title={p.basis}>
+      <div className="flex items-baseline gap-2 py-1 pl-1">
+        <span className="min-w-0 flex-1">{r.usage.turns} turns</span>
+        <span className="shrink-0 font-mono text-[11px]">
+          {p.priced ? `≈${money(p.usd)} at API rates` : "no API prices"}
         </span>
+      </div>
+      {p.models.map((m) => (
+        <div
+          key={m.model}
+          className="flex items-baseline gap-2 border-t border-border/60 py-1 pl-1 font-mono text-[10.5px] text-muted-foreground"
+        >
+          <span className="min-w-0 flex-1 truncate">{m.model || "unknown model"}</span>
+          <span className="shrink-0">{m.turns} turns</span>
+          <span className="w-16 shrink-0 text-right">{m.usd == null ? "no price" : money(m.usd)}</span>
+        </div>
       ))}
     </div>
   )
 }
 
-/** Ask before tools: the agent asks through the approvals queue instead of running freely. */
-export function AskSwitch({
+/**
+ * Ask before tools: the agent asks through the approvals queue instead of running freely.
+ * One control that names the mode it is in, in the colour of a question for the owner.
+ */
+export function AskToggle({
   api,
   session,
   ask,
@@ -437,26 +532,127 @@ export function AskSwitch({
 }) {
   const [busy, setBusy] = useState(false)
   return (
-    <span
-      className="flex items-center gap-1.5 text-xs"
-      title="Ask before using tools (answered in the approvals queue)"
-    >
-      <Switch
-        checked={ask}
-        disabled={busy}
-        aria-label="Ask before tools"
-        onCheckedChange={(v) => {
-          setBusy(true)
-          void fetchPatch(api, session, { ask: v }).finally(async () => {
-            setBusy(false)
-            await onChanged()
-          })
-        }}
+    <Tooltip>
+      <TooltipTrigger
+        delay={350}
+        render={
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={busy}
+            aria-pressed={ask}
+            aria-label="Ask before using tools"
+            className={`h-6 shrink-0 gap-1.5 px-1.5 font-mono text-[11px] ${ask ? "bg-chart-3/10 text-chart-3 hover:bg-chart-3/15 hover:text-chart-3" : "text-muted-foreground"}`}
+            onClick={() => {
+              setBusy(true)
+              void fetchPatch(api, session, { ask: !ask }).finally(async () => {
+                setBusy(false)
+                await onChanged()
+              })
+            }}
+          >
+            <Icon name={ask ? "shield-check" : "zap"} size={12} />
+            {ask ? "asks" : "auto"}
+          </Button>
+        }
       />
-      <Badge variant={ask ? "secondary" : "outline"} className="text-[10px]">
-        {ask ? "asks" : "auto"}
-      </Badge>
-    </span>
+      <TooltipContent side="bottom" sideOffset={6} className="max-w-64 rounded-sm px-2 py-1 font-mono">
+        {ask
+          ? "Asks before using tools. Answer in the approvals queue. Click to let it run freely."
+          : "Uses tools without asking. Click to have it ask first."}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * The session header's "…" menu: the session's own window, then what is done to the agent's
+ * process and to the session, destructive last. The app's own seats (`local`) run in the app:
+ * no process to restart, stop or read the log of.
+ */
+export function SessionActions({
+  local,
+  running,
+  continuity,
+  disabled,
+  onAct,
+  onRename,
+  onLogs,
+  onPopOut,
+}: {
+  local: boolean
+  running: boolean
+  continuity: boolean
+  disabled: boolean
+  onAct: (verb: "stop" | "restart" | "reset" | "archive") => void
+  onRename: () => void
+  onLogs: () => void
+  onPopOut: () => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="size-6"
+            aria-label="Session actions"
+            title="Session actions"
+          >
+            <Icon name="ellipsis" size={14} />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="min-w-56">
+        <DropdownMenuItem onClick={onPopOut}>
+          <Icon name="external-link" size={13} /> Open in its own window
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onRename}>
+          <Icon name="pencil" size={13} /> Rename session
+        </DropdownMenuItem>
+        {!local && (
+          <>
+            <DropdownMenuItem onClick={onLogs}>
+              <Icon name="scroll-text" size={13} /> Agent log
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={disabled} onClick={() => onAct("restart")} title="Stop and resume the agent">
+              <Icon name="rotate-cw" size={13} /> Restart the agent
+            </DropdownMenuItem>
+            {running && (
+              <DropdownMenuItem
+                disabled={disabled}
+                onClick={() => onAct("stop")}
+                title="Stop the agent process. The session stays resumable."
+              >
+                <Icon name="square" size={13} /> Stop the agent
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            {continuity ? (
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={disabled}
+                onClick={() => onAct("reset")}
+                title="A fresh session that continues from the seat's progress and worklist"
+              >
+                <Icon name="rotate-ccw" size={13} /> Reset to a fresh session
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={disabled}
+                onClick={() => onAct("archive")}
+                title="Stop and archive this session"
+              >
+                <Icon name="archive" size={13} /> Close and archive
+              </DropdownMenuItem>
+            )}
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

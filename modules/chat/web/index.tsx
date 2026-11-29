@@ -55,7 +55,16 @@ import { Spinner } from "@/components/ui/spinner"
 import { ActivityLine, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
 import { LOCAL_PREFIX, LOCAL_SEATS, localSeats, setForwardSeats } from "./forward"
-import { AskSwitch, fetchPatch, RenameField, SeatDetails, SeatMenu, SessionMenu, UsageStrip } from "./manage"
+import {
+  AskToggle,
+  fetchPatch,
+  RenameField,
+  SeatDetails,
+  SeatMenu,
+  SessionActions,
+  SessionMenu,
+  UsageMeter,
+} from "./manage"
 import { movePin, orderRoster, parsePins } from "./roster"
 
 type State = "stopped" | "starting" | "idle" | "running" | "stalled" | "waiting" | "crashed"
@@ -122,19 +131,71 @@ interface SeatsReply {
 
 const WIRE_BASE = "/api/m/chat/h/chat/v1"
 const POLL_MS = 4000
+/** Narrower than this (CSS pixels of the window, not the screen), the chat shows one pane. */
+const SLIM_PX = 560
 
+// A state's colour comes from the theme, and means the same here as everywhere else: green is
+// ready, cyan is the agent working, magenta is the agent waiting on the owner, yellow needs a
+// look, red is broken.
 const stateTone: Record<State, string> = {
-  stopped: "bg-[var(--color-muted-foreground)]",
-  starting: "bg-amber-500",
-  idle: "bg-emerald-500",
-  running: "bg-sky-500 animate-pulse",
-  stalled: "bg-orange-500",
-  waiting: "bg-violet-500",
-  crashed: "bg-red-500",
+  stopped: "bg-muted-foreground/50",
+  starting: "bg-warning animate-pulse motion-reduce:animate-none",
+  idle: "bg-success",
+  running: "bg-chart-2 animate-pulse motion-reduce:animate-none",
+  stalled: "bg-warning",
+  waiting: "bg-chart-3",
+  crashed: "bg-destructive",
+}
+const stateText: Record<State, string> = {
+  stopped: "text-muted-foreground",
+  starting: "text-warning",
+  idle: "text-success",
+  running: "text-chart-2",
+  stalled: "text-warning",
+  waiting: "text-chart-3",
+  crashed: "text-destructive",
+}
+const stateSays: Record<State, string> = {
+  stopped: "Stopped",
+  starting: "Starting",
+  idle: "Idle: ready for a message",
+  running: "Working",
+  stalled: "Stalled: no output for a while",
+  waiting: "Waiting for you",
+  crashed: "Crashed",
 }
 
 function StateDot({ state }: { state: State }) {
-  return <span title={state} className={`inline-block size-2 shrink-0 rounded-full ${stateTone[state] ?? ""}`} />
+  return (
+    <span
+      role="img"
+      aria-label={stateSays[state] ?? state}
+      title={stateSays[state] ?? state}
+      className={`inline-block size-2 shrink-0 rounded-full ${stateTone[state] ?? ""}`}
+    />
+  )
+}
+
+/** The state said once, as a word with its dot (the session header). */
+function StateBadge({ state }: { state: State }) {
+  return (
+    <Badge
+      variant="outline"
+      title={stateSays[state] ?? state}
+      className={`h-5 shrink-0 gap-1.5 border-current/25 bg-current/5 px-1.5 font-mono text-[10.5px] ${stateText[state] ?? ""}`}
+    >
+      <span aria-hidden className={`size-1.5 rounded-full ${stateTone[state] ?? ""}`} />
+      {state}
+    </Badge>
+  )
+}
+
+/** How long ago, in the fewest characters: now, 4m, 3h, 2d. */
+function since(iso: string | undefined, now: number): string {
+  const at = iso ? Date.parse(iso) : Number.NaN
+  if (!Number.isFinite(at)) return ""
+  const m = Math.max(0, Math.round((now - at) / 60_000))
+  return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`
 }
 
 function useSeats(api: ModuleAPI) {
@@ -174,8 +235,23 @@ function ChatView({ win, desk, api }: ViewProps) {
   // A dev copy of the app names its own MCP endpoint, so new sessions' cards come here.
   const surfaceMCP = (useSetting<string>("chat.surface_mcp_url") ?? "").trim()
 
+  // Below this width the window shows the roster or the chat, not both.
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [slim, setSlim] = useState(false)
+  const [showRoster, setShowRoster] = useState(false)
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const ro = new ResizeObserver(([entry]) => entry && setSlim(entry.contentRect.width < SLIM_PX))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
   const select = useCallback(
-    (id: string) => void desk.setArgs(win.id, { ...(win.args ?? {}), session: id }),
+    (id: string) => {
+      setShowRoster(false)
+      void desk.setArgs(win.id, { ...(win.args ?? {}), session: id })
+    },
     [desk, win.id, win.args],
   )
 
@@ -253,7 +329,8 @@ function ChatView({ win, desk, api }: ViewProps) {
   )
   const pins = parsePins(useSetting<string>("chat.pinned_seats"))
   const recentMin = useSetting<number>("chat.recent_minutes") ?? 15
-  const roster = orderRoster(all, pins, recentMin * 60_000, Date.now())
+  const now = Date.now()
+  const roster = orderRoster(all, pins, recentMin * 60_000, now)
   const savePins = (next: string[]) => void setSetting("chat.pinned_seats", next.join(","))
   const togglePin = (seat: string) => savePins(pins.includes(seat) ? pins.filter((p) => p !== seat) : [...pins, seat])
   const [dragging, setDragging] = useState("")
@@ -277,117 +354,155 @@ function ChatView({ win, desk, api }: ViewProps) {
     onChanged: reload,
     pinned: pins.includes(s.seat),
     hidden: hidden.includes(s.seat),
+    now,
   })
-
-  const [rosterCollapsed, setRosterCollapsed] = useState(false)
 
   useEffect(() => {
     desk.report(win.id, { kind: "chat", ref: selected ? `chat:${selected}` : "chat:seats" })
     void desk.setTitle(win.id, seat && session ? `Chat · ${seat.name}` : "Agent chat")
   }, [desk, win.id, selected, seat, session])
 
-  return (
-    <ResizablePanelGroup orientation="horizontal" className="h-full min-h-0 text-sm">
-      {/* The roster's width is the owner's: drag the divider (or focus it and use the arrow keys);
-          it is kept as the live setting chat.roster_width. */}
-      {!rosterCollapsed && (
-        <ResizablePanel
-          id="roster"
-          defaultSize={rosterWidth}
-          minSize={176}
-          maxSize={480}
-          groupResizeBehavior="preserve-pixel-size"
-          onResize={(size) => keepRosterWidth(Math.round(size.inPixels))}
+  const rosterEl = (
+    <aside className="flex size-full min-h-0 flex-col">
+      {/* The same height and rule as the session header beside it, so one line runs across the window. */}
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
+        <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-chart-2 uppercase">Seats</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
+          {reply ? reply.host : ""}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className="size-6 text-muted-foreground"
+          title="Refresh"
+          aria-label="Refresh the roster"
+          onClick={() => void reload()}
         >
-          <aside className="flex size-full min-h-0 flex-col gap-1 overflow-y-auto p-2">
-            <div className="flex items-center justify-between px-1 pb-1 text-xs text-[var(--color-muted-foreground)]">
-              <span>{reply ? `Seats on ${reply.host}` : "Seats"}</span>
-              <Button type="button" variant="ghost" size="icon-xs" title="Refresh" onClick={() => void reload()}>
-                <Icon name="refresh-cw" size={12} />
-              </Button>
-            </div>
-            {error && <MessageNotice tone="error">{error}</MessageNotice>}
-            {roster.pinned.length > 0 && (
+          <Icon name="refresh-cw" size={12} />
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-1.5">
+        {error && (
+          <MessageNotice tone="error" className="px-2 py-1">
+            {error}
+          </MessageNotice>
+        )}
+        {roster.pinned.length > 0 && (
+          <div
+            className="flex flex-col gap-px"
+            onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
+            onDrop={() => dropOn(null)}
+          >
+            <RosterLabel>Pinned</RosterLabel>
+            {roster.pinned.map((s) => (
               <div
-                className="flex flex-col"
+                key={s.seat}
+                draggable
+                onDragStart={() => setDragging(s.seat)}
+                onDragEnd={() => setDragging("")}
                 onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
-                onDrop={() => dropOn(null)}
+                onDrop={(e: DragEvent) => {
+                  e.stopPropagation()
+                  dropOn(s.seat)
+                }}
+                className={dragging === s.seat ? "opacity-50" : ""}
               >
-                <span className="px-1 pt-1 text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
-                  Pinned
-                </span>
-                {roster.pinned.map((s) => (
-                  <div
-                    key={s.seat}
-                    draggable
-                    onDragStart={() => setDragging(s.seat)}
-                    onDragEnd={() => setDragging("")}
-                    onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
-                    onDrop={(e: DragEvent) => {
-                      e.stopPropagation()
-                      dropOn(s.seat)
-                    }}
-                    className={dragging === s.seat ? "opacity-50" : ""}
-                  >
-                    <SeatRow {...rowProps(s)} />
-                  </div>
-                ))}
-                <div className="my-1 border-b border-[var(--color-border)]" />
+                <SeatRow {...rowProps(s)} />
               </div>
-            )}
-            {roster.rest.map((s) => (
-              <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
             ))}
-            {reply && every.length === 0 && (
-              <p className="px-1 text-xs text-[var(--color-muted-foreground)]">No seats on this host.</p>
-            )}
-            {hidden.length > 0 && (
-              <Button
-                variant="ghost"
-                size="xs"
-                className="mt-1 justify-start text-[var(--color-muted-foreground)]"
-                onClick={() => setShowHidden((v) => !v)}
-              >
-                <Icon name={showHidden ? "eye-off" : "eye"} size={12} />
-                {showHidden ? "Hide hidden seats" : `${hidden.length} hidden ${hidden.length === 1 ? "seat" : "seats"}`}
-              </Button>
-            )}
-            <SeatDetails
-              api={api}
-              seat={details}
-              open={!!details}
-              onOpenChange={(o) => !o && setDetails(null)}
-              onChanged={reload}
-              onSelect={select}
-            />
-          </aside>
-        </ResizablePanel>
+            {roster.rest.length > 0 && <RosterLabel>All seats</RosterLabel>}
+          </div>
+        )}
+        {roster.rest.map((s) => (
+          <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+        ))}
+        {reply && every.length === 0 && (
+          <p className="px-2 py-1 text-xs text-muted-foreground">No seats on this host.</p>
+        )}
+        {hidden.length > 0 && (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="mt-1 h-7 justify-start gap-2 px-2 font-normal text-muted-foreground"
+            onClick={() => setShowHidden((v) => !v)}
+          >
+            <span className="grid size-4 place-items-center">
+              <Icon name={showHidden ? "eye-off" : "eye"} size={12} />
+            </span>
+            {showHidden ? "Hide hidden seats" : `${hidden.length} hidden ${hidden.length === 1 ? "seat" : "seats"}`}
+          </Button>
+        )}
+      </div>
+      <SeatDetails
+        api={api}
+        seat={details}
+        open={!!details}
+        onOpenChange={(o) => !o && setDetails(null)}
+        onChanged={reload}
+        onSelect={select}
+      />
+    </aside>
+  )
+  // The owner can fold the roster away to give the conversation the whole window.
+  const [rosterCollapsed, setRosterCollapsed] = useState(false)
+  const threadEl = (
+    <main className="flex size-full min-w-0 flex-col">
+      {session && seat ? (
+        <SessionPane
+          key={`${session.id}:${session.conversation_id ?? ""}`}
+          api={api}
+          desk={desk}
+          seat={seat}
+          session={session}
+          rosterCollapsed={rosterCollapsed}
+          onToggleRoster={() => setRosterCollapsed((v) => !v)}
+          onChanged={reload}
+          onSelect={select}
+          onBack={slim ? () => setShowRoster(true) : undefined}
+        />
+      ) : (
+        <ConversationEmptyState
+          icon={<Icon name="messages-square" size={28} />}
+          title="Pick a seat"
+          description="A continuity seat keeps one long-running session; a concurrent seat can run several."
+        />
       )}
-      {!rosterCollapsed && <ResizableHandle aria-label="Resize the roster" />}
-      <ResizablePanel id="thread" minSize={320}>
-        <main className="flex size-full min-w-0 flex-col">
-          {session && seat ? (
-            <SessionPane
-              key={`${session.id}:${session.conversation_id ?? ""}`}
-              api={api}
-              desk={desk}
-              seat={seat}
-              session={session}
-              rosterCollapsed={rosterCollapsed}
-              onToggleRoster={() => setRosterCollapsed((v) => !v)}
-              onChanged={reload}
-              onSelect={select}
-            />
-          ) : (
-            <ConversationEmptyState
-              icon={<Icon name="messages-square" size={28} />}
-              title="Pick a seat"
-              description="A continuity seat keeps one long-running session; a concurrent seat can run several."
-            />
-          )}
-        </main>
-      </ResizablePanel>
-    </ResizablePanelGroup>
+    </main>
+  )
+
+  // A slim window (a phone, a narrow tile) has room for one of them: the roster, or the chat
+  // with a way back to the roster.
+  if (slim) {
+    return (
+      <div ref={rootRef} className="h-full min-h-0 text-sm">
+        {session && seat && !showRoster ? threadEl : rosterEl}
+      </div>
+    )
+  }
+  return (
+    <div ref={rootRef} className="h-full min-h-0 text-sm">
+      <ResizablePanelGroup orientation="horizontal" className="h-full min-h-0">
+        {/* The roster's width is the owner's: drag the divider (or focus it and use the arrow keys);
+            it is kept as the live setting chat.roster_width. */}
+        {!rosterCollapsed && (
+          <ResizablePanel
+            id="roster"
+            defaultSize={rosterWidth}
+            minSize={176}
+            maxSize={480}
+            groupResizeBehavior="preserve-pixel-size"
+            onResize={(size) => keepRosterWidth(Math.round(size.inPixels))}
+          >
+            {rosterEl}
+          </ResizablePanel>
+        )}
+        {!rosterCollapsed && <ResizableHandle aria-label="Resize the roster" />}
+        <ResizablePanel id="thread" minSize={320}>
+          {threadEl}
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    </div>
   )
 }
 
@@ -400,6 +515,25 @@ function keepRosterWidth(px: number) {
   }, 400)
 }
 
+/** A group's label in the roster. */
+function RosterLabel({ children }: { children: string }) {
+  return (
+    <span className="px-2 pt-2 pb-1 font-mono text-[10px] tracking-[0.08em] text-muted-foreground uppercase first:pt-1">
+      {children}
+    </span>
+  )
+}
+
+// One row shape for a seat and for a session: a 16px lead (the state, or the seat's icon), the
+// name, and on the right when it last said something. The row's actions take the time's place
+// while the pointer or the keyboard is in the row, so nothing moves.
+const rowBase =
+  "h-7 w-full justify-start gap-2 rounded-sm px-2 text-left font-normal hover:bg-accent/70 aria-[current=true]:bg-accent aria-[current=true]:shadow-[inset_2px_0_0_var(--color-primary)]"
+const rowTime =
+  "pointer-events-none absolute right-2 font-mono text-[10.5px] group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:opacity-0"
+const rowActs =
+  "absolute right-1 flex items-center opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-popup-open]]:opacity-100"
+
 function SeatRow({
   api,
   seat,
@@ -410,6 +544,7 @@ function SeatRow({
   pinned = false,
   hidden = false,
   recent = false,
+  now,
   onPin,
   onHide,
   onDetails,
@@ -425,6 +560,7 @@ function SeatRow({
   pinned?: boolean
   hidden?: boolean
   recent?: boolean
+  now: number
   onPin: (seat: string) => void
   onHide: () => void
   onDetails: () => void
@@ -446,24 +582,30 @@ function SeatRow({
     if (id === selected) onSelect("")
     await onChanged()
   }
+  const canAdd = !continuity && !seat.error && seat.sessions.length < seat.max_sessions
+  // A seat with several sessions opens the one that spoke last; with none, a new one.
+  const latest = continuity
+    ? undefined
+    : [...seat.sessions].sort((a, b) =>
+        (b.last_event_at ?? b.created_at).localeCompare(a.last_event_at ?? a.created_at),
+      )[0]
+  const openSeat = () => {
+    if (only) onSelect(only.id)
+    else if (latest) onSelect(latest.id)
+    else onOpen(seat.seat)
+  }
+  const lead = seat.error ? (
+    <Icon name="triangle-exclamation-point" size={13} className="text-destructive" />
+  ) : only ? (
+    <StateDot state={only.state} />
+  ) : (
+    <Icon name={continuity ? "user-round" : "users-round"} size={13} className="text-muted-foreground" />
+  )
   return (
-    <div className={`group/seat relative flex flex-col ${hidden ? "opacity-60" : ""}`}>
-      <div
-        className={`absolute top-1 right-1 z-10 ${pinned ? "" : "opacity-0 group-hover/seat:opacity-100 has-[[data-popup-open]]:opacity-100"}`}
-      >
-        <SeatMenu
-          seat={seat}
-          pinned={pinned}
-          hidden={hidden}
-          onPin={() => onPin(seat.seat)}
-          onHide={onHide}
-          onDetails={onDetails}
-          onRename={() => setRenamingSeat(true)}
-        />
-      </div>
+    <div className={`flex flex-col gap-px ${hidden ? "opacity-60" : ""}`}>
       {renamingSeat ? (
-        <div className="flex items-center gap-2 px-2 py-1 pr-7">
-          <Icon name={continuity ? "user-round" : "users-round"} size={12} />
+        <div className="flex h-7 items-center gap-2 px-2">
+          <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
           <RenameField
             value={seat.name}
             onSave={(name) => {
@@ -474,27 +616,74 @@ function SeatRow({
           />
         </div>
       ) : (
-        <Button
-          variant="ghost"
-          size="xs"
-          type="button"
-          disabled={!!seat.error || busy}
-          onClick={() => (only ? onSelect(only.id) : continuity ? onOpen(seat.seat) : undefined)}
-          className={`h-auto w-full justify-start flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--color-accent)] ${active ? "bg-[var(--color-accent)]" : ""}`}
-          title={seat.error || seat.summary}
-        >
-          {only ? <StateDot state={only.state} /> : <Icon name={continuity ? "user-round" : "users-round"} size={12} />}
-          <span className="min-w-0 flex-1 truncate font-medium">{seat.name}</span>
-          {recent && <span title="Recently active" className="mr-5 size-1.5 shrink-0 rounded-full bg-sky-500" />}
-        </Button>
+        <div className="group/row relative flex items-center">
+          <Button
+            variant="ghost"
+            size="xs"
+            type="button"
+            disabled={!!seat.error || busy}
+            aria-current={active}
+            onClick={openSeat}
+            className={`${rowBase} ${continuity ? "pr-9" : "pr-14"} text-[13px]`}
+            title={seat.error || seat.summary}
+          >
+            <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
+            <span className="min-w-0 flex-1 truncate font-medium">{seat.name}</span>
+          </Button>
+          {only && (
+            <span className={`${rowTime} ${recent ? "text-chart-2" : "text-muted-foreground"}`}>
+              {since(only.last_event_at, now)}
+            </span>
+          )}
+          <div className={`${rowActs} ${canAdd ? "!opacity-100" : ""}`}>
+            {canAdd && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                type="button"
+                disabled={busy}
+                className="size-6 text-muted-foreground"
+                title={`New session with ${seat.name}`}
+                aria-label={`New session with ${seat.name}`}
+                onClick={() => onOpen(seat.seat)}
+              >
+                {busy ? <Spinner className="size-3" /> : <Icon name="plus" size={13} />}
+              </Button>
+            )}
+            <span
+              className={
+                canAdd
+                  ? "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-popup-open]]:opacity-100"
+                  : ""
+              }
+            >
+              <SeatMenu
+                seat={seat}
+                pinned={pinned}
+                hidden={hidden}
+                onPin={() => onPin(seat.seat)}
+                onHide={onHide}
+                onDetails={onDetails}
+                onRename={() => setRenamingSeat(true)}
+              />
+            </span>
+          </div>
+        </div>
       )}
-      {seat.error && <p className="px-2 text-xs text-red-500">{seat.error}</p>}
-      {!continuity && (
-        <div className="ml-4 flex flex-col">
+      {seat.error && (
+        <p className="truncate pr-2 pb-1 pl-8 text-[11px] leading-tight text-destructive" title={seat.error}>
+          {seat.error}
+        </p>
+      )}
+      {!continuity && seat.sessions.length > 0 && (
+        // The sessions hang from a guide line under the seat's icon.
+        <div className="ml-[15px] flex flex-col gap-px border-l border-border pl-1.5">
           {seat.sessions.map((s) =>
             renaming === s.id ? (
-              <div key={s.id} className="flex items-center gap-2 px-2 py-0.5">
-                <StateDot state={s.state} />
+              <div key={s.id} className="flex h-[26px] items-center gap-2 px-2">
+                <span className="grid size-4 shrink-0 place-items-center">
+                  <StateDot state={s.state} />
+                </span>
                 <RenameField
                   value={s.title ?? ""}
                   onSave={(t) => void rename(s.id, t)}
@@ -502,35 +691,29 @@ function SeatRow({
                 />
               </div>
             ) : (
-              <div key={s.id} className="group/sess relative flex items-center">
+              <div key={s.id} className="group/row relative flex items-center">
                 <Button
                   variant="ghost"
                   size="xs"
                   type="button"
+                  aria-current={s.id === selected}
                   onClick={() => onSelect(s.id)}
                   onDoubleClick={() => setRenaming(s.id)}
-                  className={`h-auto w-full justify-start flex items-center gap-2 rounded px-2 py-1 pr-7 text-left text-xs hover:bg-[var(--color-accent)] ${s.id === selected ? "bg-[var(--color-accent)]" : ""}`}
+                  className={`${rowBase} h-[26px] pr-9 text-xs`}
                 >
-                  <StateDot state={s.state} />
-                  <span className="min-w-0 flex-1 truncate">{s.title || "New session"}</span>
+                  <span className="grid size-4 shrink-0 place-items-center">
+                    <StateDot state={s.state} />
+                  </span>
+                  <span className={`min-w-0 flex-1 truncate ${s.title ? "" : "text-muted-foreground"}`}>
+                    {s.title || "Untitled session"}
+                  </span>
                 </Button>
-                <div className="absolute right-1 opacity-0 group-hover/sess:opacity-100 has-[[data-popup-open]]:opacity-100">
+                <span className={`${rowTime} text-muted-foreground`}>{since(s.last_event_at, now)}</span>
+                <div className={rowActs}>
                   <SessionMenu canArchive onRename={() => setRenaming(s.id)} onArchive={() => void archive(s.id)} />
                 </div>
               </div>
             ),
-          )}
-          {seat.sessions.length < seat.max_sessions && (
-            <Button
-              variant="ghost"
-              size="xs"
-              type="button"
-              disabled={busy}
-              onClick={() => onOpen(seat.seat)}
-              className="h-auto w-full justify-start flex items-center gap-2 rounded px-2 py-1 text-left text-xs text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)]"
-            >
-              <Icon name="plus" size={12} /> New session
-            </Button>
           )}
         </div>
       )}
@@ -547,6 +730,7 @@ function SessionPane({
   onToggleRoster,
   onChanged,
   onSelect,
+  onBack,
 }: {
   api: ModuleAPI
   desk: Desk
@@ -556,6 +740,8 @@ function SessionPane({
   onToggleRoster: () => void
   onChanged: () => Promise<void>
   onSelect: (id: string) => void
+  /** Set in a slim window: back to the roster. */
+  onBack?: () => void
 }) {
   const [store, setStore] = useState<ConversationStore | null>(null)
   const messages = useSetting<number>("chat.history_messages") ?? 25
@@ -597,6 +783,8 @@ function SessionPane({
     },
     [api, session.id, store, onChanged, onSelect],
   )
+  const stopped = session.state === "stopped" || session.state === "crashed"
+  const titled = seat.shape !== "continuity" || !!session.title || renaming
   const showLogs = useCallback(async () => {
     if (logs) return setLogs(null)
     const r = await api
@@ -607,129 +795,154 @@ function SessionPane({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-2 border-b border-[var(--color-border)] px-3 py-2">
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          title={rosterCollapsed ? "Show seats roster" : "Hide seats roster"}
-          aria-label={rosterCollapsed ? "Show seats roster" : "Hide seats roster"}
-          onClick={onToggleRoster}
-        >
-          <Icon name={rosterCollapsed ? "panel-left-open" : "panel-left-close"} size={14} />
-        </Button>
-        <StateDot state={session.state} />
-        <div className="min-w-0 flex-1">
-          {renaming ? (
-            <div className="flex items-center gap-1 font-medium">
-              {seat.name} ·
-              <RenameField
-                value={session.title ?? ""}
-                onSave={(title) => {
-                  setRenaming(false)
-                  void fetchPatch(api, session.id, { title }).finally(() => void onChanged())
-                }}
-                onCancel={() => setRenaming(false)}
-              />
-            </div>
+      {/* One line: who and which session, the state said once, then what the session costs, how
+          it asks, and its actions. What is done rarely (its own window, restart, reset, the log)
+          is in the menu. */}
+      <header className="@container/head flex h-10 shrink-0 items-center gap-1.5 border-b border-border px-1.5">
+        {/* One leading slot, the same size either way, so the name never moves: back to the
+            seats in a slim window, fold or unfold the roster in a wide one. */}
+        {onBack ? (
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            className="size-6 shrink-0"
+            aria-label="Back to the seats"
+            title="Back to the seats"
+            onClick={onBack}
+          >
+            <Icon name="chevron-left" size={15} />
+          </Button>
+        ) : (
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            className="size-6 shrink-0 text-muted-foreground"
+            aria-pressed={!rosterCollapsed}
+            aria-label={rosterCollapsed ? "Show the seats" : "Hide the seats"}
+            title={rosterCollapsed ? "Show the seats" : "Hide the seats"}
+            onClick={onToggleRoster}
+          >
+            <Icon name={rosterCollapsed ? "panel-left-open" : "panel-left-close"} size={14} />
+          </Button>
+        )}
+        {/* The name leads, so it sits in the same place for every session. The state follows it:
+            a badge whose width changes with its word would otherwise push the name around. */}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="max-w-[60%] shrink-0 truncate text-[13px] font-semibold">{seat.name}</span>
+          {/* A continuity seat has one session: its title is said only once it has one. */}
+          {titled && (
+            <span aria-hidden className="hidden shrink-0 text-muted-foreground/60 @md/head:inline">
+              /
+            </span>
+          )}
+          {!titled ? null : renaming ? (
+            <RenameField
+              value={session.title ?? ""}
+              onSave={(title) => {
+                setRenaming(false)
+                void fetchPatch(api, session.id, { title }).finally(() => void onChanged())
+              }}
+              onCancel={() => setRenaming(false)}
+            />
           ) : (
             <Button
               variant="ghost"
               size="xs"
-              className="h-auto max-w-full justify-start truncate p-0 font-medium hover:bg-transparent"
+              className="hidden h-6 min-w-12 shrink-[20] justify-start px-1 text-[13px] font-normal text-muted-foreground hover:text-foreground @md/head:inline-flex"
               title="Rename this session"
               onClick={() => setRenaming(true)}
             >
-              {seat.name}
-              <span className="font-normal text-[var(--color-muted-foreground)]">
-                {" "}
-                · {session.title || "Untitled session"}
-              </span>
+              <span className="truncate">{session.title || "Untitled session"}</span>
             </Button>
           )}
-          <div className="truncate text-xs text-[var(--color-muted-foreground)]">
-            {session.state} · {seat.adapter}
-            {seat.model ? ` · ${seat.model}` : ""}
-            {seat.effort ? ` · ${seat.effort}` : ""}
-            {session.last_error ? ` · ${session.last_error}` : ""}
-          </div>
-          {!seat.local && <UsageStrip api={api} session={session.id} seat={seat.seat} refresh={turnsDone} />}
+          <StateBadge state={session.state} />
+          {/* What to do about a stopped agent sits beside the word that says it stopped. */}
+          {!seat.local && stopped && (
+            <Button
+              size="xs"
+              variant="outline"
+              className="h-6 shrink-0 gap-1.5"
+              disabled={!!acting}
+              onClick={() => void act("start")}
+            >
+              <Icon name="play" size={12} /> Start
+            </Button>
+          )}
         </div>
+        <span
+          className="hidden shrink-0 font-mono text-[10.5px] text-muted-foreground @2xl/head:inline"
+          title={`Runs on ${[seat.adapter, seat.model, seat.effort].filter(Boolean).join(" · ")}`}
+        >
+          {[seat.model || seat.adapter, seat.effort].filter(Boolean).join(" · ")}
+        </span>
         {/* The app's own seats run in the app: no process to start, stop or read logs of. */}
-        {!seat.local && <AskSwitch api={api} session={session.id} ask={!!session.ask} onChanged={onChanged} />}
-        {seat.local ? null : session.state === "stopped" || session.state === "crashed" ? (
-          <Button size="sm" variant="outline" disabled={!!acting} onClick={() => void act("start")}>
-            Start
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!!acting}
-            onClick={() => void act("stop")}
-            title="Stop the agent process (the session stays resumable)"
-          >
-            Stop
-          </Button>
-        )}
         {!seat.local && (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!!acting}
-            onClick={() => void act("restart")}
-            title="Stop and resume the agent"
-          >
-            Restart
-          </Button>
+          <UsageMeter
+            api={api}
+            session={session.id}
+            seat={seat.seat}
+            refresh={turnsDone}
+            className="hidden @lg/head:inline-flex"
+          />
         )}
-        {seat.local ? null : seat.shape === "continuity" ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!!acting}
-            onClick={() => void act("reset")}
-            title="A fresh session that continues from the seat's progress and worklist"
-          >
-            Reset
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!!acting}
-            onClick={() => void act("archive")}
-            title="Stop and archive this session"
-          >
-            Close
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => setSearching((v) => !v)} title="Search this chat">
+        {!seat.local && <AskToggle api={api} session={session.id} ask={!!session.ask} onChanged={onChanged} />}
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          className="size-6"
+          aria-pressed={searching}
+          aria-label="Search this chat"
+          title="Search this chat"
+          onClick={() => setSearching((v) => !v)}
+        >
           <Icon name="search" size={14} />
         </Button>
-        {!seat.local && (
-          <Button size="sm" variant="ghost" onClick={() => void showLogs()} title="Agent log">
-            <Icon name="scroll-text" size={14} />
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="ghost"
-          title="Pop out session into its own window"
-          aria-label="Pop out session"
-          onClick={() => void desk.open("chat", { key: session.id, args: { session: session.id } })}
-        >
-          <Icon name="external-link" size={14} />
-        </Button>
+        <SessionActions
+          local={!!seat.local}
+          running={!stopped}
+          continuity={seat.shape === "continuity"}
+          disabled={!!acting}
+          onAct={(verb) => void act(verb)}
+          onRename={() => setRenaming(true)}
+          onLogs={() => void showLogs()}
+          onPopOut={() => void desk.open("chat", { key: session.id, args: { session: session.id } })}
+        />
       </header>
+      {session.last_error && (
+        <div className="flex items-center gap-2 border-b border-destructive/25 bg-destructive/10 px-3 py-1 text-xs text-destructive">
+          <Icon name="triangle-exclamation-point" size={12} />
+          <span className="min-w-0 flex-1 truncate" title={session.last_error}>
+            {session.last_error}
+          </span>
+        </div>
+      )}
       {logs && (
-        <pre className="max-h-48 overflow-auto border-b border-[var(--color-border)] bg-[var(--color-muted)] p-2 text-[11px] leading-tight">
-          {logs.join("\n") || "(empty)"}
-        </pre>
+        <div className="flex max-h-56 flex-col border-b border-border bg-muted/60">
+          <div className="flex h-7 shrink-0 items-center gap-2 pr-1 pl-3">
+            <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-chart-2 uppercase">
+              Agent log
+            </span>
+            <span className="flex-1 font-mono text-[10.5px] text-muted-foreground">last {logs.length} lines</span>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              className="size-6"
+              title="Close the log"
+              aria-label="Close the log"
+              onClick={() => setLogs(null)}
+            >
+              <Icon name="x" size={12} />
+            </Button>
+          </div>
+          <pre className="min-h-0 overflow-auto px-3 pb-2 font-mono text-[11px] leading-snug text-foreground/85">
+            {logs.join("\n") || "(empty)"}
+          </pre>
+        </div>
       )}
       {store && searching && <SearchBar store={store} onJump={setFocus} onClose={() => setSearching(false)} />}
       {store && <Thread store={store} session={session.id} seatName={seat.name} focus={focus} />}
       {store && <ActivityLine store={store} />}
-      {store && <Composer store={store} session={session.id} />}
+      {store && <Composer store={store} session={session.id} seatName={seat.name} />}
     </div>
   )
 }
@@ -792,7 +1005,8 @@ const Thread = memo(function Thread({
   return (
     <Conversation className="min-h-0 flex-1">
       <ConversationViewport ref={viewportRef}>
-        <ConversationContent ref={contentRef} className="gap-2.5 p-3">
+        {/* One column at a readable measure, centred in a wide window. */}
+        <ConversationContent ref={contentRef} className="mx-auto w-full max-w-[58rem] gap-2 px-5 py-4">
           {!loaded && (
             <div className="grid flex-1 place-items-center py-16">
               <Spinner />
@@ -859,9 +1073,32 @@ const Row = memo(function Row({
   const item = useChatItem(store, id)
   if (!item || isFolded(item)) return null
   const text = item.kind === "user" ? item.text : item.kind === "text" ? item.text : ""
+  // The agent's turns are flat here. Its name heads what it says; a second piece of text
+  // straight after the first carries on under the same name.
+  const side =
+    item.kind === "user"
+      ? item.auto
+        ? "note"
+        : "user"
+      : item.kind === "text"
+        ? "agent"
+        : item.kind === "notice"
+          ? "note"
+          : "part"
   return (
-    <div data-item={id} className="group/msg relative rounded">
-      <ChatItemView item={item} isLatest={isLatest} onSendReply={onSendReply} />
+    <div
+      data-item={id}
+      data-row={side}
+      className="group/msg relative rounded data-[row=user]:mt-4 data-[row=user]:first:mt-0 [[data-row=agent]+&_[data-slot=message-head]]:hidden data-[row=note]:px-0.5"
+    >
+      <ChatItemView
+        item={item}
+        name={seatName}
+        variant="flat"
+        copyButton={false}
+        isLatest={isLatest}
+        onSendReply={onSendReply}
+      />
       {text && !(item.kind === "text" && item.streaming) && (
         <div className="absolute top-0 right-0 opacity-0 transition-opacity group-hover/msg:opacity-100">
           <ObjectActionsMenu
@@ -879,6 +1116,23 @@ const Row = memo(function Row({
   )
 })
 
+/** A hit as one line: the text around the first match, without the Markdown marks. */
+function excerpt(snippet: string, q: string): { before: string; hit: string; after: string } {
+  const flat = snippet
+    .replace(/```[a-z]*|[`*_>#|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+  const needle = q.trim().toLowerCase()
+  const at = needle ? flat.toLowerCase().indexOf(needle) : -1
+  if (at < 0) return { before: flat.slice(0, 180), hit: "", after: "" }
+  const start = Math.max(0, at - 48)
+  return {
+    before: (start > 0 ? "…" : "") + flat.slice(start, at),
+    hit: flat.slice(at, at + needle.length),
+    after: flat.slice(at + needle.length, at + needle.length + 140),
+  }
+}
+
 /** Search the whole chat; a hit is read back to and scrolled to. */
 function SearchBar({
   store,
@@ -890,6 +1144,7 @@ function SearchBar({
   onClose: () => void
 }) {
   const [q, setQ] = useState("")
+  const [asked, setAsked] = useState("")
   const [hits, setHits] = useState<SearchHit[] | null>(null)
   const [busy, setBusy] = useState(false)
   const run = async (e: FormEvent) => {
@@ -901,6 +1156,7 @@ function SearchBar({
     } catch {
       setHits([])
     } finally {
+      setAsked(q)
       setBusy(false)
     }
   }
@@ -909,40 +1165,70 @@ function SearchBar({
     if (id) onJump(`${id}#${Date.now()}`)
   }
   return (
-    <div className="flex flex-col gap-1 border-b border-[var(--color-border)] p-2">
-      <form className="flex items-center gap-1.5" onSubmit={(e) => void run(e)}>
-        <Input
-          autoFocus
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search this chat…"
-          aria-label="Search this chat"
-          className="h-7 text-xs"
-        />
-        <Button size="xs" type="submit" disabled={busy || !q.trim()}>
-          {busy ? <Spinner className="size-3" /> : "Search"}
-        </Button>
-        <Button size="icon-xs" variant="ghost" type="button" title="Close search" onClick={onClose}>
-          <Icon name="x" size={12} />
-        </Button>
-      </form>
-      {hits && (
-        <div className="flex max-h-48 flex-col overflow-y-auto">
-          {hits.length === 0 && <p className="px-1 text-xs text-[var(--color-muted-foreground)]">No matches.</p>}
-          {hits.map((h) => (
-            <Button
-              key={`${h.seq}`}
-              variant="ghost"
-              size="xs"
-              type="button"
-              className="h-auto justify-start whitespace-normal px-1 py-1 text-left text-xs"
-              onClick={() => void jump(h)}
-            >
-              {h.snippet}
-            </Button>
-          ))}
-        </div>
-      )}
+    <div className="border-b border-border px-5 py-2">
+      {/* In the thread's column, like the composer. */}
+      <div className="mx-auto flex w-full max-w-[58rem] flex-col gap-1.5">
+        <form className="flex items-center gap-1.5" onSubmit={(e) => void run(e)}>
+          <div className="relative min-w-0 flex-1">
+            <Icon
+              name="search"
+              size={13}
+              className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              autoFocus
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && onClose()}
+              placeholder="Search this chat…"
+              aria-label="Search this chat"
+              className="h-7 pl-7 text-xs"
+            />
+          </div>
+          {hits && (
+            <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground" aria-live="polite">
+              {hits.length === 0 ? "no matches" : hits.length === 1 ? "1 match" : `${hits.length} matches`}
+            </span>
+          )}
+          <Button size="xs" variant="outline" type="submit" className="h-7" disabled={busy || !q.trim()}>
+            {busy ? <Spinner className="size-3" /> : "Search"}
+          </Button>
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            type="button"
+            className="size-6"
+            title="Close search (Esc)"
+            aria-label="Close search"
+            onClick={onClose}
+          >
+            <Icon name="x" size={12} />
+          </Button>
+        </form>
+        {hits && hits.length > 0 && (
+          <div className="flex max-h-44 flex-col gap-px overflow-y-auto">
+            {hits.map((h) => {
+              const x = excerpt(h.snippet, asked)
+              return (
+                <Button
+                  key={`${h.seq}`}
+                  variant="ghost"
+                  size="xs"
+                  type="button"
+                  className="h-7 w-full shrink-0 justify-start px-2 text-left font-sans text-[12.5px] font-normal"
+                  onClick={() => void jump(h)}
+                >
+                  <span className="truncate text-muted-foreground">
+                    {x.before}
+                    {x.hit && <mark className="rounded-xs bg-primary/25 px-0.5 text-foreground">{x.hit}</mark>}
+                    {x.after}
+                  </span>
+                </Button>
+              )
+            })}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -965,7 +1251,7 @@ const writeDraft = (session: string, text: string) => {
   }
 }
 
-function Composer({ store, session }: { store: ConversationStore; session: string }) {
+function Composer({ store, session, seatName }: { store: ConversationStore; session: string; seatName: string }) {
   const busy = useChatBusy(store)
   const approval = useChat(store, (s) => s.approval)
   const waitingPiece = useCurrentSmallPiece()
@@ -1002,8 +1288,9 @@ function Composer({ store, session }: { store: ConversationStore; session: strin
   }
 
   return (
+    // A reference dragged from anywhere on the desk drops into the message as its reference.
     <div
-      className="flex flex-col gap-2 border-t border-[var(--color-border)] p-2"
+      className="border-t border-border px-5 py-2.5"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("application/x-surface-cite")) {
           e.preventDefault()
@@ -1024,81 +1311,82 @@ function Composer({ store, session }: { store: ConversationStore; session: strin
         }
       }}
     >
-      {waitingPiece && (
-        <div
-          data-slot="composer-waiting-piece"
-          className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--color-muted-foreground)]"
-        >
-          <span className="truncate">
-            Waiting on you: <strong className="text-[var(--color-chart-3)]">{waitingPiece.label}</strong> ·{" "}
-            <kbd className="rounded-xs border border-[var(--color-border)] bg-[var(--color-muted)] px-1 py-0.5 text-[9px]">
-              ⌥1–⌥9
-            </kbd>{" "}
-            /{" "}
-            <kbd className="rounded-xs border border-[var(--color-border)] bg-[var(--color-muted)] px-1 py-0.5 text-[9px]">
-              ⌥⏎
-            </kbd>{" "}
-            answer without leaving this box
-          </span>
-        </div>
-      )}
-      {approval && (
-        <div className="flex items-center gap-2 rounded border border-violet-500/40 bg-violet-500/10 px-2 py-1.5 text-xs">
-          <span className="min-w-0 flex-1 truncate">
-            Approve <b>{approval.tool || "tool call"}</b>
-            {approval.description ? `: ${approval.description}` : ""}
-          </span>
-          <Button size="sm" onClick={() => void store.answer("once")}>
-            Allow
-          </Button>
-          {approval.standing && (
-            <Button size="sm" variant="outline" onClick={() => void store.answer("session")}>
-              Allow for session
+      <div className="@container/composer mx-auto flex w-full max-w-[58rem] flex-col gap-2">
+        {waitingPiece && (
+          <div
+            data-slot="composer-waiting-piece"
+            className="flex items-center gap-1.5 px-0.5 font-mono text-[10.5px] text-muted-foreground"
+          >
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-chart-3" />
+            <span className="min-w-0 truncate">
+              Waiting on you: <strong className="font-semibold text-chart-3">{waitingPiece.label}</strong>
+            </span>
+            <span className="ml-auto flex shrink-0 items-center gap-1">
+              <kbd className="rounded-xs border border-border bg-muted px-1 py-0.5 text-[9px]">⌥1–⌥9</kbd>
+              <kbd className="rounded-xs border border-border bg-muted px-1 py-0.5 text-[9px]">⌥⏎</kbd>
+              <span className="hidden @md/composer:inline">answer from here</span>
+            </span>
+          </div>
+        )}
+        {approval && (
+          <div className="flex items-center gap-2 rounded-sm border border-chart-3/35 bg-chart-3/10 px-2.5 py-1.5 text-xs">
+            <Icon name="shield-question-mark" size={13} className="shrink-0 text-chart-3" />
+            <span className="min-w-0 flex-1 truncate">
+              Approve <b>{approval.tool || "tool call"}</b>
+              {approval.description ? `: ${approval.description}` : ""}
+            </span>
+            <Button size="sm" onClick={() => void store.answer("once")}>
+              Allow
             </Button>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => void store.answer("deny")}>
-            Deny
-          </Button>
-        </div>
-      )}
-      {queue.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {queue.map((q) => (
-            <Badge key={q.id} variant="secondary" className="max-w-full gap-1 text-xs">
-              <Icon name="clock" size={10} />
-              <span className="max-w-64 truncate">{q.text}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                title="Remove"
-                onClick={() => setQueue((all) => all.filter((x) => x.id !== q.id))}
-              >
-                <Icon name="x" size={10} />
+            {approval.standing && (
+              <Button size="sm" variant="outline" onClick={() => void store.answer("session")}>
+                Allow for session
               </Button>
-            </Badge>
-          ))}
-          <span className="text-xs text-[var(--color-muted-foreground)]">
-            queued: sent when the agent finishes, or stop it to send now
-          </span>
-        </div>
-      )}
-      <PromptInput onSubmit={submit}>
-        <PromptInputTextarea
-          value={draft}
-          aria-label="Message"
-          placeholder={busy ? "The agent is working. Type to queue the next message…" : "Message the seat…"}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            handleComposerSmallPieceShortcut(e)
-          }}
-        />
-        <PromptInputSubmit
-          status={busy && !draft.trim() ? "streaming" : "ready"}
-          onStop={store.stop}
-          disabled={!busy && !draft.trim()}
-        />
-      </PromptInput>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => void store.answer("deny")}>
+              Deny
+            </Button>
+          </div>
+        )}
+        {queue.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {queue.map((q) => (
+              <Badge key={q.id} variant="secondary" className="max-w-full gap-1 text-xs">
+                <Icon name="clock" size={10} />
+                <span className="max-w-64 truncate">{q.text}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  title="Remove"
+                  onClick={() => setQueue((all) => all.filter((x) => x.id !== q.id))}
+                >
+                  <Icon name="x" size={10} />
+                </Button>
+              </Badge>
+            ))}
+            <span className="text-xs text-muted-foreground">
+              queued: sent when the agent finishes, or stop it to send now
+            </span>
+          </div>
+        )}
+        <PromptInput onSubmit={submit}>
+          <PromptInputTextarea
+            value={draft}
+            aria-label="Message"
+            placeholder={busy ? `${seatName} is working. Type to queue the next message…` : `Message ${seatName}…`}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              handleComposerSmallPieceShortcut(e)
+            }}
+          />
+          <PromptInputSubmit
+            status={busy && !draft.trim() ? "streaming" : "ready"}
+            onStop={store.stop}
+            disabled={!busy && !draft.trim()}
+          />
+        </PromptInput>
+      </div>
     </div>
   )
 }
