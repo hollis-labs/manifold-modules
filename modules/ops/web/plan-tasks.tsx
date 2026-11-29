@@ -32,7 +32,7 @@ export function PlanTasks({
               {plan.workstream !== id && <OpsChip id={plan.workstream} />}
               {plan.via && (
                 <>
-                  <span className="text-muted-foreground text-xs">
+                  <span className="text-muted-foreground type-chrome">
                     via <CiteRef refId={{ kind: "torque.task", canonical: plan.via }} />
                   </span>
                   <LinkPlan plan={plan} linkPlan={linkPlan} />
@@ -40,7 +40,7 @@ export function PlanTasks({
               )}
             </div>
             {plan.truncated && (
-              <p className="text-warning text-xs">
+              <p className="text-warning type-body">
                 Only part of this plan's tasks could be shown. See the read problems above.
               </p>
             )}
@@ -48,34 +48,34 @@ export function PlanTasks({
               const rows = tasks.filter((t) => t.phase_id === phase.id)
               return (
                 <section key={phase.id} aria-label={phase.name || phase.id} className="flex flex-col gap-1 pl-3">
-                  <h4 className="flex items-center gap-2 font-medium">
+                  <h4 className="flex items-center gap-2 ">
                     {phase.name || phase.id}
                     <Badge variant="outline">{phase.state || "unknown"}</Badge>
                   </h4>
                   {rows.length ? (
                     <TaskTable tasks={rows} id={id} />
                   ) : (
-                    <p className="text-muted-foreground text-xs">No tasks in this phase among the tasks read.</p>
+                    <p className="text-muted-foreground type-body">No tasks in this phase among the tasks read.</p>
                   )}
                 </section>
               )
             })}
             {unassigned.length > 0 && (
               <section className="pl-3" aria-label="Other plan tasks">
-                <h4 className="font-medium">Other plan tasks</h4>
-                <p className="text-muted-foreground text-xs">No matching phase in this plan.</p>
+                <h4 className="">Other plan tasks</h4>
+                <p className="text-muted-foreground type-body">No matching phase in this plan.</p>
                 <TaskTable tasks={unassigned} id={id} />
               </section>
             )}
             {!tasks.length && !plan.phases.length && (
-              <p className="text-muted-foreground text-xs">No phases or tasks returned.</p>
+              <p className="text-muted-foreground type-body">No phases or tasks returned.</p>
             )}
           </section>
         )
       })}
       {other.length > 0 && (
         <section aria-label="Linked and epic tasks">
-          {plans.length > 0 && <h3 className="font-medium">Linked and epic tasks</h3>}
+          {plans.length > 0 && <h3 className="">Linked and epic tasks</h3>}
           <TaskTable tasks={other} id={id} />
         </section>
       )}
@@ -107,7 +107,7 @@ function LinkPlan({ plan, linkPlan }: { plan: Plan; linkPlan: (plan: Plan) => Pr
         Link this plan
       </Button>
       {error && (
-        <span role="alert" className="text-destructive text-xs">
+        <span role="alert" className="text-destructive type-chrome">
           {error}
         </span>
       )}
@@ -141,7 +141,7 @@ function TaskTable({ tasks, id }: { tasks: Task[]; id: string }) {
                 <TableCell>
                   <Badge variant={t.status === "doing" ? "default" : "outline"}>{t.status}</Badge>
                 </TableCell>
-                <TableCell className="text-xs">
+                <TableCell className="">
                   {t.workstream !== id ? (
                     <OpsChip id={t.workstream} />
                   ) : t.via && t.via !== "link" ? (
@@ -156,7 +156,7 @@ function TaskTable({ tasks, id }: { tasks: Task[]; id: string }) {
                     </span>
                   )}
                 </TableCell>
-                <TableCell className="text-muted-foreground text-xs">{age(t.updated)}</TableCell>
+                <TableCell className="text-muted-foreground ">{age(t.updated)}</TableCell>
                 <TableCell>
                   <div className="flex items-center gap-1">
                     <UnitNotesInline targetRef={t.id} compact />

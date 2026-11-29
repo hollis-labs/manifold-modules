@@ -95,9 +95,9 @@ export function BoardActivity({
         <header className="flex flex-col gap-2 border-b border-dashed border-border/80 pb-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="font-semibold text-foreground text-lg tracking-tight">{routeLeft}</h2>
+              <h2 className="text-foreground type-title tracking-tight">{routeLeft}</h2>
               <Icon name="arrow-left-right" size={16} className="text-muted-foreground" />
-              <span className="font-semibold text-lg text-primary tracking-tight">{routeRight}</span>
+              <span className="type-title text-primary tracking-tight">{routeRight}</span>
               <span className="sr-only">Activity across all workstreams</span>
             </div>
             <Button variant="outline" size="sm" onClick={() => void load(true)} disabled={busy}>
@@ -106,7 +106,7 @@ export function BoardActivity({
             </Button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 text-muted-foreground text-xs">
+          <div className="flex flex-wrap items-center gap-2.5 text-muted-foreground type-chrome">
             <span>
               Workstreams: <strong className="font-medium text-foreground">{workstreams.length} tracked</strong> (
               {inFlightCount} in flight)
@@ -165,11 +165,12 @@ export function BoardActivity({
                 ))}
               </SelectContent>
             </Select>
-            <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Label className="flex items-center gap-1.5  text-muted-foreground">
               Since (UTC)
               <Input
                 type="datetime-local"
-                className="h-7 w-44 text-xs"
+                className="w-44"
+                controlSize="xs"
                 value={since.slice(0, 16)}
                 onChange={(e) => set("since", e.target.value ? new Date(`${e.target.value}Z`).toISOString() : "")}
               />
@@ -179,7 +180,7 @@ export function BoardActivity({
 
         {/* Status / Warning Callout Banner */}
         {(error || (feed?.errors?.length ?? 0) > 0 || (feed && feed.pending > 0) || feed?.truncated) && (
-          <div className="rounded-md border border-border/60 bg-muted/45 px-3.5 py-2.5 text-xs">
+          <div className="rounded-md border border-border/60 bg-muted/45 px-3.5 py-2.5 type-chrome">
             <span className="font-semibold text-warning">Feed Status & Sync Notes</span>
             <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 text-muted-foreground">
               {error && (
@@ -210,7 +211,7 @@ export function BoardActivity({
         )}
 
         {feed?.entries.length === 0 && (
-          <p className="py-8 text-center text-muted-foreground text-sm">No activity matches these filters.</p>
+          <p className="py-8 text-center text-muted-foreground type-body">No activity matches these filters.</p>
         )}
 
         {/* Episode Groups & 3-Column Itinerary Timeline */}

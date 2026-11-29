@@ -37,7 +37,17 @@ import {
   useSetting,
   type ViewProps,
 } from "@hollis-labs/surface-page/sdk"
-import { type DragEvent, type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  type DragEvent,
+  type FormEvent,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -47,11 +57,17 @@ import {
   ConversationScrollButton,
   ConversationViewport,
 } from "@/components/ui/conversation"
-import { Input } from "@/components/ui/input"
+import { IconButton } from "@/components/ui/icon-button"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
+import { Item } from "@/components/ui/item"
+import { Kbd } from "@/components/ui/kbd"
 import { MessageNotice } from "@/components/ui/message"
+import { MetaLine } from "@/components/ui/meta-line"
 import { PromptInput, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
+import { SectionLabel } from "@/components/ui/section-label"
 import { Spinner } from "@/components/ui/spinner"
+import { ViewHeader } from "@/components/ui/view-header"
 import { ActivityLine, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
 import { LOCAL_PREFIX, LOCAL_SEATS, localSeats, setForwardSeats } from "./forward"
@@ -66,6 +82,7 @@ import {
   UsageMeter,
 } from "./manage"
 import { movePin, orderRoster, parsePins } from "./roster"
+import { createSessionQueue, createSessionRuntimeRegistry, type SessionQueue } from "./session-queue"
 
 type State = "stopped" | "starting" | "idle" | "running" | "stalled" | "waiting" | "crashed"
 
@@ -146,15 +163,15 @@ const stateTone: Record<State, string> = {
   waiting: "bg-chart-3",
   crashed: "bg-destructive",
 }
-const stateText: Record<State, string> = {
-  stopped: "text-muted-foreground",
-  starting: "text-warning",
-  idle: "text-success",
-  running: "text-chart-2",
-  stalled: "text-warning",
-  waiting: "text-chart-3",
-  crashed: "text-destructive",
-}
+const stateBadgeTone = {
+  stopped: "neutral",
+  starting: "warning",
+  idle: "success",
+  running: "info",
+  stalled: "warning",
+  waiting: "attention",
+  crashed: "destructive",
+} as const
 const stateSays: Record<State, string> = {
   stopped: "Stopped",
   starting: "Starting",
@@ -179,12 +196,7 @@ function StateDot({ state }: { state: State }) {
 /** The state said once, as a word with its dot (the session header). */
 function StateBadge({ state }: { state: State }) {
   return (
-    <Badge
-      variant="outline"
-      title={stateSays[state] ?? state}
-      className={`h-5 shrink-0 gap-1.5 border-current/25 bg-current/5 px-1.5 font-mono text-[10.5px] ${stateText[state] ?? ""}`}
-    >
-      <span aria-hidden className={`size-1.5 rounded-full ${stateTone[state] ?? ""}`} />
+    <Badge size="xs" tone={stateBadgeTone[state]} dot title={stateSays[state] ?? state}>
       {state}
     </Badge>
   )
@@ -228,6 +240,12 @@ function useSeats(api: ModuleAPI) {
   return { reply, error, reload: load }
 }
 
+type SessionRuntime = { sessionId: string; store: ConversationStore; queue: SessionQueue }
+const sessionRuntimes = createSessionRuntimeRegistry<SessionRuntime>((entry) => {
+  entry.queue.dispose()
+  entry.store.dispose()
+})
+
 function ChatView({ win, desk, api }: ViewProps) {
   const { reply, error, reload } = useSeats(api)
   const selected = (win.args?.session as string | undefined) ?? ""
@@ -238,17 +256,27 @@ function ChatView({ win, desk, api }: ViewProps) {
   // Below this width the window shows the roster or the chat, not both.
   const rootRef = useRef<HTMLDivElement>(null)
   const [slim, setSlim] = useState(false)
+  const restoreComposer = useRef(false)
+  const wasRoster = useRef(false)
   const [showRoster, setShowRoster] = useState(false)
   useEffect(() => {
     const el = rootRef.current
     if (!el) return
-    const ro = new ResizeObserver(([entry]) => entry && setSlim(entry.contentRect.width < SLIM_PX))
+    const ro = new ResizeObserver(([entry]) => {
+      if (!entry) return
+      restoreComposer.current = Boolean(
+        rootRef.current?.contains(document.activeElement) &&
+          document.activeElement?.matches('textarea[aria-label="Message"]'),
+      )
+      setSlim(entry.contentRect.width < SLIM_PX)
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
 
   const select = useCallback(
     (id: string) => {
+      restoreComposer.current = true
       setShowRoster(false)
       void desk.setArgs(win.id, { ...(win.args ?? {}), session: id })
     },
@@ -340,6 +368,54 @@ function ChatView({ win, desk, api }: ViewProps) {
   }
   const session = useMemo(() => every.flatMap((s) => s.sessions).find((s) => s.id === selected), [every, selected])
   const seat = useMemo(() => every.find((s) => s.seat === session?.seat), [every, session])
+  // Session state belongs above both responsive layouts and survives roster navigation.
+  const runtimes = useRef(new Map<string, SessionRuntime>())
+  const [runtime, setRuntime] = useState<SessionRuntime | null>(null)
+  const historyMessages = useSetting<number>("chat.history_messages") ?? 25
+  const wireBase = seat?.wire_base ?? WIRE_BASE
+  useEffect(() => {
+    if (!selected || !session || !seat) {
+      setRuntime(null)
+      return
+    }
+    const key = `${wireBase}:${selected}`
+    let current = runtimes.current.get(key)
+    if (!current) {
+      current = sessionRuntimes.acquire(key, () => {
+        const store = createConversationStore({
+          base: wireBase,
+          agent: selected,
+          historyRuns: Math.max(1, Math.ceil(historyMessages / 2)),
+        })
+        const entry = { sessionId: selected, store, queue: createSessionQueue(store) }
+        void store.start()
+        return entry
+      })
+      runtimes.current.set(key, current)
+    }
+    setRuntime(current)
+  }, [selected, session, seat, wireBase, historyMessages])
+  useEffect(() => {
+    const owned = runtimes.current
+    return () => {
+      for (const key of owned.keys()) sessionRuntimes.release(key)
+      owned.clear()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (slim && showRoster) {
+      rootRef.current?.querySelector<HTMLElement>('aside [aria-current="true"]')?.focus()
+    } else if (runtime && (restoreComposer.current || wasRoster.current)) {
+      const composer = rootRef.current?.querySelector<HTMLElement>('textarea[aria-label="Message"]')
+      if (composer) {
+        composer.focus()
+        restoreComposer.current = false
+      }
+    }
+    wasRoster.current = showRoster
+  }, [slim, showRoster, runtime])
+
   const rowProps = (s: Seat) => ({
     api,
     seat: s,
@@ -366,21 +442,17 @@ function ChatView({ win, desk, api }: ViewProps) {
     <aside className="flex size-full min-h-0 flex-col">
       {/* The same height and rule as the session header beside it, so one line runs across the window. */}
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
-        <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-chart-2 uppercase">Seats</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
-          {reply ? reply.host : ""}
-        </span>
-        <Button
+        <SectionLabel>Seats</SectionLabel>
+        <span className="min-w-0 flex-1 truncate type-label text-muted-foreground">{reply ? reply.host : ""}</span>
+        <IconButton
           type="button"
-          variant="ghost"
+          variant="chrome-icon"
           size="icon-xs"
-          className="size-6 text-muted-foreground"
           title="Refresh"
-          aria-label="Refresh the roster"
           onClick={() => void reload()}
-        >
-          <Icon name="refresh-cw" size={12} />
-        </Button>
+          label="Refresh the roster"
+          icon={<Icon name="refresh-cw" size={12} />}
+        />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-1.5">
         {error && (
@@ -418,13 +490,13 @@ function ChatView({ win, desk, api }: ViewProps) {
           <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
         ))}
         {reply && every.length === 0 && (
-          <p className="px-2 py-1 text-xs text-muted-foreground">No seats on this host.</p>
+          <p className="px-2 py-1 type-chrome text-muted-foreground">No seats on this host.</p>
         )}
         {hidden.length > 0 && (
           <Button
             variant="ghost"
             size="xs"
-            className="mt-1 h-7 justify-start gap-2 px-2 font-normal text-muted-foreground"
+            className="mt-1  justify-start gap-2  text-muted-foreground"
             onClick={() => setShowHidden((v) => !v)}
           >
             <span className="grid size-4 place-items-center">
@@ -448,9 +520,11 @@ function ChatView({ win, desk, api }: ViewProps) {
   const [rosterCollapsed, setRosterCollapsed] = useState(false)
   const threadEl = (
     <main className="flex size-full min-w-0 flex-col">
-      {session && seat ? (
+      {session && seat && runtime?.sessionId === selected ? (
         <SessionPane
           key={`${session.id}:${session.conversation_id ?? ""}`}
+          store={runtime.store}
+          queue={runtime.queue}
           api={api}
           desk={desk}
           seat={seat}
@@ -475,13 +549,13 @@ function ChatView({ win, desk, api }: ViewProps) {
   // with a way back to the roster.
   if (slim) {
     return (
-      <div ref={rootRef} className="h-full min-h-0 text-sm">
+      <div ref={rootRef} className="h-full min-h-0 type-body">
         {session && seat && !showRoster ? threadEl : rosterEl}
       </div>
     )
   }
   return (
-    <div ref={rootRef} className="h-full min-h-0 text-sm">
+    <div ref={rootRef} className="h-full min-h-0 type-body">
       <ResizablePanelGroup orientation="horizontal" className="h-full min-h-0">
         {/* The roster's width is the owner's: drag the divider (or focus it and use the arrow keys);
             it is kept as the live setting chat.roster_width. */}
@@ -518,19 +592,18 @@ function keepRosterWidth(px: number) {
 /** A group's label in the roster. */
 function RosterLabel({ children }: { children: string }) {
   return (
-    <span className="px-2 pt-2 pb-1 font-mono text-[10px] tracking-[0.08em] text-muted-foreground uppercase first:pt-1">
-      {children}
-    </span>
+    <div className="px-2 pt-2 pb-1 first:pt-1">
+      <SectionLabel>{children}</SectionLabel>
+    </div>
   )
 }
 
 // One row shape for a seat and for a session: a 16px lead (the state, or the seat's icon), the
 // name, and on the right when it last said something. The row's actions take the time's place
 // while the pointer or the keyboard is in the row, so nothing moves.
-const rowBase =
-  "h-7 w-full justify-start gap-2 rounded-sm px-2 text-left font-normal hover:bg-accent/70 aria-[current=true]:bg-accent aria-[current=true]:shadow-[inset_2px_0_0_var(--color-primary)]"
+const rowBase = "flex-nowrap"
 const rowTime =
-  "pointer-events-none absolute right-2 font-mono text-[10.5px] group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:opacity-0"
+  "pointer-events-none absolute right-2 type-label group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:opacity-0"
 const rowActs =
   "absolute right-1 flex items-center opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-popup-open]]:opacity-100"
 
@@ -592,7 +665,7 @@ function SeatRow({
   const openSeat = () => {
     if (only) onSelect(only.id)
     else if (latest) onSelect(latest.id)
-    else onOpen(seat.seat)
+    else if (continuity || canAdd) onOpen(seat.seat)
   }
   const lead = seat.error ? (
     <Icon name="triangle-exclamation-point" size={13} className="text-destructive" />
@@ -617,19 +690,22 @@ function SeatRow({
         </div>
       ) : (
         <div className="group/row relative flex items-center">
-          <Button
-            variant="ghost"
-            size="xs"
+          <Item
+            as="button"
+            size="dense"
             type="button"
             disabled={!!seat.error || busy}
+            selected={active}
             aria-current={active}
-            onClick={openSeat}
-            className={`${rowBase} ${continuity ? "pr-9" : "pr-14"} text-[13px]`}
+            onClick={() => {
+              if (!seat.error && !busy) openSeat()
+            }}
+            className={`${rowBase} ${continuity ? "pr-9" : "pr-14"} `}
             title={seat.error || seat.summary}
           >
             <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
             <span className="min-w-0 flex-1 truncate font-medium">{seat.name}</span>
-          </Button>
+          </Item>
           {only && (
             <span className={`${rowTime} ${recent ? "text-chart-2" : "text-muted-foreground"}`}>
               {since(only.last_event_at, now)}
@@ -671,7 +747,7 @@ function SeatRow({
         </div>
       )}
       {seat.error && (
-        <p className="truncate pr-2 pb-1 pl-8 text-[11px] leading-tight text-destructive" title={seat.error}>
+        <p className="truncate pr-2 pb-1 pl-8 type-label text-destructive" title={seat.error}>
           {seat.error}
         </p>
       )}
@@ -692,14 +768,15 @@ function SeatRow({
               </div>
             ) : (
               <div key={s.id} className="group/row relative flex items-center">
-                <Button
-                  variant="ghost"
-                  size="xs"
+                <Item
+                  as="button"
+                  size="dense"
                   type="button"
+                  selected={s.id === selected}
                   aria-current={s.id === selected}
                   onClick={() => onSelect(s.id)}
                   onDoubleClick={() => setRenaming(s.id)}
-                  className={`${rowBase} h-[26px] pr-9 text-xs`}
+                  className={`${rowBase} pr-9`}
                 >
                   <span className="grid size-4 shrink-0 place-items-center">
                     <StateDot state={s.state} />
@@ -707,7 +784,7 @@ function SeatRow({
                   <span className={`min-w-0 flex-1 truncate ${s.title ? "" : "text-muted-foreground"}`}>
                     {s.title || "Untitled session"}
                   </span>
-                </Button>
+                </Item>
                 <span className={`${rowTime} text-muted-foreground`}>{since(s.last_event_at, now)}</span>
                 <div className={rowActs}>
                   <SessionMenu canArchive onRename={() => setRenaming(s.id)} onArchive={() => void archive(s.id)} />
@@ -722,6 +799,8 @@ function SeatRow({
 }
 
 function SessionPane({
+  store,
+  queue,
   api,
   desk,
   seat,
@@ -732,6 +811,8 @@ function SessionPane({
   onSelect,
   onBack,
 }: {
+  store: ConversationStore
+  queue: SessionQueue
   api: ModuleAPI
   desk: Desk
   seat: Seat
@@ -743,16 +824,6 @@ function SessionPane({
   /** Set in a slim window: back to the roster. */
   onBack?: () => void
 }) {
-  const [store, setStore] = useState<ConversationStore | null>(null)
-  const messages = useSetting<number>("chat.history_messages") ?? 25
-  const runs = Math.max(1, Math.ceil(messages / 2))
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed window size applies to the next chat opened
-  useEffect(() => {
-    const s = createConversationStore({ base: seat.wire_base ?? WIRE_BASE, agent: session.id, historyRuns: runs })
-    setStore(s)
-    void s.start()
-    return () => s.dispose()
-  }, [session.id])
   const [searching, setSearching] = useState(false)
   const [focus, setFocus] = useState("")
   const [renaming, setRenaming] = useState(false)
@@ -795,47 +866,49 @@ function SessionPane({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* One line: who and which session, the state said once, then what the session costs, how
-          it asks, and its actions. What is done rarely (its own window, restart, reset, the log)
-          is in the menu. */}
-      <header className="@container/head flex h-10 shrink-0 items-center gap-1.5 border-b border-border px-1.5">
-        {/* One leading slot, the same size either way, so the name never moves: back to the
-            seats in a slim window, fold or unfold the roster in a wide one. */}
-        {onBack ? (
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            className="size-6 shrink-0"
-            aria-label="Back to the seats"
-            title="Back to the seats"
-            onClick={onBack}
-          >
-            <Icon name="chevron-left" size={15} />
-          </Button>
-        ) : (
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            className="size-6 shrink-0 text-muted-foreground"
-            aria-pressed={!rosterCollapsed}
-            aria-label={rosterCollapsed ? "Show the seats" : "Hide the seats"}
-            title={rosterCollapsed ? "Show the seats" : "Hide the seats"}
-            onClick={onToggleRoster}
-          >
-            <Icon name={rosterCollapsed ? "panel-left-open" : "panel-left-close"} size={14} />
-          </Button>
-        )}
-        {/* The name leads, so it sits in the same place for every session. The state follows it:
-            a badge whose width changes with its word would otherwise push the name around. */}
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="max-w-[60%] shrink-0 truncate text-[13px] font-semibold">{seat.name}</span>
-          {/* A continuity seat has one session: its title is said only once it has one. */}
-          {titled && (
-            <span aria-hidden className="hidden shrink-0 text-muted-foreground/60 @md/head:inline">
-              /
-            </span>
+      <div className="@container/head shrink-0">
+        <ViewHeader title={seat.name} description={titled ? session.title || "Untitled session" : undefined}>
+          {onBack ? (
+            <IconButton size="icon-xs" label="Back to the seats" icon={<Icon name="chevron-left" />} onClick={onBack} />
+          ) : (
+            <IconButton
+              size="icon-xs"
+              label={rosterCollapsed ? "Show the seats" : "Hide the seats"}
+              icon={<Icon name={rosterCollapsed ? "panel-left-open" : "panel-left-close"} />}
+              aria-pressed={!rosterCollapsed}
+              onClick={onToggleRoster}
+            />
           )}
-          {!titled ? null : renaming ? (
+          <StateBadge state={session.state} />
+          {!seat.local && stopped && (
+            <Button size="xs" variant="outline" disabled={!!acting} onClick={() => void act("start")}>
+              <Icon name="play" />
+              Start
+            </Button>
+          )}
+          {!seat.local && <UsageMeter api={api} session={session.id} seat={seat.seat} refresh={turnsDone} />}
+          {!seat.local && <AskToggle api={api} session={session.id} ask={!!session.ask} onChanged={onChanged} />}
+          <IconButton
+            size="icon-xs"
+            label="Search this chat"
+            icon={<Icon name="search" />}
+            aria-pressed={searching}
+            onClick={() => setSearching((v) => !v)}
+          />
+          <SessionActions
+            local={!!seat.local}
+            running={!stopped}
+            continuity={seat.shape === "continuity"}
+            disabled={!!acting}
+            onAct={(verb) => void act(verb)}
+            onRename={() => setRenaming(true)}
+            onLogs={() => void showLogs()}
+            onPopOut={() => void desk.open("chat", { key: session.id, args: { session: session.id } })}
+          />
+          <MetaLine items={[[seat.model || seat.adapter, seat.effort].filter(Boolean).join(" · ")]} />
+        </ViewHeader>
+        {renaming && (
+          <div className="px-3 py-2">
             <RenameField
               value={session.title ?? ""}
               onSave={(title) => {
@@ -844,72 +917,11 @@ function SessionPane({
               }}
               onCancel={() => setRenaming(false)}
             />
-          ) : (
-            <Button
-              variant="ghost"
-              size="xs"
-              className="hidden h-6 min-w-12 shrink-[20] justify-start px-1 text-[13px] font-normal text-muted-foreground hover:text-foreground @md/head:inline-flex"
-              title="Rename this session"
-              onClick={() => setRenaming(true)}
-            >
-              <span className="truncate">{session.title || "Untitled session"}</span>
-            </Button>
-          )}
-          <StateBadge state={session.state} />
-          {/* What to do about a stopped agent sits beside the word that says it stopped. */}
-          {!seat.local && stopped && (
-            <Button
-              size="xs"
-              variant="outline"
-              className="h-6 shrink-0 gap-1.5"
-              disabled={!!acting}
-              onClick={() => void act("start")}
-            >
-              <Icon name="play" size={12} /> Start
-            </Button>
-          )}
-        </div>
-        <span
-          className="hidden shrink-0 font-mono text-[10.5px] text-muted-foreground @2xl/head:inline"
-          title={`Runs on ${[seat.adapter, seat.model, seat.effort].filter(Boolean).join(" · ")}`}
-        >
-          {[seat.model || seat.adapter, seat.effort].filter(Boolean).join(" · ")}
-        </span>
-        {/* The app's own seats run in the app: no process to start, stop or read logs of. */}
-        {!seat.local && (
-          <UsageMeter
-            api={api}
-            session={session.id}
-            seat={seat.seat}
-            refresh={turnsDone}
-            className="hidden @lg/head:inline-flex"
-          />
+          </div>
         )}
-        {!seat.local && <AskToggle api={api} session={session.id} ask={!!session.ask} onChanged={onChanged} />}
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          className="size-6"
-          aria-pressed={searching}
-          aria-label="Search this chat"
-          title="Search this chat"
-          onClick={() => setSearching((v) => !v)}
-        >
-          <Icon name="search" size={14} />
-        </Button>
-        <SessionActions
-          local={!!seat.local}
-          running={!stopped}
-          continuity={seat.shape === "continuity"}
-          disabled={!!acting}
-          onAct={(verb) => void act(verb)}
-          onRename={() => setRenaming(true)}
-          onLogs={() => void showLogs()}
-          onPopOut={() => void desk.open("chat", { key: session.id, args: { session: session.id } })}
-        />
-      </header>
+      </div>
       {session.last_error && (
-        <div className="flex items-center gap-2 border-b border-destructive/25 bg-destructive/10 px-3 py-1 text-xs text-destructive">
+        <div className="flex items-center gap-2 border-b border-destructive/25 bg-destructive/10 px-3 py-1 type-chrome text-destructive">
           <Icon name="triangle-exclamation-point" size={12} />
           <span className="min-w-0 flex-1 truncate" title={session.last_error}>
             {session.last_error}
@@ -919,22 +931,20 @@ function SessionPane({
       {logs && (
         <div className="flex max-h-56 flex-col border-b border-border bg-muted/60">
           <div className="flex h-7 shrink-0 items-center gap-2 pr-1 pl-3">
-            <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-chart-2 uppercase">
-              Agent log
-            </span>
-            <span className="flex-1 font-mono text-[10.5px] text-muted-foreground">last {logs.length} lines</span>
-            <Button
+            <div>
+              <SectionLabel>Agent log</SectionLabel>
+            </div>
+            <span className="flex-1 type-label text-muted-foreground">last {logs.length} lines</span>
+            <IconButton
               size="icon-xs"
-              variant="ghost"
-              className="size-6"
+              variant="chrome-icon"
               title="Close the log"
-              aria-label="Close the log"
               onClick={() => setLogs(null)}
-            >
-              <Icon name="x" size={12} />
-            </Button>
+              label="Close the log"
+              icon={<Icon name="x" size={12} />}
+            />
           </div>
-          <pre className="min-h-0 overflow-auto px-3 pb-2 font-mono text-[11px] leading-snug text-foreground/85">
+          <pre className="type-identifier min-h-0 overflow-auto px-3 pb-2 type-body text-foreground/85">
             {logs.join("\n") || "(empty)"}
           </pre>
         </div>
@@ -942,7 +952,7 @@ function SessionPane({
       {store && searching && <SearchBar store={store} onJump={setFocus} onClose={() => setSearching(false)} />}
       {store && <Thread store={store} session={session.id} seatName={seat.name} focus={focus} />}
       {store && <ActivityLine store={store} />}
-      {store && <Composer store={store} session={session.id} seatName={seat.name} />}
+      {store && <Composer store={store} queue={queue} session={session.id} seatName={seat.name} />}
     </div>
   )
 }
@@ -1169,41 +1179,36 @@ function SearchBar({
       {/* In the thread's column, like the composer. */}
       <div className="mx-auto flex w-full max-w-[58rem] flex-col gap-1.5">
         <form className="flex items-center gap-1.5" onSubmit={(e) => void run(e)}>
-          <div className="relative min-w-0 flex-1">
-            <Icon
-              name="search"
-              size={13}
-              className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
+          <InputGroup controlSize="xs" className="min-w-0 flex-1">
+            <InputGroupAddon>
+              <Icon name="search" size={13} />
+            </InputGroupAddon>
+            <InputGroupInput
               autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && onClose()}
               placeholder="Search this chat…"
               aria-label="Search this chat"
-              className="h-7 pl-7 text-xs"
             />
-          </div>
+          </InputGroup>
           {hits && (
-            <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground" aria-live="polite">
+            <span className="shrink-0 type-label text-muted-foreground" aria-live="polite">
               {hits.length === 0 ? "no matches" : hits.length === 1 ? "1 match" : `${hits.length} matches`}
             </span>
           )}
-          <Button size="xs" variant="outline" type="submit" className="h-7" disabled={busy || !q.trim()}>
+          <Button size="xs" variant="outline" type="submit" disabled={busy || !q.trim()}>
             {busy ? <Spinner className="size-3" /> : "Search"}
           </Button>
-          <Button
+          <IconButton
             size="icon-xs"
-            variant="ghost"
+            variant="chrome-icon"
             type="button"
-            className="size-6"
             title="Close search (Esc)"
-            aria-label="Close search"
             onClick={onClose}
-          >
-            <Icon name="x" size={12} />
-          </Button>
+            label="Close search"
+            icon={<Icon name="x" size={12} />}
+          />
         </form>
         {hits && hits.length > 0 && (
           <div className="flex max-h-44 flex-col gap-px overflow-y-auto">
@@ -1215,7 +1220,7 @@ function SearchBar({
                   variant="ghost"
                   size="xs"
                   type="button"
-                  className="h-7 w-full shrink-0 justify-start px-2 text-left font-sans text-[12.5px] font-normal"
+                  className=" w-full shrink-0 justify-start  text-left "
                   onClick={() => void jump(h)}
                 >
                   <span className="truncate text-muted-foreground">
@@ -1251,7 +1256,17 @@ const writeDraft = (session: string, text: string) => {
   }
 }
 
-function Composer({ store, session, seatName }: { store: ConversationStore; session: string; seatName: string }) {
+function Composer({
+  store,
+  queue: sessionQueue,
+  session,
+  seatName,
+}: {
+  store: ConversationStore
+  queue: SessionQueue
+  session: string
+  seatName: string
+}) {
   const busy = useChatBusy(store)
   const approval = useChat(store, (s) => s.approval)
   const waitingPiece = useCurrentSmallPiece()
@@ -1260,31 +1275,15 @@ function Composer({ store, session, seatName }: { store: ConversationStore; sess
     setDraftState(text)
     writeDraft(session, text)
   }
-  const [queue, setQueue] = useState<{ id: number; text: string }[]>([])
-  const nextId = useRef(0)
-  const queueRef = useRef(queue)
-  queueRef.current = queue
-
-  // When a run ends, send the next queued message.
-  useEffect(
-    () =>
-      store.onRunEnd(() => {
-        const [next, ...rest] = queueRef.current
-        if (next === undefined) return
-        setQueue(rest)
-        // The store clears its run on the same event; send once it has.
-        setTimeout(() => void store.send(next.text), 0)
-      }),
-    [store],
-  )
+  const queue = useSyncExternalStore(sessionQueue.subscribe, sessionQueue.get)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const text = draft.trim()
     if (!text) return
     setDraft("")
-    if (busy || queueRef.current.length > 0) setQueue((q) => [...q, { id: nextId.current++, text }])
-    else void store.send(text)
+    sessionQueue.enqueue(text)
+    if (!busy) void sessionQueue.flush()
   }
 
   return (
@@ -1315,21 +1314,21 @@ function Composer({ store, session, seatName }: { store: ConversationStore; sess
         {waitingPiece && (
           <div
             data-slot="composer-waiting-piece"
-            className="flex items-center gap-1.5 px-0.5 font-mono text-[10.5px] text-muted-foreground"
+            className="flex items-center gap-1.5 px-0.5 type-label text-muted-foreground"
           >
             <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-chart-3" />
             <span className="min-w-0 truncate">
               Waiting on you: <strong className="font-semibold text-chart-3">{waitingPiece.label}</strong>
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-1">
-              <kbd className="rounded-xs border border-border bg-muted px-1 py-0.5 text-[9px]">⌥1–⌥9</kbd>
-              <kbd className="rounded-xs border border-border bg-muted px-1 py-0.5 text-[9px]">⌥⏎</kbd>
+              <Kbd size="xs">⌥1–⌥9</Kbd>
+              <Kbd size="xs">⌥⏎</Kbd>
               <span className="hidden @md/composer:inline">answer from here</span>
             </span>
           </div>
         )}
         {approval && (
-          <div className="flex items-center gap-2 rounded-sm border border-chart-3/35 bg-chart-3/10 px-2.5 py-1.5 text-xs">
+          <div className="flex items-center gap-2 rounded-sm border border-chart-3/35 bg-chart-3/10 px-2.5 py-1.5 type-chrome">
             <Icon name="shield-question-mark" size={13} className="shrink-0 text-chart-3" />
             <span className="min-w-0 flex-1 truncate">
               Approve <b>{approval.tool || "tool call"}</b>
@@ -1351,23 +1350,28 @@ function Composer({ store, session, seatName }: { store: ConversationStore; sess
         {queue.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {queue.map((q) => (
-              <Badge key={q.id} variant="secondary" className="max-w-full gap-1 text-xs">
+              <Badge size="xs" key={q.id} variant="secondary" className="max-w-full gap-1 ">
                 <Icon name="clock" size={10} />
                 <span className="max-w-64 truncate">{q.text}</span>
-                <Button
+                <IconButton
                   type="button"
-                  variant="ghost"
+                  variant="chrome-icon"
                   size="icon-xs"
                   title="Remove"
-                  onClick={() => setQueue((all) => all.filter((x) => x.id !== q.id))}
-                >
-                  <Icon name="x" size={10} />
-                </Button>
+                  onClick={() => sessionQueue.remove(q.id)}
+                  label="Remove queued message"
+                  icon={<Icon name="x" size={10} />}
+                />
               </Badge>
             ))}
-            <span className="text-xs text-muted-foreground">
+            <span className="type-chrome text-muted-foreground">
               queued: sent when the agent finishes, or stop it to send now
             </span>
+            {!busy && (
+              <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
+                Retry queued message
+              </Button>
+            )}
           </div>
         )}
         <PromptInput onSubmit={submit}>

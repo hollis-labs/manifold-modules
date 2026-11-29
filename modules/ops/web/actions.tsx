@@ -34,7 +34,6 @@ export function WorkstreamActions({ w, ops, refresh }: { w: Workstream; ops: Ops
         <Button
           size="icon-xs"
           variant="ghost"
-          className="size-6 text-muted-foreground hover:text-foreground"
           disabled={busy}
           title="Unsettle workstream"
           aria-label={`Unsettle ${w.title}`}
@@ -50,7 +49,6 @@ export function WorkstreamActions({ w, ops, refresh }: { w: Workstream; ops: Ops
           <Button
             size="icon-xs"
             variant="ghost"
-            className="size-6 text-success hover:text-success"
             disabled={busy}
             title="Settle completed workstream"
             aria-label={`Settle ${w.title}`}

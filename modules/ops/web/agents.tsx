@@ -173,25 +173,20 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
             <AgentLineArt state={selected.state} rawState={selected.raw_state} stale={selected.stale} size="lg" />
             <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-sm font-bold tracking-tight">
-                  {parseAgentIdentity(selected.agent_name).baseName}
-                </span>
+                <span className="type-body tracking-tight">{parseAgentIdentity(selected.agent_name).baseName}</span>
                 {parseAgentIdentity(selected.agent_name).instanceTag && (
-                  <Badge variant="outline" className="font-mono text-[10.5px]">
+                  <Badge variant="outline" size="xs">
                     {parseAgentIdentity(selected.agent_name).instanceTag}
                   </Badge>
                 )}
-                <Badge
-                  variant={selected.state === "awake" ? "default" : "secondary"}
-                  className="font-mono text-[10.5px]"
-                >
+                <Badge variant={selected.state === "awake" ? "default" : "secondary"} size="xs">
                   {selected.state === "awake" ? "Awake" : selected.state === "sleeping" ? "Sleeping" : "State unknown"}
                 </Badge>
-                <Badge variant="outline" className="font-mono text-[10.5px]">
+                <Badge variant="outline" size="xs">
                   raw: {selected.raw_state || "unknown"}
                 </Badge>
               </div>
-              <p className="font-mono text-xs text-muted-foreground">
+              <p className="type-body text-muted-foreground">
                 {selected.agent_ref || selected.agent_id} · {selected.id}
               </p>
             </div>
@@ -200,18 +195,16 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-4 text-xs">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-x-none p-4 type-chrome">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-3">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Host Placement
-            </span>
-            <span className="font-mono text-sm font-bold text-foreground">{selected.host || "Host unknown"}</span>
+            <span className="type-meta uppercase tracking-wider text-muted-foreground">Host Placement</span>
+            <span className="type-body text-foreground">{selected.host || "Host unknown"}</span>
             {selected.host && (
               <Button
                 variant="link"
                 size="xs"
-                className="h-auto justify-start p-0 font-mono text-[11px] text-primary"
+                className="h-auto justify-start"
                 onClick={() => openHostInFleet(selected.host)}
               >
                 Inspect host in Fleet →
@@ -220,39 +213,35 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
           </div>
 
           <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-3">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Last Observed Turn
-            </span>
-            <span className="font-mono text-sm font-bold text-foreground">
+            <span className="type-meta uppercase tracking-wider text-muted-foreground">Last Observed Turn</span>
+            <span className="type-body text-foreground">
               {selected.last_activity_at ? `${age(selected.last_activity_at)} ago` : "Unknown"}
             </span>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="type-label text-muted-foreground">
               {selected.last_activity_at ? time(selected.last_activity_at) : "No timestamp"}
             </span>
           </div>
 
           <div className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-3">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Observation Freshness
-            </span>
-            <span className={`font-mono text-sm font-bold ${selected.stale ? "text-warning" : "text-success"}`}>
+            <span className="type-meta uppercase tracking-wider text-muted-foreground">Observation Freshness</span>
+            <span className={` type-body font-bold ${selected.stale ? "text-warning" : "text-success"}`}>
               {selected.stale ? "Stale observation" : "Live & current"}
             </span>
-            <span className="font-mono text-[11px] text-muted-foreground">Kind: {selected.kind}</span>
+            <span className="type-label text-muted-foreground">Kind: {selected.kind}</span>
           </div>
         </div>
 
         <div className="flex flex-col gap-2 rounded-md border border-border/75 bg-muted/20 p-3.5">
-          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-foreground">
+          <span className="type-label uppercase tracking-wider text-foreground">
             Linked References &amp; Assignments
           </span>
-          <dl className="grid grid-cols-[8rem_1fr] items-center gap-x-3 gap-y-2 text-xs">
+          <dl className="grid grid-cols-[8rem_1fr] items-center gap-x-3 gap-y-2 type-chrome">
             <dt className="text-muted-foreground">Tether Agent</dt>
             <dd>
               {selected.agent_ref ? (
                 <CiteRef refId={{ kind: "tether.agent", canonical: selected.agent_ref }} label={selected.agent_name} />
               ) : (
-                <span className="font-mono">{selected.agent_name}</span>
+                <span className="">{selected.agent_name}</span>
               )}
             </dd>
             <dt className="text-muted-foreground">Active Task</dt>
@@ -280,16 +269,14 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
               )}
             </dd>
             <dt className="text-muted-foreground">Mailbox / Wire URN</dt>
-            <dd className="flex items-center gap-2 font-mono text-[11px]">
+            <dd className="flex items-center gap-2 type-label">
               <span className="truncate">{selected.agent_ref || selected.agent_id}</span>
             </dd>
           </dl>
         </div>
 
         <div className="flex flex-col gap-1.5 rounded-md border border-border/75 bg-muted/20 p-3.5">
-          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-foreground">
-            Session Notes &amp; Marks
-          </span>
+          <span className="type-label uppercase tracking-wider text-foreground">Session Notes &amp; Marks</span>
           <UnitNotesInline targetRef={selected.agent_ref || selected.id} />
         </div>
       </div>
@@ -310,22 +297,19 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
             </span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground">
+                <h2 className="type-title uppercase tracking-wider text-foreground">
                   Live Agents{result ? ` (${result.sessions.length})` : ""}
                 </h2>
-                <Badge
-                  variant="outline"
-                  className="h-4 border-success/40 bg-success/10 px-1.5 font-mono text-[10px] text-success"
-                >
+                <Badge variant="outline" size="xs" tone="success">
                   {summary.awake} awake
                 </Badge>
                 {summary.sleeping > 0 && (
-                  <Badge variant="secondary" className="h-4 px-1.5 font-mono text-[10px]">
+                  <Badge variant="secondary" size="xs">
                     {summary.sleeping} sleeping
                   </Badge>
                 )}
               </div>
-              <p className="font-mono text-[11px] text-muted-foreground">
+              <p className="type-body text-muted-foreground">
                 {result ? `Observed ${time(result.fetched_at)} · ` : ""}
                 Awake agents are working; sleeping agents are booted and idle.
               </p>
@@ -334,19 +318,19 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
 
           <div className="hidden h-7 w-px bg-border/70 lg:block" />
 
-          <div className="hidden flex-wrap items-center gap-4 font-mono text-xs lg:flex">
+          <div className="hidden flex-wrap items-center gap-4 type-chrome lg:flex">
             <div>
-              <span className="text-[10px] uppercase text-muted-foreground">Placement Hosts</span>
+              <span className="type-meta uppercase text-muted-foreground">Placement Hosts</span>
               <p className="font-semibold text-foreground">{summary.hostCount} active</p>
             </div>
             <div>
-              <span className="text-[10px] uppercase text-muted-foreground">Task Seats</span>
+              <span className="type-meta uppercase text-muted-foreground">Task Seats</span>
               <p className="font-semibold text-foreground">
                 {summary.assignedTasks}/{summary.total} linked
               </p>
             </div>
             <div>
-              <span className="text-[10px] uppercase text-muted-foreground">Freshness</span>
+              <span className="type-meta uppercase text-muted-foreground">Freshness</span>
               <p className="font-semibold text-foreground">
                 {summary.stale === 0 ? "All current" : `${summary.stale} stale`}
               </p>
@@ -369,7 +353,6 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
                 key={f.id}
                 size="xs"
                 variant={stateFilter === f.id ? "secondary" : "ghost"}
-                className="h-6 px-2 font-mono text-[11px]"
                 onClick={() => setStateFilter(f.id as "all" | "awake" | "sleeping" | "stale")}
               >
                 {f.label}
@@ -384,7 +367,6 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
                   key={h}
                   size="xs"
                   variant={hostFilter === h ? "secondary" : "ghost"}
-                  className="h-6 px-2 font-mono text-[11px]"
                   onClick={() => setHostFilter(h)}
                 >
                   {h === "all" ? "All hosts" : h}
@@ -397,14 +379,15 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter agent, CW-task, host…"
-            className="h-7 w-48 font-mono text-xs"
+            className="w-48"
+            controlSize="xs"
             aria-label="Filter agents"
           />
 
           <Button
             size="sm"
             variant="outline"
-            className="h-7 gap-1 px-2 font-mono text-xs"
+            className="gap-1"
             aria-label="Refresh agents"
             disabled={busy}
             onClick={() => void load()}
@@ -418,7 +401,7 @@ export function BoardAgents({ win, desk, api }: ViewProps) {
       {error && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          className="flex items-center justify-between gap-2 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 type-chrome text-destructive"
         >
           <MessageNotice tone="error">
             {result ? "Showing the previous observation. " : ""}

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { formatLocalTimestamp, formatRelativeAge, healthMeta, type UsageAccount, type UsageSourceItem } from "./types"
@@ -79,7 +80,7 @@ export function UsageSourcesView({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-card/65 px-3.5 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-card/65 px-3.5 py-2.5 type-chrome">
         <div className="flex items-center gap-2">
           <Icon name="database" size={14} className="text-primary" />
           <span className="font-semibold text-foreground">
@@ -93,13 +94,14 @@ export function UsageSourcesView({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Filter sources by id, account, collector, or health…"
-          className="h-7 w-72 text-xs"
+          className="w-72"
+          controlSize="xs"
         />
       </div>
 
       <div className="overflow-x-auto rounded-lg border border-border/80 bg-card/75">
-        <table className="w-full border-collapse text-xs">
-          <thead className="border-b border-border bg-muted/50 font-mono text-[10px] text-muted-foreground uppercase">
+        <table className="w-full border-collapse type-chrome">
+          <thead className="border-b border-border bg-muted/50 type-meta text-muted-foreground uppercase">
             <tr>
               <th className="px-3 py-2 text-left">Source ID</th>
               <th className="px-3 py-2 text-left">Account</th>
@@ -115,33 +117,31 @@ export function UsageSourcesView({
               const hm = healthMeta(src.health, src.stale)
               return (
                 <tr key={src.id} className="hover:bg-muted/25">
-                  <td className="px-3 py-2 font-mono font-semibold text-foreground">{src.id}</td>
+                  <td className="px-3 py-2 font-semibold text-foreground">{src.id}</td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-medium text-foreground">{src.account_label || src.account_id}</span>
-                      <code className="font-mono text-[10px] text-muted-foreground">({src.account_id})</code>
+                      <span className="text-muted-foreground">
+                        <Identifier>({src.account_id})</Identifier>
+                      </span>
                     </div>
                   </td>
                   <td className="px-3 py-2">
-                    <Badge variant="secondary" className="h-4.5 px-1.5 font-mono text-[10px]">
+                    <Badge variant="secondary" size="xs">
                       {src.collector || "push"}
                     </Badge>
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex flex-col gap-1">
-                      <Badge
-                        variant="outline"
-                        className={`h-5 w-fit gap-1.5 px-2 font-mono text-[10px] ${hm.badgeClass}`}
-                      >
-                        <span className={`size-1.5 rounded-full ${hm.dotClass}`} />
+                      <Badge size="xs" tone={hm.tone} dot>
                         {hm.label}
                       </Badge>
                       {src.latest_error && (
-                        <span className="font-mono text-[10.5px] text-destructive">Error: {src.latest_error}</span>
+                        <span className="type-body text-destructive">Error: {src.latest_error}</span>
                       )}
                     </div>
                   </td>
-                  <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">
+                  <td className="px-3 py-2 type-label text-muted-foreground">
                     {src.observed_at ? (
                       <span>
                         {formatRelativeAge(src.observed_at)} ({formatLocalTimestamp(src.observed_at)})
@@ -150,16 +150,9 @@ export function UsageSourcesView({
                       "Unknown"
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right font-mono">
-                    {src.window_count != null ? src.window_count : "Unknown"}
-                  </td>
+                  <td className="px-3 py-2 text-right ">{src.window_count != null ? src.window_count : "Unknown"}</td>
                   <td className="px-3 py-2 text-right">
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      className="h-6 font-mono text-[10.5px]"
-                      onClick={() => void inspectRaw(src)}
-                    >
+                    <Button variant="outline" size="xs" onClick={() => void inspectRaw(src)}>
                       <Icon name="eye" size={11} />
                       View Raw
                     </Button>
@@ -175,10 +168,10 @@ export function UsageSourcesView({
       <Dialog open={rawSource !== null} onOpenChange={(open) => !open && setRawSource(null)}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle className="font-mono text-sm">
+            <DialogTitle className=" ">
               Raw Collector Capture · {rawSource?.id} ({rawSource?.account_id})
             </DialogTitle>
-            <DialogDescription className="font-mono text-xs">
+            <DialogDescription className=" ">
               Proxied server-side from /v1/sources/{rawSource?.id}/raw on Station Usage Monitor
             </DialogDescription>
           </DialogHeader>
@@ -187,11 +180,11 @@ export function UsageSourcesView({
               <Spinner />
             </div>
           ) : rawError ? (
-            <div className="rounded-md border border-destructive/45 bg-destructive/10 p-3 font-mono text-destructive text-xs">
+            <div className="rounded-md border border-destructive/45 bg-destructive/10 p-3 text-destructive type-chrome">
               {rawError}
             </div>
           ) : (
-            <pre className="max-h-96 overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-[11px] text-foreground">
+            <pre className="max-h-96 overflow-auto rounded-md border border-border bg-muted/40 p-3 type-label text-foreground">
               {rawJson || "No raw capture payload available."}
             </pre>
           )}
