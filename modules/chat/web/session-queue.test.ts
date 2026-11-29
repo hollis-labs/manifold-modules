@@ -100,3 +100,69 @@ test("two windows acquire one sender and the last owner disposes it", async () =
   registry.release("session")
   assert.equal(disposed, 1)
 })
+
+function deferredFixture() {
+  let finish!: (accepted: boolean) => void
+  let end: (run: string) => void = () => {}
+  const sent: string[] = []
+  const queue = createSessionQueue({
+    send: (text) => {
+      sent.push(text)
+      return sent.length === 1
+        ? new Promise<boolean>((resolve) => {
+            finish = resolve
+          })
+        : Promise.resolve(true)
+    },
+    onRunEnd: (fn) => {
+      end = fn
+      return () => {}
+    },
+  })
+  queue.enqueue("first")
+  queue.enqueue("second")
+  return { queue, sent, end: (run: string) => end(run), finish: (accepted: boolean) => finish(accepted) }
+}
+
+test("run completion during a pending send advances after acceptance, exactly once", async () => {
+  const f = deferredFixture()
+  const first = f.queue.flush()
+  f.end("fast-run")
+  f.end("fast-run")
+  await tick() // The completion timer runs while POST is still pending.
+  assert.deepEqual(f.sent, ["first"])
+  f.finish(true)
+  await first
+  await tick()
+  assert.deepEqual(f.sent, ["first", "second"])
+  assert.equal(f.queue.get().length, 0)
+  f.end("fast-run")
+  await tick()
+  assert.deepEqual(f.sent, ["first", "second"])
+  f.queue.dispose()
+})
+
+test("pending completion does not spin after a refused send and explicit retry remains usable", async () => {
+  const f = deferredFixture()
+  const first = f.queue.flush()
+  f.end("completed-before-refusal")
+  await tick()
+  f.finish(false)
+  await first
+  await tick()
+  f.end("completed-before-refusal")
+  await tick()
+  assert.deepEqual(f.sent, ["first"])
+  assert.deepEqual(
+    f.queue.get().map((item) => item.text),
+    ["first", "second"],
+  )
+  await f.queue.flush()
+  await tick()
+  assert.deepEqual(f.sent, ["first", "first"])
+  f.end("retried-run")
+  await tick()
+  assert.deepEqual(f.sent, ["first", "first", "second"])
+  assert.equal(f.queue.get().length, 0)
+  f.queue.dispose()
+})
