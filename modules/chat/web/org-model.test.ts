@@ -1,0 +1,186 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import {
+  type Agency,
+  deleteConsequence,
+  emptyManager,
+  errorText,
+  kindOf,
+  openManagerOn,
+  orgFailure,
+  outsideScope,
+  resolveManager,
+  scopeMembers,
+  scopeName,
+  windowScope,
+  withLeadFirst,
+  withMember,
+  withoutMember,
+} from "./org-model.ts"
+
+const agencies: Agency[] = [
+  {
+    id: "agy_demo",
+    name: "Demo Studio",
+    divisions: [
+      {
+        id: "div_eng",
+        name: "Engineering",
+        members: ["solo"],
+        cells: [
+          { id: "cel_build", name: "Build", lead: "builder", members: ["builder", "worker3", "reviewer"] },
+          { id: "cel_release", name: "Release cell", members: ["release"] },
+        ],
+      },
+    ],
+  },
+  { id: "agy_me", name: "Personal", divisions: [] },
+]
+const every = ["builder", "worker3", "reviewer", "release", "solo", "stray"]
+
+test("a 404, 405 or 501 means the host has no structure; anything else is a failure to retry", () => {
+  for (const status of [404, 405, 501]) assert.equal(orgFailure({ status }), "unsupported")
+  for (const status of [500, 502, 503, 401, 400]) assert.equal(orgFailure({ status }), "error")
+  assert.equal(orgFailure(new TypeError("Failed to fetch")), "error")
+  assert.equal(orgFailure(null), "error")
+})
+
+test("the host's message is shown, else the error's", () => {
+  const err = Object.assign(new Error("500 Internal Server Error"), {
+    body: { code: "org_unavailable", message: "store unreadable" },
+  })
+  assert.equal(errorText(err), "store unreadable")
+  assert.equal(errorText(new Error("boom")), "boom")
+})
+
+test("a scope covers its members; unassigned is every agent in none; a gone scope covers all", () => {
+  assert.deepEqual([...(scopeMembers("cell:cel_build", agencies, every).ids ?? [])].sort(), [
+    "builder",
+    "reviewer",
+    "worker3",
+  ])
+  assert.equal(scopeMembers("cell:cel_build", agencies, every).lead, "builder")
+  assert.deepEqual([...(scopeMembers("division:div_eng", agencies, every).ids ?? [])].sort(), [
+    "builder",
+    "release",
+    "reviewer",
+    "solo",
+    "worker3",
+  ])
+  assert.deepEqual([...(scopeMembers("unassigned", agencies, every).ids ?? [])], ["stray"])
+  assert.equal(scopeMembers("all", agencies, every).ids, null)
+  assert.equal(scopeMembers("cell:gone", agencies, every).ids, null)
+  assert.equal(scopeName("cell:cel_build", agencies), "Build")
+  assert.equal(scopeName("cell:gone", agencies), "All agents")
+})
+
+test("the outside cue: only for an agent the picked scope leaves out", () => {
+  assert.equal(outsideScope("cell:cel_build", agencies, "release", "ready"), "Outside Build cell")
+  assert.equal(outsideScope("cell:cel_release", agencies, "builder", "ready"), "Outside Release cell")
+  assert.equal(outsideScope("division:div_eng", agencies, "stray", "ready"), "Outside Engineering division")
+  assert.equal(outsideScope("agency:agy_me", agencies, "builder", "ready"), "Outside Personal")
+  assert.equal(outsideScope("unassigned", agencies, "builder", "ready"), "Outside Unassigned")
+  // Inside, every agency, a scope that is gone, or before/without the structure: no cue.
+  assert.equal(outsideScope("cell:cel_build", agencies, "worker3", "ready"), undefined)
+  assert.equal(outsideScope("cell:cel_release", agencies, "release", "ready"), undefined)
+  assert.equal(outsideScope("all", agencies, "release", "ready"), undefined)
+  assert.equal(outsideScope("unassigned", agencies, "stray", "ready"), undefined)
+  assert.equal(outsideScope("cell:gone", agencies, "release", "ready"), undefined)
+  assert.equal(outsideScope("cell:cel_build", agencies, "release", "loading"), undefined)
+  assert.equal(outsideScope("cell:cel_build", [], "release", "unsupported"), undefined)
+  // A failed reload keeps the last structure, so the cue stays truthful.
+  assert.equal(outsideScope("cell:cel_build", agencies, "release", "error"), "Outside Build cell")
+  // Membership only: a worker inside the cell is inside whatever kinds are shown.
+  assert.equal(kindOf("worker"), "worker")
+  assert.equal(outsideScope("cell:cel_build", agencies, "worker3", "ready"), undefined)
+})
+
+const s = (seat: string) => ({ seat })
+const ids = (o: { lead?: { seat: string }; pinned: { seat: string }[]; rest: { seat: string }[] }) => [
+  o.lead?.seat ?? "-",
+  o.pinned.map((x) => x.seat).join(","),
+  o.rest.map((x) => x.seat).join(","),
+]
+
+test("the cell's lead is first: a non-lead pinned, the lead pinned after another, the lead unpinned", () => {
+  const recent = new Set<string>()
+  // A non-lead is pinned, the lead is not.
+  assert.deepEqual(
+    ids(withLeadFirst({ pinned: [s("worker3")], rest: [s("reviewer"), s("builder")], recent }, "builder")),
+    ["builder", "worker3", "reviewer"],
+  )
+  // The lead is pinned after another member: lifted out of the pins, the other pin keeps its place.
+  assert.deepEqual(
+    ids(withLeadFirst({ pinned: [s("reviewer"), s("builder")], rest: [s("worker3")], recent }, "builder")),
+    ["builder", "reviewer", "worker3"],
+  )
+  // Nothing pinned: the lead ahead of recent and alphabetical order, which otherwise stands.
+  assert.deepEqual(
+    ids(withLeadFirst({ pinned: [], rest: [s("worker3"), s("builder"), s("reviewer")], recent }, "builder")),
+    ["builder", "", "worker3,reviewer"],
+  )
+  // No lead, or a lead the roster does not list (a kind filter hides it): order unchanged, no exception.
+  const plain = { pinned: [s("a")], rest: [s("b")], recent }
+  assert.deepEqual(ids(withLeadFirst(plain, undefined)), ["-", "a", "b"])
+  assert.deepEqual(ids(withLeadFirst(plain, "builder")), ["-", "a", "b"])
+})
+
+test("a window keeps its own scope; one that never picked keeps the default it opened with", () => {
+  assert.equal(windowScope("cell:cel_build", "all"), "cell:cel_build")
+  assert.equal(windowScope(undefined, "division:div_eng"), "division:div_eng")
+  assert.equal(windowScope(undefined, undefined), "all")
+  assert.equal(windowScope("nonsense", "all"), "all")
+  assert.equal(windowScope(42, "unassigned"), "unassigned")
+})
+
+test("opening the manager keeps the selection in the same agency, list in front; another agency starts clean", () => {
+  const open = {
+    ...emptyManager("agy_demo"),
+    picked: "cell:cel_build",
+    listing: false,
+    names: { "cell:cel_build": "Bui" },
+  }
+  assert.deepEqual(openManagerOn(open, "agy_demo"), { ...open, listing: true })
+  assert.deepEqual(openManagerOn(open, undefined), { ...open, listing: true })
+  assert.deepEqual(openManagerOn(open, "agy_me"), emptyManager("agy_me"))
+})
+
+test("the manager resolves what is picked, and says when it has gone", () => {
+  const cell = resolveManager({ ...emptyManager("agy_demo"), picked: "cell:cel_build" }, agencies)
+  assert.equal(cell.target?.level, "cell")
+  assert.equal(cell.target?.path, "h/cells/cel_build")
+  assert.equal(cell.missing, false)
+  const division = resolveManager({ ...emptyManager("agy_demo"), picked: "division:div_eng" }, agencies)
+  assert.equal(division.target?.path, "h/divisions/div_eng")
+  const agency = resolveManager({ ...emptyManager("agy_demo"), picked: "agency:agy_demo" }, agencies)
+  assert.equal(agency.target?.path, "h/agencies/agy_demo")
+  const gone = resolveManager({ ...emptyManager("agy_demo"), picked: "cell:cel_gone" }, agencies)
+  assert.equal(gone.target, undefined)
+  assert.equal(gone.missing, true)
+  assert.equal(gone.agency?.id, "agy_demo")
+  assert.equal(resolveManager(emptyManager(), agencies).agency?.id, "agy_demo")
+})
+
+test("delete confirmations say what the host deletes, and that agents stay", () => {
+  const t = (picked: string) => {
+    const r = resolveManager({ ...emptyManager("agy_demo"), picked }, agencies).target
+    assert.ok(r)
+    return deleteConsequence(r)
+  }
+  assert.match(t("agency:agy_demo"), /Demo Studio, its 1 division and 2 cells\. The agents themselves are not deleted/)
+  assert.match(t("division:div_eng"), /Engineering and its 2 cells\. The agents themselves are not deleted/)
+  assert.match(t("cell:cel_build"), /Build from Engineering\. Its 3 agents stay on the seat host/)
+})
+
+test("members: the first agent in a leaderless cell leads; removing the lead clears it", () => {
+  const build = resolveManager({ ...emptyManager("agy_demo"), picked: "cell:cel_build" }, agencies).target
+  const release = resolveManager({ ...emptyManager("agy_demo"), picked: "cell:cel_release" }, agencies).target
+  const eng = resolveManager({ ...emptyManager("agy_demo"), picked: "division:div_eng" }, agencies).target
+  assert.ok(build && release && eng)
+  assert.deepEqual(withoutMember(build, "builder"), { members: ["worker3", "reviewer"], lead: "" })
+  assert.deepEqual(withoutMember(build, "worker3"), { members: ["builder", "reviewer"], lead: "builder" })
+  assert.deepEqual(withMember(build, "solo"), { members: ["builder", "worker3", "reviewer", "solo"] })
+  assert.deepEqual(withMember(release, "solo"), { members: ["release", "solo"] })
+  assert.deepEqual(withMember({ ...release, members: [] }, "solo"), { members: ["solo"], lead: "solo" })
+  assert.deepEqual(withoutMember(eng, "solo"), { members: [] })
+})

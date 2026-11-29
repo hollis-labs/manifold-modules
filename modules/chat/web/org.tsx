@@ -7,13 +7,16 @@
  *
  * The seat host keeps this structure (`h/agencies`), so every app that uses the host sees the
  * same one; what a roster shows and which kinds it hides belong to the app. A host without the
- * routes answers 404 and the roster behaves as it did before.
+ * routes answers 404 and the roster behaves exactly as it did before (no picker, no kinds).
  *
- * Everything here is drawn with registry components as they are: no sizes, colours or faces
- * are set at the call site.
+ * Picking a scope only filters the roster: the open conversation stays, whether or not its agent
+ * is in the scope (the owner's decision of 2026-11-29); its header then says it is outside.
+ *
+ * Everything here is drawn with registry components and type roles: no sizes, colours or faces
+ * are set at the call site. The data rules are in org-model.ts.
  */
-import { Icon, type ModuleAPI } from "@hollis-labs/surface-page/sdk"
-import { useCallback, useEffect, useState } from "react"
+import { type Desk, Icon, type ModuleAPI, setSetting, useSetting, type Win } from "@hollis-labs/surface-page/sdk"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -31,116 +34,249 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
+import { IconButton } from "@/components/ui/icon-button"
 import { Input } from "@/components/ui/input"
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item"
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item"
+import { MessageNotice } from "@/components/ui/message"
+import { SectionLabel } from "@/components/ui/section-label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Text } from "@/components/ui/text"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import {
+  type Agency,
+  agencyOf,
+  type Cell,
+  countOf,
+  type Division,
+  deleteConsequence,
+  emptyManager,
+  errorText,
+  inAgency,
+  inDivision,
+  KINDS,
+  type Kind,
+  kindOf,
+  type ManagerState,
+  type OrgStatus,
+  openManagerOn,
+  orgFailure,
+  outsideScope,
+  resolveManager,
+  type Scope,
+  scopeMembers,
+  scopeName,
+  type Target,
+  windowScope,
+  withLeadFirst,
+  withMember,
+  withoutMember,
+} from "./org-model"
 
-export type Kind = "lead" | "specialist" | "orchestrator" | "reviewer" | "worker"
+export { kindOf } from "./org-model"
 
-/** The kinds in the order a roster lists them, with the word for one and for several. */
-export const KINDS: { id: Kind; one: string; many: string; icon: string }[] = [
-  { id: "lead", one: "Lead", many: "Leads", icon: "crown" },
-  { id: "specialist", one: "Specialist", many: "Specialists", icon: "sparkles" },
-  { id: "orchestrator", one: "Orchestrator", many: "Orchestrators", icon: "workflow" },
-  { id: "reviewer", one: "Reviewer", many: "Reviewers", icon: "scan-eye" },
-  { id: "worker", one: "Worker", many: "Workers", icon: "hammer" },
-]
-
-export const kindOf = (k?: string): Kind => (KINDS.some((x) => x.id === k) ? (k as Kind) : "specialist")
-
-export interface Cell {
-  id: string
-  name: string
-  lead?: string
-  members: string[]
-}
-
-export interface Division {
-  id: string
-  name: string
-  /** Agents that sit in the division itself, in no cell. */
-  members: string[]
-  cells: Cell[]
-}
-
-export interface Agency {
-  id: string
-  name: string
-  divisions: Division[]
-}
-
-/** What the roster shows: everything, one agency, one division, one cell, or agents in none. */
-export type Scope = "all" | "unassigned" | `agency:${string}` | `division:${string}` | `cell:${string}`
-
-const idOf = (scope: Scope) => scope.slice(scope.indexOf(":") + 1)
-const inDivision = (d: Division) => [...d.members, ...d.cells.flatMap((c) => c.members)]
-const inAgency = (a: Agency) => a.divisions.flatMap(inDivision)
-
+/** The structure as the seat host has it, and whether it has one at all. */
 export function useOrg(api: ModuleAPI) {
   const [agencies, setAgencies] = useState<Agency[]>([])
-  const [supported, setSupported] = useState(true)
+  const [status, setStatus] = useState<OrgStatus>("loading")
+  const [error, setError] = useState("")
   const reload = useCallback(async () => {
     try {
-      const r = await api.get<{ agencies: Agency[] }>("h/agencies")
-      setAgencies(r.agencies ?? [])
-      setSupported(true)
-    } catch {
-      // A seat host without this structure: the roster shows everything, as before.
-      setAgencies([])
-      setSupported(false)
+      const r = await api.get<{ agencies?: Agency[] }>("h/agencies")
+      setAgencies(r?.agencies ?? [])
+      setStatus("ready")
+      setError("")
+    } catch (err) {
+      const failure = orgFailure(err)
+      setStatus(failure)
+      if (failure === "unsupported") {
+        // A seat host (or proxy) without the routes: the roster shows everything, as before.
+        setAgencies([])
+        setError("")
+      } else {
+        // The routes exist and failed: keep what was read last and say so; never an empty structure.
+        setError(errorText(err))
+      }
     }
   }, [api])
   useEffect(() => void reload(), [reload])
-  return { agencies, supported, reload }
+  return { agencies, status, error, reload }
 }
 
-/** The agency a scope is in, if any. */
-export function agencyOf(scope: Scope, agencies: Agency[]): Agency | undefined {
-  const id = idOf(scope)
-  if (scope.startsWith("agency:")) return agencies.find((a) => a.id === id)
-  if (scope.startsWith("division:")) return agencies.find((a) => a.divisions.some((d) => d.id === id))
-  if (scope.startsWith("cell:")) return agencies.find((a) => a.divisions.some((d) => d.cells.some((c) => c.id === id)))
-  return undefined
+interface OrgSeat {
+  seat: string
+  name: string
+  kind?: string
+  sessions: { state: string }[]
 }
 
-export function scopeName(scope: Scope, agencies: Agency[]): string {
-  if (scope === "unassigned") return "Unassigned"
-  const id = idOf(scope)
-  for (const a of agencies) {
-    if (scope === `agency:${a.id}`) return a.name
-    for (const d of a.divisions) {
-      if (scope === `division:${d.id}`) return d.name
-      const c = d.cells.find((x) => x.id === id && scope.startsWith("cell:"))
-      if (c) return c.name
-    }
+/**
+ * The roster's scope, kinds and manager for one chat window. The scope is the window's own
+ * (its args); a window that has never picked keeps the default it opened with, so a pick in one
+ * window never moves another. The last pick is saved as the default for new windows.
+ */
+export function useRosterOrg<T extends OrgSeat>(api: ModuleAPI, desk: Desk, win: Win, every: T[], shown: T[]) {
+  const { agencies, status, error, reload } = useOrg(api)
+  const saved = useSetting<string>("chat.roster_scope")
+  const [startedWith] = useState(() => saved)
+  const scope = windowScope(win.args?.scope, startedWith)
+  const pickScope = (next: Scope) => {
+    void desk.setArgs(win.id, { ...(win.args ?? {}), scope: next })
+    void setSetting("chat.roster_scope", next)
   }
-  return "All agents"
+  // Without the structure nothing is filtered: no scope and no kinds, as before.
+  const supported = status === "ready" || status === "error"
+  const members = supported
+    ? scopeMembers(
+        scope,
+        agencies,
+        every.map((s) => s.seat),
+      )
+    : { ids: null, lead: undefined }
+  const inScope = members.ids ? shown.filter((s) => members.ids?.has(s.seat)) : shown
+
+  // Which kinds show. A kind that is off is counted and can be shown for this window; an agent
+  // that is waiting on the owner always shows, whatever its kind: hiding never hides a question.
+  const kindsSetting = useSetting<string>("chat.hidden_kinds") ?? "worker"
+  const kindsOff = supported
+    ? kindsSetting
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k): k is Kind => KINDS.some((x) => x.id === k))
+    : []
+  const [revealed, setRevealed] = useState(false)
+  const toggleKind = (kind: Kind) =>
+    void setSetting(
+      "chat.hidden_kinds",
+      (kindsOff.includes(kind) ? kindsOff.filter((k) => k !== kind) : [...kindsOff, kind]).join(","),
+    )
+  const waitsOnOwner = (s: T) => s.sessions.some((x) => x.state === "waiting")
+  const kindCounts = Object.fromEntries(
+    KINDS.map((k) => [k.id, inScope.filter((s) => kindOf(s.kind) === k.id).length]),
+  ) as Record<Kind, number>
+  const offNow = inScope.filter((s) => kindsOff.includes(kindOf(s.kind)) && !waitsOnOwner(s))
+  const listed = revealed ? inScope : inScope.filter((s) => !offNow.includes(s))
+
+  // The manager's selection and unsaved input live here, above the window's wide and narrow
+  // layouts, so a resize that remounts the manager keeps them.
+  const [managing, setManaging] = useState(false)
+  const [manager, setManager] = useState<ManagerState>(() => emptyManager())
+  const managerFrom = useRef<"roster" | "thread">("thread")
+  const openManager = (from: "roster" | "thread") => {
+    managerFrom.current = from
+    setManager((m) => openManagerOn(m, agencyOf(scope, agencies)?.id ?? (m.agencyId || agencies[0]?.id)))
+    setManaging(true)
+  }
+  /** Closes the manager; says whether the window goes back to the roster or the conversation. */
+  const closeManager = () => {
+    setManaging(false)
+    return managerFrom.current
+  }
+
+  return {
+    agencies,
+    status,
+    error,
+    reload,
+    supported,
+    scope,
+    pickScope,
+    lead: members.lead,
+    inScope,
+    listed,
+    kindsOff,
+    kindCounts,
+    toggleKind,
+    offNow,
+    revealed,
+    setRevealed,
+    /** Orders a roster with the cell's lead first. */
+    leadFirst: <S extends { seat: string }>(o: { pinned: S[]; rest: S[]; recent: Set<string> }) =>
+      withLeadFirst(o, members.lead),
+    /** "Outside Build cell" for a conversation whose agent the scope leaves out. */
+    outside: (seat: string | undefined) => outsideScope(scope, agencies, seat ?? "", status),
+    managing,
+    manager,
+    setManager,
+    openManager,
+    closeManager,
+  }
 }
 
-/** The seat ids a scope covers and its lead, or null when it covers every agent. */
-export function scopeMembers(
-  scope: Scope,
-  agencies: Agency[],
-  every: string[],
-): { ids: Set<string> | null; lead?: string } {
-  if (scope === "all") return { ids: null }
-  if (scope === "unassigned") {
-    const placed = new Set(agencies.flatMap(inAgency))
-    return { ids: new Set(every.filter((s) => !placed.has(s))) }
-  }
-  const id = idOf(scope)
-  for (const a of agencies) {
-    if (scope === `agency:${a.id}`) return { ids: new Set(inAgency(a)) }
-    for (const d of a.divisions) {
-      if (scope === `division:${d.id}`) return { ids: new Set(inDivision(d)) }
-      const c = d.cells.find((x) => x.id === id && scope.startsWith("cell:"))
-      if (c) return { ids: new Set(c.members), lead: c.lead }
-    }
-  }
-  return { ids: null }
+export type RosterOrg = ReturnType<typeof useRosterOrg>
+
+/** "6 workers hidden · 2 running": what the kinds that are off are doing, in one line. */
+function hiddenLine(off: OrgSeat[]): string {
+  const kinds = KINDS.filter((k) => off.some((s) => kindOf(s.kind) === k.id))
+  const what =
+    kinds.length === 1
+      ? `${off.length} ${(off.length === 1 ? kinds[0]?.one : kinds[0]?.many)?.toLowerCase()}`
+      : `${off.length} agents`
+  const running = off.filter((s) => s.sessions.some((x) => x.state === "running" || x.state === "starting")).length
+  return `${what} hidden${running ? ` · ${running} running` : ""}`
+}
+
+/** The roster header's controls when the host has a structure: the scope picker and the kinds. */
+export function RosterScopeControls({ org, host, onManage }: { org: RosterOrg; host: string; onManage: () => void }) {
+  return (
+    <>
+      <ScopePicker scope={org.scope} agencies={org.agencies} host={host} onPick={org.pickScope} onManage={onManage} />
+      <KindFilter hidden={org.kindsOff} counts={org.kindCounts} onToggle={org.toggleKind} />
+    </>
+  )
+}
+
+/** What the roster says about the structure: a failed read, an empty scope, the hidden kinds. */
+export function RosterOrgNotes({
+  org,
+  hasSeats,
+  onManage,
+}: {
+  org: RosterOrg
+  hasSeats: boolean
+  onManage: () => void
+}) {
+  return (
+    <>
+      {org.status === "error" && hasSeats && (
+        <div className="flex items-center gap-2 px-2 py-1" role="alert">
+          <MessageNotice tone="error" className="min-w-0 flex-1">
+            Could not read the agencies: {org.error}
+          </MessageNotice>
+          <Button variant="outline" size="xs" onClick={() => void org.reload()}>
+            Retry
+          </Button>
+        </div>
+      )}
+      {org.supported && hasSeats && org.inScope.length === 0 && (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>No agents here</EmptyTitle>
+            <EmptyDescription>
+              {org.scope === "unassigned" ? "Every agent has a place in an agency." : "Nothing is assigned here yet."}
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="outline" size="sm" onClick={onManage}>
+              Manage divisions and cells
+            </Button>
+          </EmptyContent>
+        </Empty>
+      )}
+      {org.offNow.length > 0 && (
+        <Button
+          variant="ghost"
+          size="xs"
+          className="mt-1 min-w-0 max-w-full justify-start"
+          onClick={() => org.setRevealed((v) => !v)}
+        >
+          <Icon name={org.revealed ? "eye-off" : "eye"} />
+          <span className="min-w-0 truncate">{org.revealed ? "Hide them again" : hiddenLine(org.offNow)}</span>
+        </Button>
+      )}
+    </>
+  )
 }
 
 /** The roster header's picker: which agency, division or cell the roster shows. */
@@ -167,6 +303,7 @@ export function ScopePicker({
             variant="ghost"
             size="xs"
             className="min-w-0 flex-1 justify-start"
+            data-scope-picker
             title={host ? `Seats on ${host}` : undefined}
           >
             <Icon name="users-round" />
@@ -188,7 +325,7 @@ export function ScopePicker({
                   <DropdownMenuItem key={a.id} onClick={() => onPick(`agency:${a.id}`)}>
                     {a.name}
                     <Badge variant="secondary" className="ml-auto">
-                      {new Set(inAgency(a)).size}
+                      {countOf(inAgency(a))}
                     </Badge>
                   </DropdownMenuItem>
                 ))}
@@ -209,7 +346,7 @@ export function ScopePicker({
               <DropdownMenuRadioItem value={`division:${d.id}`} closeOnClick>
                 All of {d.name}
                 <Badge variant="secondary" className="ml-auto">
-                  {new Set(inDivision(d)).size}
+                  {countOf(inDivision(d))}
                 </Badge>
               </DropdownMenuRadioItem>
               {d.cells.map((c) => (
@@ -258,7 +395,7 @@ export function KindFilter({
             <DropdownMenuTrigger
               render={
                 <Button
-                  variant="ghost"
+                  variant="chrome-icon"
                   size="icon-xs"
                   aria-label={off ? `Kinds shown: ${KINDS.length - off} of ${KINDS.length}` : "Kinds shown: all"}
                 >
@@ -268,7 +405,9 @@ export function KindFilter({
             />
           }
         />
-        <TooltipContent side="bottom">Show kinds of agent</TooltipContent>
+        <TooltipContent side="bottom" density="compact">
+          Show kinds of agent
+        </TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="min-w-48">
         <DropdownMenuGroup>
@@ -300,7 +439,9 @@ async function patch(api: ModuleAPI, path: string, body: unknown) {
     body: JSON.stringify(body),
   })
   if (!res.ok)
-    throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message || `${res.status}`)
+    throw new Error(
+      ((await res.json().catch(() => ({}))) as { message?: string }).message || `${res.status} ${res.statusText}`,
+    )
 }
 
 interface Agent {
@@ -310,367 +451,660 @@ interface Agent {
 }
 
 const enc = encodeURIComponent
+/** Below this width of its own the manager shows the list or one object, not both. */
+const MANAGER_NARROW_PX = 600
 
 /**
- * The structure, managed in the chat window: one agency's divisions and cells on the left, the
- * picked division or cell on the right. It takes the conversation's place while it is open; the
- * roster stays, so a change shows at once.
+ * The structure, managed in the chat window, in the conversation's place while it is open; the
+ * roster stays beside it at wide widths, so a change shows at once. Wide: the agency's divisions
+ * and cells on the left, the picked object on the right. Narrow (its own width, not the
+ * viewport's): the list, then the picked object over the whole width with a Back to the list.
+ *
+ * Its selection and unsaved input are the caller's (`state`), so a resize keeps them. Nothing is
+ * saved by a resize: a name is saved by Save or Enter only.
  */
 export function OrgManager({
   api,
+  desk,
   agencies,
+  status,
+  error: loadError,
   agents,
-  start,
+  state,
+  setState,
   onChanged,
   onClose,
   onShow,
 }: {
   api: ModuleAPI
+  desk: Desk
   agencies: Agency[]
+  status: OrgStatus
+  error: string
   agents: Agent[]
-  /** The agency to open on (the one the roster is showing). */
-  start?: string
+  state: ManagerState
+  setState: (fn: (s: ManagerState) => ManagerState) => void
   onChanged: () => Promise<void>
   onClose: () => void
   onShow: (scope: Scope) => void
 }) {
-  const [agencyId, setAgencyId] = useState(start ?? agencies[0]?.id ?? "")
-  const [picked, setPicked] = useState("") // "division:<id>" or "cell:<id>"
+  const root = useRef<HTMLDivElement>(null)
+  const [narrow, setNarrow] = useState(false)
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el) return
+    setNarrow(el.getBoundingClientRect().width < MANAGER_NARROW_PX)
+    const ro = new ResizeObserver(([entry]) => {
+      if (entry) setNarrow(entry.contentRect.width < MANAGER_NARROW_PX)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
   const [error, setError] = useState("")
-  const [newAgency, setNewAgency] = useState("")
-  const [newDivision, setNewDivision] = useState("")
+  const [busy, setBusy] = useState(false)
   const act = async (fn: () => Promise<unknown>) => {
     setError("")
+    setBusy(true)
     try {
       await fn()
       await onChanged()
+      return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorText(err))
+      return false
+    } finally {
+      setBusy(false)
     }
   }
-  const agency = agencies.find((a) => a.id === agencyId) ?? agencies[0]
-  const division = agency?.divisions.find(
-    (d) => picked === `division:${d.id}` || d.cells.some((c) => picked === `cell:${c.id}`),
-  )
-  const cell = division?.cells.find((c) => picked === `cell:${c.id}`)
-  const target = cell
-    ? { path: `h/cells/${enc(cell.id)}`, name: cell.name, members: cell.members, lead: cell.lead, isCell: true }
-    : division && picked === `division:${division.id}`
-      ? {
-          path: `h/divisions/${enc(division.id)}`,
-          name: division.name,
-          members: division.members,
-          lead: undefined,
-          isCell: false,
-        }
-      : undefined
+  const set = (next: Partial<ManagerState>) => setState((s) => ({ ...s, ...next }))
+
+  const { agency, target, missing } = resolveManager(state, agencies)
+  const showDetail = !!state.picked && (!narrow || !state.listing)
+  const showList = !narrow || !showDetail
+
+  // Focus follows the step: into the detail after a pick, back to the picked row after Back.
+  const focusNext = useRef<"" | "detail" | "list">("")
+  useEffect(() => {
+    const want = focusNext.current
+    if (!want || !narrow) return
+    focusNext.current = ""
+    const sel = want === "list" ? `[data-org-pick="${CSS.escape(state.picked)}"]` : "[data-org-back]"
+    root.current?.querySelector<HTMLElement>(sel)?.focus()
+  })
+  // Opened from a menu whose trigger is no longer on screen (a slim window): focus comes inside.
+  useEffect(() => {
+    requestAnimationFrame(() => {
+      const el = root.current
+      const now = document.activeElement
+      if (!el || el.contains(now) || (now?.isConnected && now.matches("button, input, textarea, [role=combobox]")))
+        return
+      for (const sel of [
+        "[data-org-back]",
+        '[data-org-pick][aria-pressed="true"]',
+        '[aria-label="Agency"]',
+        '[aria-label="Close the manager"]',
+      ]) {
+        const target = el.querySelector<HTMLElement>(sel)
+        if (target) return target.focus()
+      }
+    })
+  }, [])
+  const pick = (picked: string) => {
+    focusNext.current = "detail"
+    set({ picked, listing: false })
+  }
+  const back = () => {
+    focusNext.current = "list"
+    set({ listing: true })
+  }
+
   const name = (seat: string) => agents.find((a) => a.seat === seat)?.name ?? seat
   const kind = (seat: string) => KINDS.find((k) => k.id === agents.find((a) => a.seat === seat)?.kind)
-  const outside = target ? agents.filter((a) => !target.members.includes(a.seat)) : []
 
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
-        <Icon name="building" size={16} />
-        <span className="flex-1 font-semibold">Agencies, divisions and cells</span>
-        <Button variant="ghost" size="icon-xs" aria-label="Close" title="Close" onClick={onClose}>
-          <Icon name="x" />
+  const header = (
+    <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
+      {narrow && showDetail ? (
+        <Button variant="ghost" size="xs" data-org-back onClick={back}>
+          <Icon name="chevron-left" />
+          {agency ? `Back to ${agency.name}` : "Back"}
         </Button>
-      </header>
-      {error && <p className="border-b border-border px-3 py-1 text-xs text-destructive">{error}</p>}
-      <div className="flex min-h-0 flex-1">
-        <div className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-r border-border p-3">
-          {agencies.length === 0 ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>No agencies yet</EmptyTitle>
-                <EmptyDescription>
-                  An agency is who the work is for: a company, your personal work, a client. It has divisions, and a
-                  division has cells.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <Select
-              value={agency?.id ?? ""}
-              items={agencies.map((a) => ({ value: a.id, label: a.name }))}
-              onValueChange={(v) => {
-                setAgencyId(String(v))
-                setPicked("")
+      ) : (
+        <>
+          <Icon name="building" size={14} />
+          <Text variant="title" className="min-w-0 flex-1 truncate">
+            Agencies, divisions and cells
+          </Text>
+        </>
+      )}
+      <IconButton
+        size="icon-xs"
+        className="ml-auto"
+        label="Close the manager"
+        icon={<Icon name="x" />}
+        onClick={onClose}
+      />
+    </header>
+  )
+
+  const list = (
+    <div
+      className={`flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-3 ${narrow ? "flex-1" : "w-72 shrink-0 border-r border-border"}`}
+    >
+      {agencies.length === 0 ? (
+        status === "error" ? (
+          <div className="flex flex-col items-start gap-2" role="alert">
+            <MessageNotice tone="error">Could not read the agencies: {loadError}</MessageNotice>
+            <Button variant="outline" size="sm" onClick={() => void onChanged()}>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>No agencies yet</EmptyTitle>
+              <EmptyDescription>
+                An agency is who the work is for: a company, your personal work, a client. It has divisions, and a
+                division has cells.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )
+      ) : (
+        <Select
+          value={agency?.id ?? ""}
+          items={agencies.map((a) => ({ value: a.id, label: a.name }))}
+          onValueChange={(v) => setState((s) => ({ ...emptyManager(String(v)), newAgency: s.newAgency }))}
+        >
+          <SelectTrigger aria-label="Agency">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {agencies.map((a) => (
+              <SelectItem key={a.id} value={a.id}>
+                {a.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+      {agency && (
+        <ItemGroup density="dense">
+          <PickRow
+            id={`agency:${agency.id}`}
+            picked={state.picked}
+            icon="building"
+            title={`About ${agency.name}`}
+            description={`${plural(agency.divisions.length, "division", "divisions")} · ${plural(countOf(inAgency(agency)), "agent", "agents")}`}
+            onPick={pick}
+          />
+        </ItemGroup>
+      )}
+      {agency?.divisions.length === 0 && (
+        <Text variant="chrome" tone="muted">
+          No divisions in {agency.name} yet.
+        </Text>
+      )}
+      {agency?.divisions.map((d) => (
+        <ItemGroup key={d.id} density="dense">
+          <PickRow
+            id={`division:${d.id}`}
+            picked={state.picked}
+            icon="folder"
+            title={d.name}
+            description={`${plural(d.cells.length, "cell", "cells")} · ${plural(countOf(inDivision(d)), "agent", "agents")}`}
+            onPick={pick}
+          />
+          {d.cells.map((c) => (
+            <PickRow
+              key={c.id}
+              id={`cell:${c.id}`}
+              picked={state.picked}
+              icon="users-round"
+              title={c.name}
+              description={`${c.lead ? `Lead: ${name(c.lead)}` : "No lead"} · ${plural(c.members.length, "agent", "agents")}`}
+              onPick={pick}
+              nested
+            />
+          ))}
+        </ItemGroup>
+      ))}
+      {agency && (
+        <AddForm
+          label={`New division in ${agency.name}`}
+          placeholder="New division…"
+          value={state.newDivision}
+          disabled={busy}
+          onChange={(v) => set({ newDivision: v })}
+          onAdd={(n) =>
+            act(async () => {
+              await api.post(`h/agencies/${enc(agency.id)}/divisions`, { name: n })
+              set({ newDivision: "" })
+            })
+          }
+        />
+      )}
+      <AddForm
+        label="New agency name"
+        placeholder="New agency…"
+        value={state.newAgency}
+        disabled={busy}
+        onChange={(v) => set({ newAgency: v })}
+        onAdd={(n) =>
+          act(async () => {
+            const a = await api.post<Agency>("h/agencies", { name: n })
+            setState((s) => ({ ...emptyManager(a?.id || s.agencyId), newDivision: s.newDivision }))
+          })
+        }
+      />
+    </div>
+  )
+
+  const detail = (
+    <div data-org-detail className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+      {!state.picked && (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>{agency?.divisions.length ? "Pick a division or a cell" : "Start with a division"}</EmptyTitle>
+            <EmptyDescription>
+              {agency?.divisions.length
+                ? "Its agents are set here. The roster can then show just that division or cell."
+                : "Name a division, then add cells to it, or put agents straight into it."}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+      {state.picked && missing && status !== "loading" && (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>This is no longer here</EmptyTitle>
+            <EmptyDescription>It was deleted on the seat host. Pick another from the list.</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                focusNext.current = "list"
+                set({ picked: "", listing: true })
               }}
             >
-              <SelectTrigger aria-label="Agency">
-                <SelectValue />
+              Back to the list
+            </Button>
+          </EmptyContent>
+        </Empty>
+      )}
+      {target && (
+        <Editor
+          key={state.picked}
+          api={api}
+          desk={desk}
+          target={target}
+          draft={state.names[state.picked]}
+          setDraft={(v) =>
+            setState((s) => {
+              const names = { ...s.names }
+              if (v === undefined) delete names[s.picked]
+              else names[s.picked] = v
+              return { ...s, names }
+            })
+          }
+          newCell={state.newCell}
+          setNewCell={(v) => set({ newCell: v })}
+          agents={agents}
+          name={name}
+          kind={kind}
+          busy={busy}
+          act={act}
+          onPick={pick}
+          onShow={onShow}
+          onDeleted={() => {
+            focusNext.current = "list"
+            set({ picked: "", listing: true })
+          }}
+        />
+      )}
+    </div>
+  )
+
+  return (
+    <div ref={root} className="flex h-full min-h-0 min-w-0 flex-col">
+      {header}
+      {error && (
+        <div className="border-b border-border px-3 py-1" role="alert">
+          <MessageNotice tone="error">{error}</MessageNotice>
+        </div>
+      )}
+      <div className="flex min-h-0 min-w-0 flex-1">
+        {showList && list}
+        {(showDetail || !narrow) && detail}
+      </div>
+    </div>
+  )
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** A division, cell or agency in the manager's list. */
+function PickRow({
+  id,
+  picked,
+  icon,
+  title,
+  description,
+  nested = false,
+  onPick,
+}: {
+  id: string
+  picked: string
+  icon: string
+  title: string
+  description: string
+  nested?: boolean
+  onPick: (id: string) => void
+}) {
+  return (
+    <Item
+      as="button"
+      size="dense"
+      selected={picked === id}
+      data-org-pick={id}
+      className={nested ? "pl-6" : undefined}
+      onClick={() => onPick(id)}
+    >
+      <ItemMedia variant="icon">
+        <Icon name={icon} />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{title}</ItemTitle>
+        <ItemDescription>{description}</ItemDescription>
+      </ItemContent>
+    </Item>
+  )
+}
+
+function AddForm({
+  label,
+  placeholder,
+  value,
+  disabled,
+  onChange,
+  onAdd,
+}: {
+  label: string
+  placeholder: string
+  value: string
+  disabled: boolean
+  onChange: (v: string) => void
+  onAdd: (name: string) => Promise<unknown>
+}) {
+  return (
+    <form
+      className="flex min-w-0 gap-1"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const n = value.trim()
+        if (n && !disabled) void onAdd(n)
+      }}
+    >
+      <Input
+        className="min-w-0 flex-1"
+        value={value}
+        aria-label={label}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <Button type="submit" variant="outline" disabled={disabled || !value.trim()}>
+        Add
+      </Button>
+    </form>
+  )
+}
+
+/** One agency, division or cell: its name, where the roster shows it, its agents, delete. */
+function Editor({
+  api,
+  desk,
+  target,
+  draft,
+  setDraft,
+  newCell,
+  setNewCell,
+  agents,
+  name,
+  kind,
+  busy,
+  act,
+  onPick,
+  onShow,
+  onDeleted,
+}: {
+  api: ModuleAPI
+  desk: Desk
+  target: Target
+  draft: string | undefined
+  setDraft: (v: string | undefined) => void
+  newCell: string
+  setNewCell: (v: string) => void
+  agents: Agent[]
+  name: (seat: string) => string
+  kind: (seat: string) => (typeof KINDS)[number] | undefined
+  busy: boolean
+  act: (fn: () => Promise<unknown>) => Promise<boolean>
+  onPick: (id: string) => void
+  onShow: (scope: Scope) => void
+  onDeleted: () => void
+}) {
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  const [deleting, setDeleting] = useState(false)
+  const value = draft ?? target.name
+  const changed = draft !== undefined && draft.trim() !== "" && draft.trim() !== target.name
+  const where =
+    target.level === "agency"
+      ? "Agency name"
+      : target.level === "division"
+        ? `Division name, in ${target.agency.name}`
+        : `Cell name, in ${target.division.name}`
+  const save = () => {
+    if (!changed || busy) return
+    const n = (draft ?? "").trim()
+    void act(async () => {
+      await patch(api, target.path, { name: n })
+      setDraft(undefined)
+    })
+  }
+  const remove = async () => {
+    if (deleting) return
+    setDeleting(true)
+    try {
+      const yes = await desk.confirm({
+        title: `Delete the ${target.level} ${target.name}?`,
+        message: deleteConsequence(target),
+        confirmLabel: `Delete ${target.level}`,
+        danger: true,
+      })
+      if (!yes) {
+        deleteButton.current?.focus()
+        return
+      }
+      if (await act(() => api.del(target.path))) onDeleted()
+      else deleteButton.current?.focus()
+    } finally {
+      setDeleting(false)
+    }
+  }
+  const members = target.level === "agency" ? [] : target.members
+  const outside = agents.filter((a) => !members.includes(a.seat))
+  const scope = `${target.level}:${target.id}` as Scope
+
+  return (
+    <>
+      <form
+        className="flex min-w-0 flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+      >
+        <Field className="min-w-0 flex-1 basis-48">
+          <FieldLabel htmlFor={`org-name-${target.level}-${target.id}`}>{where}</FieldLabel>
+          <Input
+            id={`org-name-${target.level}-${target.id}`}
+            value={value}
+            onChange={(e) => setDraft(e.target.value === target.name ? undefined : e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && draft !== undefined) {
+                e.stopPropagation()
+                setDraft(undefined)
+              }
+            }}
+          />
+        </Field>
+        <Button type="submit" variant="outline" disabled={busy || !changed}>
+          Save
+        </Button>
+      </form>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => onShow(scope)}>
+          <Icon name="eye" /> Show in roster
+        </Button>
+        <Button ref={deleteButton} variant="ghost" size="sm" disabled={busy || deleting} onClick={() => void remove()}>
+          <Icon name="trash" /> Delete {target.level}
+        </Button>
+      </div>
+      {target.level === "agency" ? (
+        <div className="flex min-w-0 flex-col gap-2">
+          <SectionLabel>Divisions ({target.agency.divisions.length})</SectionLabel>
+          {target.agency.divisions.length === 0 ? (
+            <Text variant="chrome" tone="muted">
+              No divisions yet. Add one from the list.
+            </Text>
+          ) : (
+            <ItemGroup density="dense">
+              {target.agency.divisions.map((d: Division) => (
+                <PickRow
+                  key={d.id}
+                  id={`division:${d.id}`}
+                  picked=""
+                  icon="folder"
+                  title={d.name}
+                  description={plural(d.cells.length, "cell", "cells")}
+                  onPick={onPick}
+                />
+              ))}
+            </ItemGroup>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="flex min-w-0 flex-col gap-2">
+            <SectionLabel>
+              {target.level === "cell"
+                ? `Members (${members.length}). One of them leads.`
+                : `Agents in the division itself, in no cell (${members.length})`}
+            </SectionLabel>
+            {members.length === 0 && (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>
+                    {target.level === "cell" ? "No agents in this cell" : "No agents directly in this division"}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {target.level === "cell"
+                      ? "Add the first one below. It becomes the lead."
+                      : "A small division can hold its agents here and have no cells."}
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+            <ItemGroup density="dense">
+              {members.map((m) => (
+                <Item key={m} size="dense" variant="outline">
+                  <ItemMedia variant="icon">
+                    <Icon name={kind(m)?.icon ?? "bot"} />
+                  </ItemMedia>
+                  <ItemContent>
+                    <ItemTitle>
+                      {name(m)}
+                      {target.level === "cell" && target.lead === m && <Badge size="xs">Lead</Badge>}
+                    </ItemTitle>
+                    <ItemDescription>{kind(m)?.one ?? "Unknown agent"}</ItemDescription>
+                  </ItemContent>
+                  <div className="ml-auto flex shrink-0 items-center gap-1">
+                    {target.level === "cell" && target.lead !== m && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={busy}
+                        onClick={() => void act(() => patch(api, target.path, { lead: m }))}
+                      >
+                        Make lead
+                      </Button>
+                    )}
+                    <IconButton
+                      size="icon-xs"
+                      label={`Remove ${name(m)} from ${target.name}`}
+                      icon={<Icon name="x" />}
+                      disabled={busy}
+                      onClick={() => void act(() => patch(api, target.path, withoutMember(target, m)))}
+                    />
+                  </div>
+                </Item>
+              ))}
+            </ItemGroup>
+            <Select
+              key={members.join(",")}
+              items={outside.map((a) => ({ value: a.seat, label: a.name }))}
+              onValueChange={(v) => void act(() => patch(api, target.path, withMember(target, String(v))))}
+            >
+              <SelectTrigger aria-label={`Add an agent to ${target.name}`} disabled={busy || outside.length === 0}>
+                <SelectValue placeholder={outside.length ? "Add an agent…" : "Every agent is here already"} />
               </SelectTrigger>
               <SelectContent>
-                {agencies.map((a) => (
-                  <SelectItem key={a.id} value={a.id}>
-                    {a.name}
+                {outside.map((a) => (
+                  <SelectItem key={a.seat} value={a.seat}>
+                    {a.name} · {KINDS.find((k) => k.id === a.kind)?.one}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          )}
-          {agency?.divisions.length === 0 && (
-            <p className="text-xs text-muted-foreground">No divisions in {agency.name} yet.</p>
-          )}
-          {agency?.divisions.map((d) => (
-            <ItemGroup key={d.id}>
-              <Item
-                size="xs"
-                variant={picked === `division:${d.id}` ? "muted" : "default"}
-                render={<a href={`#${d.id}`} />}
-                aria-current={picked === `division:${d.id}`}
-                onClick={(e) => {
-                  e.preventDefault()
-                  setPicked(`division:${d.id}`)
-                }}
-              >
-                <ItemMedia variant="icon">
-                  <Icon name="folder" />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>{d.name}</ItemTitle>
-                  <ItemDescription>
-                    {d.cells.length} {d.cells.length === 1 ? "cell" : "cells"} · {new Set(inDivision(d)).size}{" "}
-                    {new Set(inDivision(d)).size === 1 ? "agent" : "agents"}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={`New cell in ${d.name}`}
-                    title="New cell"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      void act(async () => {
-                        const c = await api.post<Cell>(`h/divisions/${enc(d.id)}/cells`, { name: "New cell" })
-                        setPicked(`cell:${c.id}`)
-                      })
-                    }}
-                  >
-                    <Icon name="plus" />
-                  </Button>
-                </ItemActions>
-              </Item>
-              {d.cells.map((c) => (
-                <Item
-                  key={c.id}
-                  size="xs"
-                  variant={picked === `cell:${c.id}` ? "muted" : "default"}
-                  render={<a href={`#${c.id}`} />}
-                  aria-current={picked === `cell:${c.id}`}
-                  onClick={(e) => {
-                    e.preventDefault()
-                    setPicked(`cell:${c.id}`)
-                  }}
-                >
-                  <ItemMedia variant="icon">
-                    <Icon name="users-round" />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>{c.name}</ItemTitle>
-                    <ItemDescription>
-                      {c.lead ? `Lead: ${name(c.lead)}` : "No lead"} · {c.members.length}{" "}
-                      {c.members.length === 1 ? "agent" : "agents"}
-                    </ItemDescription>
-                  </ItemContent>
-                </Item>
-              ))}
-            </ItemGroup>
-          ))}
-          {agency && (
-            <form
-              className="flex gap-1"
-              onSubmit={(e) => {
-                e.preventDefault()
-                const n = newDivision.trim()
-                if (!n) return
-                setNewDivision("")
-                void act(() => api.post(`h/agencies/${enc(agency.id)}/divisions`, { name: n }))
-              }}
-            >
-              <Input
-                value={newDivision}
-                aria-label={`New division in ${agency.name}`}
-                placeholder="New division…"
-                onChange={(e) => setNewDivision(e.target.value)}
-              />
-              <Button type="submit" variant="outline" disabled={!newDivision.trim()}>
-                Add
-              </Button>
-            </form>
-          )}
-          <form
-            className="flex gap-1"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const n = newAgency.trim()
-              if (!n) return
-              setNewAgency("")
-              void act(async () => {
-                const a = await api.post<Agency>("h/agencies", { name: n })
-                setAgencyId(a.id)
-                setPicked("")
-              })
-            }}
-          >
-            <Input
-              value={newAgency}
-              aria-label="New agency name"
-              placeholder="New agency…"
-              onChange={(e) => setNewAgency(e.target.value)}
-            />
-            <Button type="submit" variant="outline" disabled={!newAgency.trim()}>
-              Add
-            </Button>
-          </form>
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-          {!target && (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>
-                  {agency?.divisions.length ? "Pick a division or a cell" : "Start with a division"}
-                </EmptyTitle>
-                <EmptyDescription>
-                  {agency?.divisions.length
-                    ? "Its agents are set here. The roster can then show just that division or cell."
-                    : "Name a division on the left, then add cells to it, or put agents straight into it."}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
-          {target && division && agency && (
-            <>
-              <div className="flex items-end gap-2">
-                <Field className="min-w-0 flex-1">
-                  <FieldLabel htmlFor={`name-${picked}`}>
-                    {target.isCell ? `Cell name, in ${division.name}` : `Division name, in ${agency.name}`}
-                  </FieldLabel>
-                  <Input
-                    key={picked}
-                    id={`name-${picked}`}
-                    defaultValue={target.name}
-                    onBlur={(e) => {
-                      const n = e.target.value.trim()
-                      if (n && n !== target.name) void act(() => patch(api, target.path, { name: n }))
-                    }}
-                  />
-                </Field>
-                <Button variant="outline" onClick={() => onShow(picked as Scope)}>
-                  <Icon name="eye" /> Show in roster
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete ${target.name}`}
-                  title={target.isCell ? "Delete this cell" : "Delete this division"}
-                  onClick={() =>
-                    void act(async () => {
-                      await api.del(target.path)
-                      setPicked("")
-                    })
-                  }
-                >
-                  <Icon name="trash" />
-                </Button>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">
-                  {target.isCell
-                    ? `Members (${target.members.length}). One of them leads.`
-                    : `Agents in the division itself, in no cell (${target.members.length}).`}
-                </span>
-                {target.members.length === 0 && (
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyTitle>
-                        {target.isCell ? "No agents in this cell" : "No agents directly in this division"}
-                      </EmptyTitle>
-                      <EmptyDescription>
-                        {target.isCell
-                          ? "Add the first one below. It becomes the lead."
-                          : "A small division can hold its agents here and have no cells."}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                )}
-                <ItemGroup>
-                  {target.members.map((m) => (
-                    <Item key={m} size="xs" variant="outline">
-                      <ItemMedia variant="icon">
-                        <Icon name={kind(m)?.icon ?? "bot"} />
-                      </ItemMedia>
-                      <ItemContent>
-                        <ItemTitle>
-                          {name(m)}
-                          {target.lead === m && <Badge>Lead</Badge>}
-                        </ItemTitle>
-                        <ItemDescription>{kind(m)?.one ?? "Unknown agent"}</ItemDescription>
-                      </ItemContent>
-                      <ItemActions>
-                        {target.isCell && target.lead !== m && (
-                          <Button
-                            variant="ghost"
-                            size="xs"
-                            onClick={() => void act(() => patch(api, target.path, { lead: m }))}
-                          >
-                            Make lead
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={`Remove ${name(m)} from ${target.name}`}
-                          title="Remove"
-                          onClick={() =>
-                            void act(() =>
-                              patch(api, target.path, {
-                                members: target.members.filter((x) => x !== m),
-                                ...(target.isCell ? { lead: target.lead === m ? "" : target.lead } : {}),
-                              }),
-                            )
-                          }
-                        >
-                          <Icon name="x" />
-                        </Button>
-                      </ItemActions>
-                    </Item>
+          </div>
+          {target.level === "division" && (
+            <div className="flex min-w-0 flex-col gap-2">
+              <SectionLabel>Cells ({target.division.cells.length})</SectionLabel>
+              {target.division.cells.length > 0 && (
+                <ItemGroup density="dense">
+                  {target.division.cells.map((c: Cell) => (
+                    <PickRow
+                      key={c.id}
+                      id={`cell:${c.id}`}
+                      picked=""
+                      icon="users-round"
+                      title={c.name}
+                      description={`${c.lead ? `Lead: ${name(c.lead)}` : "No lead"} · ${plural(c.members.length, "agent", "agents")}`}
+                      onPick={onPick}
+                    />
                   ))}
                 </ItemGroup>
-              </div>
-              <div>
-                <Select
-                  key={target.members.join(",")}
-                  items={outside.map((a) => ({ value: a.seat, label: a.name }))}
-                  onValueChange={(v) =>
-                    void act(() =>
-                      patch(api, target.path, {
-                        members: [...target.members, String(v)],
-                        ...(target.isCell && !target.lead && target.members.length === 0 ? { lead: String(v) } : {}),
-                      }),
-                    )
-                  }
-                >
-                  <SelectTrigger aria-label={`Add an agent to ${target.name}`} disabled={outside.length === 0}>
-                    <SelectValue placeholder={outside.length ? "Add an agent…" : "Every agent is here already"} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {outside.map((a) => (
-                      <SelectItem key={a.seat} value={a.seat}>
-                        {a.name} · {KINDS.find((k) => k.id === a.kind)?.one}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </>
+              )}
+              <AddForm
+                label={`New cell in ${target.name}`}
+                placeholder="New cell…"
+                value={newCell}
+                disabled={busy}
+                onChange={setNewCell}
+                onAdd={(n) =>
+                  act(async () => {
+                    const c = await api.post<Cell>(`h/divisions/${enc(target.id)}/cells`, { name: n })
+                    setNewCell("")
+                    if (c?.id) onPick(`cell:${c.id}`)
+                  })
+                }
+              />
+            </div>
           )}
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+    </>
   )
 }
