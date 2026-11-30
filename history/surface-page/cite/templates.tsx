@@ -13,7 +13,8 @@ import { Badge } from "@/components/ui/badge"
 import { CiteStatus, type CiteTone } from "@/components/ui/cite-card"
 import { Markdown } from "@/components/ui/markdown"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { FORGE_COMMIT_KIND, FORGE_PR_KIND, type RefEntity, type RefIdentity } from "./core/index.ts"
+import { ARTIFACT_KIND, FORGE_COMMIT_KIND, FORGE_PR_KIND, type RefEntity, type RefIdentity } from "./core/index.ts"
+import { previewCode } from "./preview-code.ts"
 import type { CiteRecord } from "./store.ts"
 import { fenced } from "./structured.ts"
 
@@ -139,25 +140,32 @@ registerCiteTemplate("work.item", (_ref, entity) => {
   }
 })
 
-// 3. Files / Path: code excerpt or image thumbnail visual
+// 3. Files / Path and artifacts: the file's own preview (cited lines marked, or an image)
+
+/** The visual for a file's preview: its image, or its lines. */
+export function previewVisual(entity: RefEntity | undefined, alt: string): CiteVisual | undefined {
+  const p = entity?.preview
+  if (p?.kind === "image" && p.image) return { type: "thumbnail", src: p.image, alt }
+  if (p?.kind === "text" && p.lines?.length) return { type: "code", code: previewCode(p) }
+  return undefined
+}
+
 function pathTemplate(ref: RefIdentity, entity: RefEntity | undefined, record?: CiteRecord | null): CiteSlotData {
-  const text = record?.body ?? entity?.description ?? ""
-  const isImage = /\.(png|jpe?g|gif|webp|svg)$/i.test(ref.canonical)
   const isFolder = entity?.subtitle?.toLowerCase().startsWith("folder")
-  const codeLines = text.trim() ? text.trim().split("\n").slice(0, 4).join("\n") : ""
   return {
     lead: entity?.subtitle,
-    visual:
-      isImage && entity?.url
-        ? { type: "thumbnail", src: entity.url, alt: entity.title || ref.canonical }
-        : !isFolder && codeLines
-          ? { type: "code", code: codeLines }
-          : undefined,
+    visual: isFolder ? undefined : previewVisual(record ?? entity, entity?.title || ref.canonical),
     facts: entity?.fields,
-    excerpt: isFolder ? entity?.description : undefined,
+    excerpt: isFolder || !entity?.preview ? entity?.description : undefined,
   }
 }
 registerCiteTemplate("path", pathTemplate)
+registerCiteTemplate(ARTIFACT_KIND, (ref, entity, record) => ({
+  lead: entity?.subtitle,
+  visual: previewVisual(record ?? entity, entity?.title || ref.canonical),
+  facts: entity?.fields,
+  excerpt: entity?.preview ? undefined : entity?.description,
+}))
 registerCiteTemplate("path.relative", pathTemplate)
 
 // 4. Tether Agent: live state visual

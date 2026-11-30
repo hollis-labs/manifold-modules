@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -255,5 +256,44 @@ func TestStorageMachinePathsResolveThroughArtifacts(t *testing.T) {
 	got, _ = r.Resolve(ctx, h, []string{"/data/shared/work/x.md"})
 	if len(art.asked) != 0 || got["/data/shared/work/x.md"].Unavailable == nil {
 		t.Fatalf("a bare path on another machine went to the service: %v %+v", art.asked, got)
+	}
+}
+
+// A cited range comes back as a bounded preview with those lines marked, and the record shows
+// them numbered before the file; an image's preview is Files' raw route.
+func TestACitedRangeIsPreviewedAndMarked(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 60; i++ {
+		lines = append(lines, "line "+strconv.Itoa(i))
+	}
+	home := tree(t, map[string]string{"src/a.go": strings.Join(lines, "\n") + "\n", "img/shot.png": "\x89PNG", "short.md": "# Hi\n\nthere\n"})
+	t.Setenv("HOME", home.Path)
+	h := moduletest.Start(t, &mod{})
+	r := pathRef(t, h)
+	ctx := context.Background()
+	got, err := r.Resolve(ctx, h, []string{"~/src/a.go#L20-40", "~/src/a.go", "~/img/shot.png", "~/short.md#L3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := got["~/src/a.go#L20-40"].Preview
+	if p == nil || p.Start != 18 || p.Lines[0] != "line 18" || p.MarkStart != 20 || p.MarkEnd != 40 || len(p.Lines) != 2+12 || !p.Truncated {
+		t.Fatalf("cited range: %+v", p)
+	}
+	if p := got["~/src/a.go"].Preview; p == nil || p.Start != 1 || len(p.Lines) != 8 || p.MarkStart != 0 || !p.Truncated {
+		t.Fatalf("no range: %+v", p)
+	}
+	if p := got["~/img/shot.png"].Preview; p == nil || p.Kind != "image" || !strings.HasPrefix(p.Image, "/api/m/files/raw?") {
+		t.Fatalf("image: %+v", p)
+	}
+	if p := got["~/short.md#L3"].Preview; p == nil || p.Start != 1 || p.MarkStart != 3 || p.Truncated {
+		t.Fatalf("short file: %+v", p)
+	}
+	rec, err := r.Record(ctx, h, "~/src/a.go#L20-22")
+	if err != nil || !strings.Contains(rec.Body, "▌ 20  line 20") || !strings.Contains(rec.Body, "  23  line 23") || !strings.Contains(rec.Body, "**The file**") {
+		t.Fatalf("record: %v\n%s", err, rec.Body)
+	}
+	// The range is not part of the file: an out-of-range id is the same file.
+	if _, _, end := module.LineRange("~/a.md#L5-3"); end != 0 {
+		t.Fatal("a backwards range was read")
 	}
 }
