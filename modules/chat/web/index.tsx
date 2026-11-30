@@ -1709,7 +1709,10 @@ function Composer({
                 Take over
               </Button>
             ) : (
-              refusal && (
+              // A message the agent could not take now goes by itself when it finishes: a retry
+              // could only be refused again.
+              refusal &&
+              refusal.reason !== "unsupported" && (
                 <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
                   Retry
                 </Button>
