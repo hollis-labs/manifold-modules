@@ -55,9 +55,6 @@
       }
     },
     "modules/chat/web/index.tsx": {
-      "browser-storage": {
-        "localStorage": 3
-      },
       "component-restyle": {
         "Button:size-6": 1,
         "Button:text-left": 1,
