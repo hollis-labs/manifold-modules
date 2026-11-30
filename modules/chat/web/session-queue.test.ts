@@ -352,8 +352,9 @@ for (const locked of [true, false]) {
       t.accepted.map((s) => s.slice(2)),
       ["first", "second"],
     )
-    // Each run end is claimed by one tab, so the other never tries a turn the host would refuse.
-    assert.equal(t.attempts.length, 2, t.attempts.join(","))
+    // With Web Locks, the tab that waited sees the run end already used and never tries a turn
+    // the host would refuse. Without them, both may try; the host takes one.
+    if (locked) assert.equal(t.attempts.length, 2, t.attempts.join(","))
     assert.equal(a.get().length, 0)
     assert.equal(b.get().length, 0)
     assert.equal(t.ls.map.size, 0)
@@ -385,4 +386,80 @@ test("a message that could not be stored is kept in the page, not dropped by ano
   await q.flush()
   assert.deepEqual(sent, ["only in memory"])
   q.dispose()
+})
+
+test("with the input held by one tab, a quick reply's run end still sends the next message, once", async () => {
+  // The host gives the input to the tab whose turn it took, refuses other tabs (403) and a turn
+  // while a run goes (409), and the reply's run ends just after the POST is answered.
+  const ls = memoryStorage()
+  const at = { base: "/b", session: "s", historyRuns: 1 }
+  let chain = Promise.resolve<unknown>(undefined)
+  const locks = {
+    request: <T>(_: string, fn: () => Promise<T>) => {
+      const run = chain.then(fn)
+      chain = run.catch(() => undefined)
+      return run
+    },
+  }
+  let holder = ""
+  let running = false
+  let runs = 0
+  const accepted: string[] = []
+  const attempts: string[] = []
+  const ends = new Set<(run: string) => void>()
+  const endRun = () => {
+    running = false
+    const run = `run-${runs++}`
+    // The other tab hears it first.
+    for (const fn of [...ends].reverse()) fn(run)
+  }
+  const watchers = new Map<string, () => void>()
+  const tab = (name: string) =>
+    createSessionQueue(
+      {
+        send: async (text) => {
+          attempts.push(`${name}:${text}`)
+          await tick()
+          if ((holder && holder !== name) || running) return false
+          holder = name
+          running = true
+          accepted.push(text)
+          setTimeout(endRun, 15) // the reply ends its run just after the POST is answered
+          await tick()
+          return true
+        },
+        onRunEnd: (fn) => {
+          ends.add(fn)
+          return () => ends.delete(fn)
+        },
+        inputElsewhere: () => !!holder && holder !== name,
+      },
+      {
+        ...localQueueStorage(at, ls, locks),
+        save: (items) => {
+          const ok = localQueueStorage(at, ls, locks).save(items)
+          for (const [other, fn] of watchers) if (other !== name) fn()
+          return ok
+        },
+        watch: (fn) => {
+          watchers.set(name, fn)
+          return () => watchers.delete(name)
+        },
+      },
+      20,
+    )
+  const a = tab("A")
+  a.enqueue("first")
+  const b = tab("B")
+  a.enqueue("second")
+  holder = "A" // tab A typed last
+  running = true
+  endRun()
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepEqual(accepted, ["first", "second"])
+  assert.equal(a.get().length, 0)
+  assert.equal(b.get().length, 0)
+  assert.deepEqual(attempts, ["A:first", "A:second"])
+  a.dispose()
+  b.dispose()
 })
