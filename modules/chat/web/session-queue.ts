@@ -15,8 +15,12 @@ export function createSessionQueue(
   store: {
     send(text: string): Promise<boolean>
     onRunEnd(fn: (run: string) => void): () => void
+    /** Another window (maybe another tab) holds the input: let it send first. */
+    inputElsewhere?(): boolean
   },
   storage?: QueueStorage,
+  /** How long a tab without the input waits for the tab with it to send for a run end. */
+  deferMs = 1500,
 ) {
   let items: QueuedMessage[] = storage?.load() ?? []
   /** Ids this tab has seen kept: one missing from storage later was sent or removed elsewhere. */
@@ -70,6 +74,11 @@ export function createSessionQueue(
     sending = true
     let accepted = false
     try {
+      // Every tab hears a run end. The tab holding the input sends for it; another tab waits a
+      // moment, then sends only if none has (the input may be held in another browser, and
+      // then the refusal says so).
+      if (pendingRuns.size && store.inputElsewhere?.()) await new Promise((r) => setTimeout(r, deferMs))
+      if (disposed) return
       // One tab sends at a time; the next one re-reads the queue first.
       accepted = await exclusive(async () => {
         if (disposed) return false
@@ -81,10 +90,12 @@ export function createSessionQueue(
         if (pending !== undefined) {
           pendingRuns.delete(pending)
           // Another tab already sent for this run end.
-          if (storage?.claim && !storage.claim(pending)) return false
+          if (storage?.claimed?.(pending)) return false
         }
         const next = items[0]
         const ok = await store.send(next.text)
+        // Only a message the host took uses up the run end: a refused tab leaves it to another.
+        if (ok && pending !== undefined) storage?.claim?.(pending)
         if (ok) {
           items = items.filter((item) => item.id !== next.id)
           emit()

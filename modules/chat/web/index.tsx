@@ -264,7 +264,17 @@ function acquireRuntime(at: QueuedSession): SessionRuntime {
   const key = runtimeKey(at)
   return sessionRuntimes.acquire(key, () => {
     const store = createConversationStore({ base: at.base, agent: at.session, historyRuns: at.historyRuns })
-    const queue = createSessionQueue(store, localQueueStorage(at))
+    const queue = createSessionQueue(
+      {
+        send: (text) => store.send(text),
+        onRunEnd: store.onRunEnd,
+        inputElsewhere: () => {
+          const holder = store.get().holder
+          return !!holder && holder !== store.attachment()
+        },
+      },
+      localQueueStorage(at),
+    )
     // Once nothing is queued, a runtime no window holds can go.
     queue.subscribe(() => {
       if (!queue.get().length) queueMicrotask(() => sessionRuntimes.settle(key))
