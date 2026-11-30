@@ -298,7 +298,7 @@ function Section({ title, children, aside }: { title: string; children: ReactNod
   return (
     <section className="flex flex-col gap-2 border-b border-border px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="min-w-0 flex-1 text-sm font-semibold break-words">{title}</h3>
+        <h3 className="min-w-0 flex-1 basis-48 text-sm font-semibold break-words">{title}</h3>
         {aside}
       </div>
       {children}
@@ -439,18 +439,56 @@ function WorkbenchView({ win, desk, api }: ViewProps) {
   const [notice, setNotice] = useState("")
   const upload = useRef<HTMLInputElement>(null)
   const rootEl = useRef<HTMLDivElement>(null)
+  const libraryEl = useRef<HTMLUListElement>(null)
+  const libraryScroll = useRef(0)
   const [showLibrary, setShowLibrary] = useState(false)
+  const editorDirty = useRef(false)
+  const onDirtyChange = useCallback((value: boolean) => {
+    editorDirty.current = value
+  }, [])
 
   const library = () => {
     setShowLibrary(true)
     requestAnimationFrame(() => {
-      rootEl.current?.querySelector<HTMLElement>(`[data-agent-id="${CSS.escape(agentID)}"]`)?.focus()
+      if (libraryEl.current) libraryEl.current.scrollTop = libraryScroll.current
+      rootEl.current
+        ?.querySelector<HTMLElement>(`[data-agent-id="${CSS.escape(agentID)}"]`)
+        ?.focus({ preventScroll: true })
     })
   }
   const editor = () => {
+    if (libraryEl.current?.clientHeight) libraryScroll.current = libraryEl.current.scrollTop
     setShowLibrary(false)
     requestAnimationFrame(() => rootEl.current?.querySelector<HTMLElement>("[data-agent-heading]")?.focus())
   }
+
+  // Container queries can hide the focused pane without unmounting it. Move focus
+  // only in that case; a resize must not interrupt typing in a still-visible pane.
+  useEffect(() => {
+    const root = rootEl.current
+    if (!root) return
+    let lastFocused: HTMLElement | null = null
+    const remember = (event: FocusEvent) => {
+      lastFocused = event.target as HTMLElement
+    }
+    const observer = new ResizeObserver(() => {
+      const active = document.activeElement
+      const target = root.contains(active) ? active : active === document.body ? lastFocused : null
+      if (!(target instanceof HTMLElement) || !target.isConnected || target.getClientRects().length) return
+      const main = root.querySelector<HTMLElement>('main[aria-label="Agent editor"]')
+      const next = main?.getClientRects().length
+        ? main.querySelector<HTMLElement>("[data-agent-heading],button")
+        : (root.querySelector<HTMLElement>(`[data-agent-id="${CSS.escape(agentID)}"]`) ??
+          root.querySelector<HTMLElement>("aside button,aside input,aside a"))
+      next?.focus()
+    })
+    root.addEventListener("focusin", remember)
+    observer.observe(root)
+    return () => {
+      observer.disconnect()
+      root.removeEventListener("focusin", remember)
+    }
+  }, [agentID])
 
   const load = useCallback(() => {
     api.get<{ agents: Agent[]; root: string }>("agents").then(
@@ -467,10 +505,24 @@ function WorkbenchView({ win, desk, api }: ViewProps) {
   }, [api])
   useEvent("workbench.changed", load)
 
-  const open = (id: string) => {
-    editor()
-    void desk.setArgs(win.id, id ? { agent: id } : {})
-    desk.report(win.id, { kind: "data", ref: id ? `workbench:${id}` : "workbench:agents" })
+  const open = async (id: string) => {
+    if (libraryEl.current?.clientHeight) libraryScroll.current = libraryEl.current.scrollTop
+    if (id !== agentID && editorDirty.current) {
+      const discard = await desk.confirm({
+        title: "Discard unsaved changes?",
+        message: "This agent has unsaved changes. Go back to the editor to save them before switching.",
+        confirmLabel: "Discard and switch",
+        danger: true,
+      })
+      if (!discard) return
+    }
+    try {
+      await desk.setArgs(win.id, id ? { agent: id } : {})
+      editor()
+      desk.report(win.id, { kind: "data", ref: id ? `workbench:${id}` : "workbench:agents" })
+    } catch (error) {
+      setNotice(errText(error))
+    }
   }
   const create = async () => {
     try {
@@ -530,7 +582,13 @@ function WorkbenchView({ win, desk, api }: ViewProps) {
               </Button>
             )}
           </div>
-          <ul className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto p-1">
+          <ul
+            ref={libraryEl}
+            onScroll={(event) => {
+              if (event.currentTarget.clientHeight) libraryScroll.current = event.currentTarget.scrollTop
+            }}
+            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto p-1"
+          >
             {agents.map((a) => (
               <li key={a.id}>
                 <Item
@@ -638,7 +696,18 @@ function WorkbenchView({ win, desk, api }: ViewProps) {
             </div>
           )}
           {agentID ? (
-            <AgentEditor key={agentID} id={agentID} win={win} desk={desk} api={api} onGone={() => open("")} />
+            <AgentEditor
+              key={agentID}
+              id={agentID}
+              win={win}
+              desk={desk}
+              api={api}
+              onDirtyChange={onDirtyChange}
+              onGone={() => {
+                editorDirty.current = false
+                void open("")
+              }}
+            />
           ) : (
             <Empty>
               <EmptyHeader>
@@ -664,9 +733,10 @@ function WorkbenchView({ win, desk, api }: ViewProps) {
 interface EditorProps extends ViewProps {
   id: string
   onGone: () => void
+  onDirtyChange: (dirty: boolean) => void
 }
 
-function AgentEditor({ id, win, desk, api, onGone }: EditorProps) {
+function AgentEditor({ id, win, desk, api, onGone, onDirtyChange }: EditorProps) {
   const [view, setView] = useState<AgentView | null>(null)
   const [files, setFiles] = useState<Files>({})
   const [report, setReport] = useState<Report | undefined>()
@@ -703,7 +773,10 @@ function AgentEditor({ id, win, desk, api, onGone }: EditorProps) {
     for (const k of keys) if (view.files[k] !== files[k]) return true
     return false
   }, [view, files])
-  useEffect(() => desk.setDirty(win.id, dirty), [dirty, desk, win.id])
+  useEffect(() => {
+    onDirtyChange(dirty)
+    desk.setDirty(win.id, dirty)
+  }, [dirty, desk, win.id, onDirtyChange])
   useEffect(() => desk.report(win.id, { kind: "data", ref: `workbench:${id}`, tab }), [desk, win.id, id, tab])
 
   useEvent<{ agent?: string; version?: number }>("workbench.changed", (ev) => {
