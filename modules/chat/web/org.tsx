@@ -1092,7 +1092,7 @@ function Editor({
                       <Button
                         variant="ghost"
                         size="xs"
-                        aria-label={`Make ${name(m)} lead`}
+                        aria-label={`Make lead: ${name(m)}`}
                         disabled={busy}
                         onClick={() => void act(() => patch(api, target.path, { lead: m }))}
                       >
