@@ -16,7 +16,7 @@
  * are set at the call site. The data rules are in org-model.ts.
  */
 import { type Desk, Icon, type ModuleAPI, setSetting, useSetting, type Win } from "@hollis-labs/surface-page/sdk"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -47,12 +47,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import {
   type Agency,
   agencyOf,
-  argsToWrite,
   type Cell,
   countOf,
+  createArgsWriter,
   type Division,
   deleteConsequence,
-  dropArgs,
   emptyManager,
   errorText,
   inAgency,
@@ -70,7 +69,6 @@ import {
   scopeMembers,
   scopeName,
   scopeToRecord,
-  settleArgs,
   type Target,
   windowScope,
   withLeadFirst,
@@ -115,30 +113,24 @@ interface OrgSeat {
   sessions: { state: string }[]
 }
 
-/** Changes some of a window's args and keeps the rest (see argsToWrite). */
+/** Changes some of a window's args and keeps the rest (see createArgsWriter). */
 export type WriteArgs = (change: Record<string, unknown>) => void
 
 /**
- * Writes to one window's args. Each write carries this window's earlier writes that the desk
- * has not shown back yet, so two writes close together never undo each other.
+ * Writes to one window's args. Two writes close together never undo each other, and once the
+ * desk has answered and shown the window again, its state wins over what this page wrote.
  */
 export function useWindowArgs(desk: Desk, win: Win): WriteArgs {
-  const pending = useRef<Record<string, unknown>>({})
   const shown = useRef(win.args)
   shown.current = win.args
-  useEffect(() => {
-    pending.current = settleArgs(pending.current, win.args)
-  }, [win.args])
-  return useCallback(
-    (change) => {
-      const next = argsToWrite(shown.current, settleArgs(pending.current, shown.current), change)
-      pending.current = next.pending
-      desk.setArgs(win.id, next.args).catch(() => {
-        pending.current = dropArgs(pending.current, change)
-      })
-    },
+  const writer = useMemo(
+    () => createArgsWriter({ setArgs: (args) => desk.setArgs(win.id, args), shown: () => shown.current }),
     [desk, win.id],
   )
+  useEffect(() => {
+    writer.shown(win.args)
+  }, [writer, win.args])
+  return useCallback((change) => void writer.write(change), [writer])
 }
 
 /**

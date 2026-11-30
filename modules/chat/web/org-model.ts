@@ -169,27 +169,66 @@ export function scopeToRecord(args: unknown, startedWith: unknown): Scope | null
 
 type Args = Record<string, unknown>
 
+/** A key a window wrote, until the desk's state takes over: the value and which write sent it. */
+export interface PendingArg {
+  value: unknown
+  write: number
+  /** The desk answered the write. */
+  acked: boolean
+}
+
+/** After a write is answered, the longest a key stays pending when the desk shows nothing new. */
+export const ARGS_SETTLE_MS = 3000
+
 /**
- * A window's args are replaced whole by each write, and a write is seen back only a moment
- * later. Two writes in that moment (the window recording its scope as it opens, the owner
- * picking a session) would each drop the other's key. So a window keeps what it has written and
- * not yet seen back (`pending`), and every write carries it over the args it was shown.
+ * Writes one window's args. The desk replaces a window's args whole, and a write is seen back
+ * only a moment later; two writes in that moment (the window recording its scope as it opens, the
+ * owner picking a session) would each drop the other's key. So a write carries this window's
+ * pending keys over the args it was shown.
+ *
+ * Pending is bounded: a key leaves it when the desk shows it as written, and, once its write is
+ * answered, at the next args the desk shows for the window (its echo, a later change, or the
+ * present state a reconnect replays) or after ARGS_SETTLE_MS. From then on the desk's state is
+ * the truth, so a window that missed its own echo never writes a stale value back over a newer
+ * one from another page.
  */
-export function argsToWrite(shown: Args | undefined, pending: Args, change: Args): { args: Args; pending: Args } {
-  const next = { ...pending, ...change }
-  return { args: { ...(shown ?? {}), ...next }, pending: next }
-}
-
-/** What is still pending once the window shows these args: a key it shows as written is done. */
-export function settleArgs(pending: Args, shown: Args | undefined): Args {
-  const left = Object.entries(pending).filter(([k, v]) => !Object.is(shown?.[k], v))
-  return left.length === Object.keys(pending).length ? pending : Object.fromEntries(left)
-}
-
-/** A write that failed is no longer pending (unless a later write has changed the key since). */
-export function dropArgs(pending: Args, change: Args): Args {
-  const left = Object.entries(pending).filter(([k, v]) => !(k in change && Object.is(change[k], v)))
-  return left.length === Object.keys(pending).length ? pending : Object.fromEntries(left)
+export function createArgsWriter(o: {
+  setArgs: (args: Args) => Promise<void>
+  /** The args the desk shows for the window now. */
+  shown: () => Args | undefined
+  later?: (fn: () => void, ms: number) => void
+  settleMs?: number
+}) {
+  let pending: Record<string, PendingArg> = {}
+  let writes = 0
+  const later = o.later ?? ((fn: () => void, ms: number) => void setTimeout(fn, ms))
+  const keep = (test: (k: string, p: PendingArg) => boolean) => {
+    pending = Object.fromEntries(Object.entries(pending).filter(([k, p]) => test(k, p)))
+  }
+  /** Keys the desk shows as written are done. */
+  const settle = (shown: Args | undefined) => keep((k, p) => !Object.is(shown?.[k], p.value))
+  return {
+    write(change: Args): Promise<void> {
+      settle(o.shown())
+      const write = ++writes
+      for (const [k, value] of Object.entries(change)) pending[k] = { value, write, acked: false }
+      const mine = Object.fromEntries(Object.entries(pending).map(([k, p]) => [k, p.value]))
+      return o.setArgs({ ...(o.shown() ?? {}), ...mine }).then(
+        () => {
+          for (const p of Object.values(pending)) if (p.write === write) p.acked = true
+          later(() => keep((_, p) => !(p.acked && p.write === write)), o.settleMs ?? ARGS_SETTLE_MS)
+        },
+        () => keep((_, p) => p.write !== write),
+      )
+    },
+    /** The desk shows the window's args (a change, its echo, or a reconnect's replay). */
+    shown(shown: Args | undefined) {
+      settle(shown)
+      keep((_, p) => !p.acked)
+    },
+    /** What is pending, for tests. */
+    pending: (): Readonly<Record<string, PendingArg>> => pending,
+  }
 }
 
 /** What the manager has open. It lives above the window's responsive layouts. */

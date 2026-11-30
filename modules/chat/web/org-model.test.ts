@@ -2,9 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   type Agency,
-  argsToWrite,
+  createArgsWriter,
   deleteConsequence,
-  dropArgs,
   emptyManager,
   errorText,
   kindOf,
@@ -16,7 +15,6 @@ import {
   scopeMembers,
   scopeName,
   scopeToRecord,
-  settleArgs,
   windowScope,
   withLeadFirst,
   withMember,
@@ -268,24 +266,90 @@ test("a window's own scope survives a remount after another window picked", () =
   assert.equal(scopeToRecord(undefined, saved), "unassigned")
 })
 
-test("two writes to a window's args before the first is seen back keep both", () => {
-  // The window opens with a session and records its scope; the owner picks another session
-  // before the desk has shown the scope back.
-  const shown = { session: "s1" }
-  const first = argsToWrite(shown, {}, { scope: "all" })
-  assert.deepEqual(first.args, { session: "s1", scope: "all" })
-  const second = argsToWrite(shown, first.pending, { session: "s2" })
-  assert.deepEqual(second.args, { session: "s2", scope: "all" }, "the scope is not dropped")
-  // The desk shows the first write: the scope is settled, the session still pending.
-  const settled = settleArgs(second.pending, first.args)
-  assert.deepEqual(settled, { session: "s2" })
-  // Once it shows the second, nothing is pending, so a later change by someone else is kept.
-  assert.deepEqual(settleArgs(settled, second.args), {})
-  assert.deepEqual(argsToWrite({ session: "s3", scope: "all" }, {}, { scope: "unassigned" }).args, {
-    session: "s3",
-    scope: "unassigned",
+/** A fake desk: writes are answered when the test says, and recorded. */
+function fakeDesk(initial: Record<string, unknown>) {
+  let shown: Record<string, unknown> = initial
+  const sent: Record<string, unknown>[] = []
+  const answers: (() => void)[] = []
+  const timers: (() => void)[] = []
+  const writer = createArgsWriter({
+    setArgs: (args) => {
+      sent.push(args)
+      return new Promise<void>((resolve) => answers.push(resolve))
+    },
+    shown: () => shown,
+    later: (fn) => void timers.push(fn),
   })
-  // A write that failed stops being pending; one changed again since stays.
-  assert.deepEqual(dropArgs({ scope: "all", session: "s2" }, { scope: "all" }), { session: "s2" })
-  assert.deepEqual(dropArgs({ scope: "unassigned" }, { scope: "all" }), { scope: "unassigned" })
+  return {
+    writer,
+    sent,
+    /** The desk shows these args for the window (a change, an echo, a reconnect's replay). */
+    show: (args: Record<string, unknown>) => {
+      shown = args
+      writer.shown(args)
+    },
+    /** Answers every write so far, and lets the promise callbacks run. */
+    answer: async () => {
+      for (const a of answers.splice(0)) a()
+      await new Promise((r) => setTimeout(r, 0))
+    },
+    /** The settle timers run out. */
+    expire: () => {
+      for (const t of timers.splice(0)) t()
+    },
+  }
+}
+
+test("two writes to a window's args before the first is seen back keep both", async () => {
+  // The window opens with a session and records its scope; the owner picks another session
+  // before the desk has shown the scope back (and before it has even answered).
+  const d = fakeDesk({ session: "s1" })
+  void d.writer.write({ scope: "all" })
+  void d.writer.write({ session: "s2" })
+  assert.deepEqual(d.sent, [
+    { session: "s1", scope: "all" },
+    { session: "s2", scope: "all" },
+  ])
+  // A desk change about something else, before the answers, keeps both pending too.
+  d.show({ session: "s1", other: 1 })
+  void d.writer.write({ other: 2 })
+  assert.deepEqual(d.sent.at(-1), { session: "s2", scope: "all", other: 2 })
+  // Answered and shown back: nothing is pending.
+  await d.answer()
+  d.show({ session: "s2", scope: "all", other: 2 })
+  assert.deepEqual(d.writer.pending(), {})
+})
+
+test("a window that missed its own echo does not write its old value over another page's change", async () => {
+  const d = fakeDesk({ session: "s1", scope: "all" })
+  void d.writer.write({ session: "s2" })
+  await d.answer()
+  // The echo never comes (the page was reconnecting); meanwhile the owner picked a session in
+  // another browser. The desk shows that.
+  d.show({ session: "s9", scope: "all" })
+  void d.writer.write({ scope: "unassigned" })
+  assert.deepEqual(d.sent.at(-1), { session: "s9", scope: "unassigned" }, "the newer session stays")
+})
+
+test("a reconnect's replay of the present state is the truth, even when two pages recorded different scopes", async () => {
+  // This page recorded "all"; another page, with another default, recorded "unassigned" after it.
+  const d = fakeDesk({})
+  void d.writer.write({ scope: "all" })
+  await d.answer()
+  d.show({ scope: "unassigned" })
+  void d.writer.write({ session: "s1" })
+  assert.deepEqual(d.sent.at(-1), { scope: "unassigned", session: "s1" })
+})
+
+test("an answered key that the desk never shows again leaves pending after a short time", async () => {
+  const d = fakeDesk({ session: "s1" })
+  void d.writer.write({ session: "s2" })
+  await d.answer()
+  assert.equal(d.writer.pending().session?.acked, true)
+  d.expire()
+  assert.deepEqual(d.writer.pending(), {})
+  // A write that failed is not pending either.
+  const f = createArgsWriter({ setArgs: () => Promise.reject(new Error("gone")), shown: () => ({}) })
+  await f.write({ scope: "all" })
+  assert.deepEqual(f.pending(), {})
 })
