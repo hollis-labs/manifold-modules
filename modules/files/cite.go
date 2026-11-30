@@ -83,11 +83,41 @@ func (m *mod) citePath(ctx context.Context, id string, full bool) (module.RefEnt
 	if machine, abs, ok := splitMachine(id); ok {
 		return m.citeOnMachine(ctx, id, machine, abs, full)
 	}
+	ms := module.MachinesOf(m.h)
 	e, err := m.citeLocal(ctx, id, id, full)
+	// A path on this machine that no place holds, when this is the storage machine: the
+	// artifacts service may serve it.
+	if err == nil && e.Unavailable != nil && e.Unavailable.Reason == module.RefOutside && strings.HasPrefix(id, "/") {
+		if a := module.ArtifactsOf(m.h); a != nil && a.Machine() != "" && a.Machine() == ms.This() {
+			if se, ok, serr := citeStored(ctx, a, "", id, full); ok {
+				return se, serr
+			}
+		}
+	}
 	if err == nil {
-		citeFields(&e, module.MachinesOf(m.h).This(), id)
+		citeFields(&e, ms.This(), id)
 	}
 	return e, err
+}
+
+// citeStored asks the artifacts service about a path on its storage machine. ok is false when
+// the service does not serve the path, so Files' own places are asked instead.
+func citeStored(ctx context.Context, a module.Artifacts, machine, abs string, full bool) (e module.RefEntity, ok bool, err error) {
+	r, rerr := a.Resolve(ctx, abs, "")
+	switch {
+	case rerr == nil:
+		e = r.Entity(a.Machine(), full)
+		if machine != "" {
+			e.ChipLabel = machine + ":" + e.ChipLabel
+		}
+		return e, true, nil
+	case errors.Is(rerr, module.ErrRefNotFound):
+		return module.RefEntity{}, true, module.ErrRefNotFound
+	case errors.Is(rerr, module.ErrNotServed):
+		return module.RefEntity{}, false, nil
+	}
+	return module.Unavailable(path.Base(abs), module.RefUnreachable, rerr.Error()+". Try again in a moment.",
+		module.RefField{Label: "Machine", Value: a.Machine()}, module.RefField{Label: "Path", Value: abs, Mono: true}), true, nil
 }
 
 // splitMachine reads "<machine>:/absolute/path".
@@ -110,6 +140,11 @@ func (m *mod) citeOnMachine(ctx context.Context, id, machine, abs string, full b
 	if !known {
 		return module.Unavailable(machine+":"+name, module.RefUnsupported,
 			"Cite does not know the machine "+machine+", so it is not looked for here or anywhere else. The surface.machines setting lists the machines.", where), nil
+	}
+	if a := module.ArtifactsOf(m.h); a != nil && a.Machine() != "" && canon == a.Machine() {
+		if e, ok, err := citeStored(ctx, a, canon, abs, full); ok {
+			return e, err
+		}
 	}
 	var e module.RefEntity
 	var err error
