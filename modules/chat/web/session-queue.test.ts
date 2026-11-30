@@ -352,8 +352,9 @@ for (const locked of [true, false]) {
       t.accepted.map((s) => s.slice(2)),
       ["first", "second"],
     )
-    // Each run end is claimed by one tab, so the other never tries a turn the host would refuse.
-    assert.equal(t.attempts.length, 2, t.attempts.join(","))
+    // With Web Locks, the tab that waited sees the run end already used and never tries a turn
+    // the host would refuse. Without them, both may try; the host takes one.
+    if (locked) assert.equal(t.attempts.length, 2, t.attempts.join(","))
     assert.equal(a.get().length, 0)
     assert.equal(b.get().length, 0)
     assert.equal(t.ls.map.size, 0)
