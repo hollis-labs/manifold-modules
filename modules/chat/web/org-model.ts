@@ -157,6 +157,41 @@ export function windowScope(args: unknown, startedWith: unknown): Scope {
   return isScope(startedWith) ? startedWith : "all"
 }
 
+/**
+ * The scope a window records in its args the first time it opens, or null when it has one
+ * already (or the saved default could not be read). Recorded, the window's scope survives its
+ * remounts and a reload: only the window's own pick changes it, never a pick in another window.
+ */
+export function scopeToRecord(args: unknown, startedWith: unknown): Scope | null {
+  if (isScope(args) || startedWith === undefined) return null
+  return windowScope(undefined, startedWith)
+}
+
+type Args = Record<string, unknown>
+
+/**
+ * A window's args are replaced whole by each write, and a write is seen back only a moment
+ * later. Two writes in that moment (the window recording its scope as it opens, the owner
+ * picking a session) would each drop the other's key. So a window keeps what it has written and
+ * not yet seen back (`pending`), and every write carries it over the args it was shown.
+ */
+export function argsToWrite(shown: Args | undefined, pending: Args, change: Args): { args: Args; pending: Args } {
+  const next = { ...pending, ...change }
+  return { args: { ...(shown ?? {}), ...next }, pending: next }
+}
+
+/** What is still pending once the window shows these args: a key it shows as written is done. */
+export function settleArgs(pending: Args, shown: Args | undefined): Args {
+  const left = Object.entries(pending).filter(([k, v]) => !Object.is(shown?.[k], v))
+  return left.length === Object.keys(pending).length ? pending : Object.fromEntries(left)
+}
+
+/** A write that failed is no longer pending (unless a later write has changed the key since). */
+export function dropArgs(pending: Args, change: Args): Args {
+  const left = Object.entries(pending).filter(([k, v]) => !(k in change && Object.is(change[k], v)))
+  return left.length === Object.keys(pending).length ? pending : Object.fromEntries(left)
+}
+
 /** What the manager has open. It lives above the window's responsive layouts. */
 export interface ManagerState {
   agencyId: string

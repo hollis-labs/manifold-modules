@@ -80,7 +80,7 @@ import {
   SessionMenu,
   UsageMeter,
 } from "./manage"
-import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg } from "./org"
+import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
 import { movePin, orderRoster, parsePins } from "./roster"
 import { RosterSplit, rosterStartWidth } from "./roster-split"
 import { createSessionQueue, createSessionRuntimeRegistry, type SessionQueue } from "./session-queue"
@@ -260,6 +260,8 @@ function ChatView({ win, desk, api }: ViewProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [slim, setSlim] = useState(false)
   const restoreComposer = useRef(false)
+  // The window's args (its session and roster scope) are written through one writer.
+  const writeArgs = useWindowArgs(desk, win)
   const wasRoster = useRef(false)
   const [showRoster, setShowRoster] = useState(false)
   useEffect(() => {
@@ -281,9 +283,9 @@ function ChatView({ win, desk, api }: ViewProps) {
     (id: string) => {
       restoreComposer.current = true
       setShowRoster(false)
-      void desk.setArgs(win.id, { ...(win.args ?? {}), session: id })
+      writeArgs({ session: id })
     },
-    [desk, win.id, win.args],
+    [writeArgs],
   )
 
   const open = useCallback(
@@ -349,7 +351,7 @@ function ChatView({ win, desk, api }: ViewProps) {
   const shown = showHidden ? every : every.filter((s) => !hidden.includes(s.seat))
 
   // Agency, division or cell, and kinds: the window's own view of the roster (org.tsx).
-  const org = useRosterOrg(api, desk, win, every, shown)
+  const org = useRosterOrg(api, writeArgs, win, every, shown)
   const all = org.listed
   // The manager takes the conversation's place, in a slim window too, with or without a session;
   // closing it goes back to where it was opened from. The session's runtime stays with the window.

@@ -2,7 +2,9 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   type Agency,
+  argsToWrite,
   deleteConsequence,
+  dropArgs,
   emptyManager,
   errorText,
   kindOf,
@@ -13,6 +15,8 @@ import {
   resolveManager,
   scopeMembers,
   scopeName,
+  scopeToRecord,
+  settleArgs,
   windowScope,
   withLeadFirst,
   withMember,
@@ -237,4 +241,51 @@ test("a refresh reloads the seats and the structure, and one failing never stops
     },
   )
   assert.deepEqual(done, ["agencies", "agencies again"])
+})
+
+test("a new window records the default it opened with, once; a window with a scope records nothing", () => {
+  assert.equal(scopeToRecord(undefined, "unassigned"), "unassigned")
+  assert.equal(scopeToRecord(undefined, "nonsense"), "all")
+  assert.equal(scopeToRecord("cell:cel_build", "unassigned"), null, "a window that has its own keeps it")
+  assert.equal(scopeToRecord(undefined, undefined), null, "an unread default is not recorded as all")
+})
+
+test("a window's own scope survives a remount after another window picked", () => {
+  // Window A and window B open while the default is "all"; both record it.
+  let saved: string = "all"
+  const a: Record<string, unknown> = { scope: scopeToRecord(undefined, saved) }
+  const b: Record<string, unknown> = { session: "s1", scope: scopeToRecord({}, saved) }
+  // A picks Unassigned: its args change, and the pick becomes the default for new windows.
+  a.scope = "unassigned"
+  saved = "unassigned"
+  // B remounts (a narrow window and back, a reload): it starts again from the saved default,
+  // but its args win, and it records nothing.
+  assert.equal(windowScope(b.scope, saved), "all")
+  assert.equal(scopeToRecord(b.scope, saved), null)
+  assert.equal(windowScope(a.scope, saved), "unassigned")
+  // A window opened now starts on the default.
+  assert.equal(windowScope(undefined, saved), "unassigned")
+  assert.equal(scopeToRecord(undefined, saved), "unassigned")
+})
+
+test("two writes to a window's args before the first is seen back keep both", () => {
+  // The window opens with a session and records its scope; the owner picks another session
+  // before the desk has shown the scope back.
+  const shown = { session: "s1" }
+  const first = argsToWrite(shown, {}, { scope: "all" })
+  assert.deepEqual(first.args, { session: "s1", scope: "all" })
+  const second = argsToWrite(shown, first.pending, { session: "s2" })
+  assert.deepEqual(second.args, { session: "s2", scope: "all" }, "the scope is not dropped")
+  // The desk shows the first write: the scope is settled, the session still pending.
+  const settled = settleArgs(second.pending, first.args)
+  assert.deepEqual(settled, { session: "s2" })
+  // Once it shows the second, nothing is pending, so a later change by someone else is kept.
+  assert.deepEqual(settleArgs(settled, second.args), {})
+  assert.deepEqual(argsToWrite({ session: "s3", scope: "all" }, {}, { scope: "unassigned" }).args, {
+    session: "s3",
+    scope: "unassigned",
+  })
+  // A write that failed stops being pending; one changed again since stays.
+  assert.deepEqual(dropArgs({ scope: "all", session: "s2" }, { scope: "all" }), { session: "s2" })
+  assert.deepEqual(dropArgs({ scope: "unassigned" }, { scope: "all" }), { scope: "unassigned" })
 })

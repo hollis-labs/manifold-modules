@@ -47,10 +47,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import {
   type Agency,
   agencyOf,
+  argsToWrite,
   type Cell,
   countOf,
   type Division,
   deleteConsequence,
+  dropArgs,
   emptyManager,
   errorText,
   inAgency,
@@ -67,6 +69,8 @@ import {
   type Scope,
   scopeMembers,
   scopeName,
+  scopeToRecord,
+  settleArgs,
   type Target,
   windowScope,
   withLeadFirst,
@@ -111,18 +115,61 @@ interface OrgSeat {
   sessions: { state: string }[]
 }
 
+/** Changes some of a window's args and keeps the rest (see argsToWrite). */
+export type WriteArgs = (change: Record<string, unknown>) => void
+
+/**
+ * Writes to one window's args. Each write carries this window's earlier writes that the desk
+ * has not shown back yet, so two writes close together never undo each other.
+ */
+export function useWindowArgs(desk: Desk, win: Win): WriteArgs {
+  const pending = useRef<Record<string, unknown>>({})
+  const shown = useRef(win.args)
+  shown.current = win.args
+  useEffect(() => {
+    pending.current = settleArgs(pending.current, win.args)
+  }, [win.args])
+  return useCallback(
+    (change) => {
+      const next = argsToWrite(shown.current, settleArgs(pending.current, shown.current), change)
+      pending.current = next.pending
+      desk.setArgs(win.id, next.args).catch(() => {
+        pending.current = dropArgs(pending.current, change)
+      })
+    },
+    [desk, win.id],
+  )
+}
+
 /**
  * The roster's scope, kinds and manager for one chat window. The scope is the window's own
- * (its args); a window that has never picked keeps the default it opened with, so a pick in one
- * window never moves another. The last pick is saved as the default for new windows.
+ * (its args). A new window starts on the saved default and records it in its args when it first
+ * opens, so a remount or a reload keeps it and a pick in another window never moves it. The last
+ * pick is saved as the default for new windows.
  */
-export function useRosterOrg<T extends OrgSeat>(api: ModuleAPI, desk: Desk, win: Win, every: T[], shown: T[]) {
+export function useRosterOrg<T extends OrgSeat>(
+  api: ModuleAPI,
+  writeArgs: WriteArgs,
+  win: Win,
+  every: T[],
+  shown: T[],
+) {
   const { agencies, status, error, reload } = useOrg(api)
   const saved = useSetting<string>("chat.roster_scope")
   const [startedWith] = useState(() => saved)
   const scope = windowScope(win.args?.scope, startedWith)
+  // Once, when the window first opens: its own scope from now on. (Mount-only on purpose: a
+  // later change of the saved default must not reach a window that is already open.)
+  const recorded = useRef(false)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: recorded once, on the first mount
+  useEffect(() => {
+    if (recorded.current) return
+    recorded.current = true
+    const first = scopeToRecord(win.args?.scope, startedWith)
+    if (first) writeArgs({ scope: first })
+  }, [])
   const pickScope = (next: Scope) => {
-    void desk.setArgs(win.id, { ...(win.args ?? {}), scope: next })
+    writeArgs({ scope: next })
     void setSetting("chat.roster_scope", next)
   }
   // Without the structure nothing is filtered: no scope and no kinds, as before.
