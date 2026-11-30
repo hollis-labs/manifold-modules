@@ -137,6 +137,19 @@ describe("the roster's width is the owner's (in Chrome)", () => {
       ],
       { stdio: "ignore", detached: true },
     )
+    // A busy runner (other test files start their own Chrome) can take longer than openPage's
+    // own wait to bring up the DevTools endpoint: give it up to 60s first.
+    for (let i = 0; i < 600; i++) {
+      if (
+        await fetch(`http://127.0.0.1:${cdp}/json/version`).then(
+          (r) => r.ok,
+          () => false,
+        )
+      )
+        break
+      if (browser.exitCode !== null) throw new Error(`Chrome exited (${browser.exitCode}) before it answered`)
+      await sleep(100)
+    }
     page = await openPage(cdp)
     await viewport(1280, 900)
     for (let i = 0; i < 100; i++) {
