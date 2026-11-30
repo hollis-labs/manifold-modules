@@ -1,10 +1,18 @@
-/** Owned by the chat window, never by a responsive composer mount. */
-export function createSessionQueue(store: {
-  send(text: string): Promise<boolean>
-  onRunEnd(fn: (run: string) => void): () => void
-}) {
-  let items: { id: number; text: string }[] = []
+import type { QueueStorage } from "@hollis-labs/surface-chat"
+
+/**
+ * The messages typed while the agent works, owned by the session (never by a window or a
+ * composer mount): they go, in order, one per run end. With `storage` they survive a reload.
+ */
+export function createSessionQueue(
+  store: {
+    send(text: string): Promise<boolean>
+    onRunEnd(fn: (run: string) => void): () => void
+  },
+  storage?: QueueStorage,
+) {
   let nextId = 0
+  let items: { id: number; text: string }[] = (storage?.load() ?? []).map((text) => ({ id: nextId++, text }))
   let disposed = false
   let sending = false
   const completed = new Set<string>()
@@ -20,6 +28,7 @@ export function createSessionQueue(store: {
   }
   const listeners = new Set<() => void>()
   const emit = () => {
+    storage?.save(items.map((item) => item.text))
     for (const listener of listeners) listener()
   }
   const flush = async () => {
@@ -82,9 +91,22 @@ export function createSessionQueue(store: {
 }
 export type SessionQueue = ReturnType<typeof createSessionQueue>
 
-/** Multiple chat windows share one sender per session, with reference-counted ownership. */
-export function createSessionRuntimeRegistry<T>(dispose: (runtime: T) => void) {
+/**
+ * Multiple chat windows share one sender per session, with reference-counted ownership. A
+ * runtime that `keep` says still has work (a queued message) outlives its last window and
+ * goes when `settle` finds it done.
+ */
+export function createSessionRuntimeRegistry<T>(
+  dispose: (runtime: T) => void,
+  keep: (runtime: T) => boolean = () => false,
+) {
   const entries = new Map<string, { runtime: T; owners: number }>()
+  const settle = (key: string) => {
+    const entry = entries.get(key)
+    if (!entry || entry.owners > 0 || keep(entry.runtime)) return
+    entries.delete(key)
+    dispose(entry.runtime)
+  }
   return {
     acquire(key: string, create: () => T): T {
       let entry = entries.get(key)
@@ -98,10 +120,11 @@ export function createSessionRuntimeRegistry<T>(dispose: (runtime: T) => void) {
     release(key: string) {
       const entry = entries.get(key)
       if (!entry) return
-      if (--entry.owners === 0) {
-        entries.delete(key)
-        dispose(entry.runtime)
-      }
+      entry.owners = Math.max(0, entry.owners - 1)
+      settle(key)
     },
+    /** Dispose a runtime no window holds once it has nothing left to do. */
+    settle,
+    has: (key: string) => entries.has(key),
   }
 }

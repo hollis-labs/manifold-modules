@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { localQueueStorage, queuedSessions } from "../../../packages/chat/src/queue-storage.ts"
 import { createSessionQueue, createSessionRuntimeRegistry } from "./session-queue.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
@@ -177,4 +178,85 @@ test("a refused send cancels completion work whose timer has not fired yet", asy
   assert.deepEqual(f.sent, ["first"])
   assert.equal(f.queue.get().length, 2)
   f.queue.dispose()
+})
+
+test("a queued message outlives the last chat window and still goes when the run ends", async () => {
+  let disposed = 0
+  const registry = createSessionRuntimeRegistry<ReturnType<typeof fixture>>(
+    (f) => {
+      disposed++
+      f.queue.dispose()
+    },
+    (f) => f.queue.get().length > 0,
+  )
+  const window1 = registry.acquire("session", fixture)
+  window1.queue.enqueue("typed while the agent worked")
+  // Another window comes to the front: the chat view unmounts.
+  registry.release("session")
+  assert.equal(disposed, 0)
+  assert.equal(registry.has("session"), true)
+  // Back to the chat window before the run ends: the same queue, the message still there.
+  const window2 = registry.acquire("session", fixture)
+  assert.equal(window2, window1)
+  assert.deepEqual(
+    window2.queue.get().map((i) => i.text),
+    ["typed while the agent worked"],
+  )
+  registry.release("session")
+  // The run ends with no chat window open: the message goes once, then the runtime can go.
+  window1.end("run")
+  await tick()
+  assert.deepEqual(window1.sent, ["typed while the agent worked"])
+  registry.settle("session")
+  assert.equal(disposed, 1)
+  assert.equal(registry.has("session"), false)
+})
+
+function memoryStorage() {
+  const m = new Map<string, string>()
+  return {
+    get length() {
+      return m.size
+    },
+    key: (i: number) => [...m.keys()][i] ?? null,
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+    map: m,
+  }
+}
+
+test("a queue kept in storage comes back after a reload and is cleared once sent", async () => {
+  const ls = memoryStorage()
+  const at = { base: "/api/m/chat/h/chat/v1", session: "seat-1", historyRuns: 13 }
+  let end: (run: string) => void = () => {}
+  const sent: string[] = []
+  const store = {
+    send: async (text: string) => {
+      sent.push(text)
+      return true
+    },
+    onRunEnd: (fn: (run: string) => void) => {
+      end = fn
+      return () => {}
+    },
+  }
+  const before = createSessionQueue(store, localQueueStorage(at, ls))
+  before.enqueue("one")
+  before.enqueue("two")
+  before.dispose()
+  assert.deepEqual(queuedSessions(ls), [at])
+  // The page reloads: a new queue for the same session reads what was kept.
+  const after = createSessionQueue(store, localQueueStorage(at, ls))
+  assert.deepEqual(
+    after.get().map((i) => i.text),
+    ["one", "two"],
+  )
+  await after.flush()
+  end("run")
+  await tick()
+  assert.deepEqual(sent, ["one", "two"])
+  assert.equal(ls.map.size, 0)
+  assert.deepEqual(queuedSessions(ls), [])
+  after.dispose()
 })
