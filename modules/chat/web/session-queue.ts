@@ -6,6 +6,42 @@ const queuedMessageId = () =>
     ? crypto.randomUUID()
     : `q${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
 
+/** What became of a send, as the queue needs it: a boolean, or the store's outcome with its reason. */
+export type QueueSendResult = boolean | { ok: boolean; reason?: string; message?: string }
+
+/**
+ * Why the queued messages are not going yet, when it is not simply that the agent is working:
+ * - "elsewhere": another window (maybe another tab or browser) has the input
+ * - "busy": the host is still finishing a run this page thought was over; it goes at the next run end
+ * - "unreachable": the seat host is not answering
+ * - "refused": the host refused it for another reason, given in `message`
+ */
+export interface QueueRefusal {
+  reason: "elsewhere" | "busy" | "unreachable" | "refused"
+  message: string
+}
+
+/** A refusal from a send's outcome; null when the message simply waits (a run is going, the page is connecting). */
+function refusalOf(result: QueueSendResult): QueueRefusal | null {
+  if (typeof result === "boolean" || result.ok) return null
+  const message = result.message ?? ""
+  switch (result.reason) {
+    case "running":
+    case "connecting":
+    case "empty":
+      return null
+    case "elsewhere":
+    case "watching":
+      return { reason: "elsewhere", message }
+    case "busy":
+      return { reason: "busy", message }
+    case "unreachable":
+      return { reason: "unreachable", message }
+    default:
+      return { reason: "refused", message }
+  }
+}
+
 /**
  * The messages typed while the agent works, owned by the session (never by a window or a
  * composer mount): they go, in order, one per run end. With `storage` they survive a reload,
@@ -13,7 +49,7 @@ const queuedMessageId = () =>
  */
 export function createSessionQueue(
   store: {
-    send(text: string): Promise<boolean>
+    send(text: string): Promise<QueueSendResult>
     onRunEnd(fn: (run: string) => void): () => void
     /** Another window (maybe another tab) holds the input: let it send first. */
     inputElsewhere?(): boolean
@@ -27,6 +63,10 @@ export function createSessionQueue(
   const kept = new Set(items.map((item) => item.id))
   let disposed = false
   let sending = false
+  /** The message whose send is in flight: Edit cannot take it back. */
+  let inFlight: string | undefined
+  /** Why the queue is held, after this tab's last send was refused; null while it simply waits. */
+  let refusal: QueueRefusal | null = null
   const completed = new Set<string>()
   const pendingRuns = new Set<string>()
   let scheduled: ReturnType<typeof setTimeout> | undefined
@@ -40,6 +80,8 @@ export function createSessionQueue(
   }
   const listeners = new Set<() => void>()
   const notify = () => {
+    // Nothing left to send: nothing is held.
+    if (!items.length) refusal = null
     for (const listener of listeners) listener()
   }
   const save = () => {
@@ -93,13 +135,20 @@ export function createSessionQueue(
           if (storage?.claimed?.(pending)) return false
         }
         const next = items[0]
-        const ok = await store.send(next.text)
+        inFlight = next.id
+        const result = await store.send(next.text).finally(() => {
+          inFlight = undefined
+        })
+        const ok = typeof result === "boolean" ? result : result.ok
         // Only a message the host took uses up the run end: a refused tab leaves it to another.
         if (ok && pending !== undefined) storage?.claim?.(pending)
+        const held = refusalOf(result)
+        const changed = held?.reason !== refusal?.reason || held?.message !== refusal?.message
+        refusal = held
         if (ok) {
           items = items.filter((item) => item.id !== next.id)
           emit()
-        }
+        } else if (changed) notify()
         return ok
       })
     } finally {
@@ -132,6 +181,18 @@ export function createSessionQueue(
       items = items.filter((item) => item.id !== id)
       emit()
     },
+    /** Take a message out of the queue to edit it: its text, or undefined when it already went. */
+    take: (id: string): string | undefined => {
+      if (!sending) reconcile()
+      const item = items.find((i) => i.id === id)
+      // Already on its way: taking it back would both send it and put it in the composer.
+      if (!item || item.id === inFlight) return undefined
+      items = items.filter((i) => i.id !== id)
+      emit()
+      return item.text
+    },
+    /** Why the queue is held after a refused send; null while its messages simply wait for the run to end. */
+    refusal: () => refusal,
     flush,
     dispose: () => {
       disposed = true

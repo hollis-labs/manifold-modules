@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import type { ConversationApi } from "../../../packages/chat/src/conversation.ts"
+import { createConversationStore } from "../../../packages/chat/src/conversation-store.ts"
 import { localQueueStorage, queuedSessions } from "../../../packages/chat/src/queue-storage.ts"
+import { HostError, type StreamEvent } from "../../../packages/chat/src/stream.ts"
 import { createSessionQueue, createSessionRuntimeRegistry } from "./session-queue.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
@@ -462,4 +465,229 @@ test("with the input held by one tab, a quick reply's run end still sends the ne
   assert.deepEqual(attempts, ["A:first", "A:second"])
   a.dispose()
   b.dispose()
+})
+
+/** A queue whose sends answer what the test says, as the conversation store's trySend does. */
+function reasonFixture() {
+  const sent: string[] = []
+  let end: (run: string) => void = () => {}
+  let answer: { ok: boolean; reason?: string; message?: string } = { ok: true }
+  let told = 0
+  const queue = createSessionQueue({
+    send: async (text) => {
+      sent.push(text)
+      return answer
+    },
+    onRunEnd: (fn) => {
+      end = fn
+      return () => {
+        end = () => {}
+      }
+    },
+  })
+  queue.subscribe(() => told++)
+  return {
+    queue,
+    sent,
+    told: () => told,
+    end: (run: string) => end(run),
+    answer: (a: typeof answer) => {
+      answer = a
+    },
+  }
+}
+
+test("a refused send says why, and a message that only waits for the run says nothing more", async () => {
+  const f = reasonFixture()
+  f.queue.enqueue("hello")
+  const cases: [Record<string, string>, unknown][] = [
+    [{ reason: "running" }, null],
+    [{ reason: "connecting" }, null],
+    [
+      { reason: "elsewhere", message: "m" },
+      { reason: "elsewhere", message: "m" },
+    ],
+    [
+      { reason: "watching", message: "m" },
+      { reason: "elsewhere", message: "m" },
+    ],
+    [
+      { reason: "busy", message: "a run is going" },
+      { reason: "busy", message: "a run is going" },
+    ],
+    [
+      { reason: "unreachable", message: "" },
+      { reason: "unreachable", message: "" },
+    ],
+    [
+      { reason: "refused", message: "too long" },
+      { reason: "refused", message: "too long" },
+    ],
+  ]
+  for (const [outcome, refusal] of cases) {
+    f.answer({ ok: false, ...outcome })
+    const before = f.told()
+    await f.queue.flush()
+    assert.deepEqual(f.queue.refusal(), refusal, outcome.reason)
+    if (refusal) assert.ok(f.told() > before || f.queue.refusal() !== null, "the composer is told")
+    assert.deepEqual(
+      f.queue.get().map((i) => i.text),
+      ["hello"],
+      `${outcome.reason}: the message stays queued`,
+    )
+  }
+  // Retry, and it goes: nothing is held any more.
+  f.answer({ ok: true })
+  await f.queue.flush()
+  assert.equal(f.queue.refusal(), null)
+  assert.equal(f.queue.get().length, 0)
+  f.queue.dispose()
+})
+
+test("a host still finishing a run: the message goes by itself at the next run end", async () => {
+  const f = reasonFixture()
+  f.queue.enqueue("after the hidden run")
+  f.answer({ ok: false, reason: "busy", message: "a run is going" })
+  await f.queue.flush()
+  assert.equal(f.queue.refusal()?.reason, "busy")
+  f.answer({ ok: true })
+  f.end("the run the page did not see")
+  await tick()
+  assert.deepEqual(f.sent, ["after the hidden run", "after the hidden run"])
+  assert.equal(f.queue.get().length, 0)
+  assert.equal(f.queue.refusal(), null)
+  f.queue.dispose()
+})
+
+test("Edit takes a message out of the queue without sending it; removing the last clears a refusal", async () => {
+  const f = reasonFixture()
+  f.queue.enqueue("first")
+  f.queue.enqueue("second")
+  const [first, second] = f.queue.get()
+  assert.equal(f.queue.take(first.id), "first")
+  assert.equal(f.queue.take(first.id), undefined, "already taken")
+  assert.deepEqual(
+    f.queue.get().map((i) => i.text),
+    ["second"],
+  )
+  assert.deepEqual(f.sent, [], "Edit sends nothing")
+  f.answer({ ok: false, reason: "unreachable", message: "" })
+  await f.queue.flush()
+  assert.equal(f.queue.refusal()?.reason, "unreachable")
+  f.queue.remove(second.id)
+  assert.equal(f.queue.refusal(), null, "nothing queued, nothing held")
+  f.queue.dispose()
+})
+
+test("Edit in one tab takes the message out of every tab's queue", async () => {
+  const ls = memoryStorage()
+  const at = { base: "/b", session: "s", historyRuns: 1 }
+  const store = { send: async () => true, onRunEnd: () => () => {} }
+  const a = createSessionQueue(store, localQueueStorage(at, ls))
+  a.enqueue("edit me")
+  const b = createSessionQueue(store, localQueueStorage(at, ls))
+  assert.equal(b.get().length, 1)
+  assert.equal(b.take(b.get()[0].id), "edit me")
+  // Tab A hears of it before it would send.
+  await a.flush()
+  assert.equal(a.get().length, 0)
+  a.dispose()
+  b.dispose()
+})
+
+test("Send, then Enter on a second message at once: the second waits for the first's run and is never refused", async () => {
+  // The real store on a wire that answers 202 before the run's first event, as a host may.
+  let onEvent: (ev: StreamEvent) => void = () => {}
+  let seq = 0
+  const submitted: string[] = []
+  let runs = 0
+  let active = ""
+  const api = {
+    open: async () => ({ conversation_id: "c1", head: 0 }),
+    attach: async () => ({ attachment_id: "a1", head: 0 }),
+    detach: async () => undefined,
+    follow: (_i: string, _a: string, _s: unknown, fn: (ev: StreamEvent) => void, signal: AbortSignal) => {
+      onEvent = fn
+      return new Promise<void>((done) => signal.addEventListener("abort", () => done()))
+    },
+    submit: async (_id: string, turn: { text: string }) => {
+      submitted.push(turn.text)
+      await tick()
+      // The host is busy from acceptance: a second turn now would be refused.
+      if (active) throw new HostError(409, "a run is active", "run_active")
+      active = `r${++runs}`
+      return { run_id: active, cursor: seq }
+    },
+  } as unknown as ConversationApi
+  const emit = (ev: Omit<StreamEvent, "seq">) => onEvent({ ...ev, seq: ++seq } as StreamEvent)
+  const store = createConversationStore({ agent: "s", api, schedule: (fn) => fn(), historyRuns: 0 })
+  await store.start()
+  const queue = createSessionQueue({ send: (text) => store.trySend(text, { queued: true }), onRunEnd: store.onRunEnd })
+  // What the composer does on Enter.
+  const enter = (text: string) => {
+    queue.enqueue(text)
+    if (!store.get().run) void queue.flush()
+  }
+  enter("one")
+  enter("two") // the same tick: the first POST is still out
+  await tick()
+  await tick()
+  enter("three") // after the 202, before the run's first event
+  await tick()
+  assert.deepEqual(submitted, ["one"])
+  assert.deepEqual(
+    queue.get().map((i) => i.text),
+    ["two", "three"],
+  )
+  assert.equal(queue.refusal(), null, "waiting, not refused")
+  assert.equal(store.get().error, "")
+  const finish = () => {
+    const run = active
+    active = ""
+    emit({ verb: "run.start", run_id: run })
+    emit({ verb: "run.finish", run_id: run })
+  }
+  finish()
+  await tick()
+  await tick()
+  finish()
+  await tick()
+  await tick()
+  assert.deepEqual(submitted, ["one", "two", "three"], "each once, in order, none refused")
+  assert.equal(queue.get().length, 0)
+  queue.dispose()
+  store.dispose()
+})
+
+test("Edit cannot take back a message whose send is in flight", async () => {
+  let answer!: (ok: boolean) => void
+  const sent: string[] = []
+  const queue = createSessionQueue({
+    send: (text) => {
+      sent.push(text)
+      return new Promise<boolean>((resolve) => {
+        answer = resolve
+      })
+    },
+    onRunEnd: () => () => {},
+  })
+  queue.enqueue("on its way")
+  queue.enqueue("still waiting")
+  const [first, second] = queue.get()
+  const flushing = queue.flush()
+  await tick()
+  assert.deepEqual(sent, ["on its way"])
+  assert.equal(queue.take(first.id), undefined)
+  assert.equal(queue.take(second.id), "still waiting")
+  answer(true)
+  await flushing
+  assert.equal(queue.get().length, 0)
+  // A refused send leaves the message free to edit again.
+  queue.enqueue("refused")
+  const flushing2 = queue.flush()
+  await tick()
+  answer(false)
+  await flushing2
+  assert.equal(queue.take(queue.get()[0].id), "refused")
+  queue.dispose()
 })

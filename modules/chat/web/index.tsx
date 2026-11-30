@@ -21,6 +21,7 @@ import {
   type QueuedSession,
   queuedSessions,
   type SearchHit,
+  sessionDraft,
   useChat,
   useChatBusy,
   useChatIds,
@@ -61,6 +62,7 @@ import {
   ConversationScrollButton,
   ConversationViewport,
 } from "@/components/ui/conversation"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/ui/icon-button"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Item } from "@/components/ui/item"
@@ -70,6 +72,7 @@ import { MetaLine } from "@/components/ui/meta-line"
 import { PromptInput, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
 import { SectionLabel } from "@/components/ui/section-label"
 import { Spinner } from "@/components/ui/spinner"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ViewHeader } from "@/components/ui/view-header"
 import { ActivityLine, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
@@ -87,7 +90,7 @@ import {
 import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
 import { movePin, orderRoster, parsePins } from "./roster"
 import { RosterSplit, rosterStartWidth } from "./roster-split"
-import { createSessionQueue, createSessionRuntimeRegistry, type SessionQueue } from "./session-queue"
+import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
 
 type State = "stopped" | "starting" | "idle" | "running" | "stalled" | "waiting" | "crashed"
 
@@ -266,7 +269,7 @@ function acquireRuntime(at: QueuedSession): SessionRuntime {
     const store = createConversationStore({ base: at.base, agent: at.session, historyRuns: at.historyRuns })
     const queue = createSessionQueue(
       {
-        send: (text) => store.send(text),
+        send: (text) => store.trySend(text, { queued: true }),
         onRunEnd: store.onRunEnd,
         inputElsewhere: () => {
           const holder = store.get().holder
@@ -1322,22 +1325,123 @@ function SearchBar({
   )
 }
 
-/** Unsent text per session, kept across switching chats and reloads (this browser). */
-const draftKey = (session: string) => `chat.draft.${session}`
-const readDraft = (session: string) => {
-  try {
-    return localStorage.getItem(draftKey(session)) ?? ""
-  } catch {
-    return ""
+/** The line beside the queued messages: why they wait, in the person's terms. */
+function queueReason(refusal: QueueRefusal | null, seatName: string): string {
+  if (!refusal) return `Queued. Goes when ${seatName} finishes.`
+  switch (refusal.reason) {
+    case "elsewhere":
+      return "Not sent. Another window has the input."
+    case "busy":
+      return `Not sent yet. ${seatName} is still finishing.`
+    case "unreachable":
+      return "Not sent. The seat host is not answering."
+    default:
+      return `Not sent. ${refusal.message || "The seat host refused it."}`
   }
 }
-const writeDraft = (session: string, text: string) => {
-  try {
-    if (text) localStorage.setItem(draftKey(session), text)
-    else localStorage.removeItem(draftKey(session))
-  } catch {
-    // storage off or full: the draft lives as long as the page
+
+/**
+ * One queued message: a chip with its text on one line (the whole of it in the tooltip). Tab
+ * reaches it; Enter edits it, Delete or Backspace removes it. Edit and Remove come out over the
+ * chip's trailing end, on its own surface, on hover and on focus (always on touch): they cover the
+ * tail of its text and never move anything else. The text keeps room enough that the clock still
+ * shows beside them. In a narrow composer they are one menu that is always shown.
+ */
+function QueuedChip({ text, onEdit, onRemove }: { text: string; onEdit: () => void; onRemove: () => void }) {
+  // Edit and Remove put the keyboard's place themselves; only a menu closed with nothing chosen returns it to its trigger.
+  const acted = useRef(false)
+  const act = (fn: () => void) => () => {
+    acted.current = true
+    fn()
   }
+  return (
+    <span data-slot="queued-message" className="group/chip inline-flex max-w-full min-w-0 items-center gap-0.5">
+      <span className="relative inline-flex max-w-full min-w-0">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Badge
+                size="xs"
+                variant="secondary"
+                tabIndex={0}
+                role="button"
+                aria-label={`Queued message: ${text}`}
+                aria-keyshortcuts="Enter Delete Backspace"
+                className="min-w-0 max-w-full"
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    onEdit()
+                  } else if (e.key === "Delete" || e.key === "Backspace") {
+                    e.preventDefault()
+                    onRemove()
+                  }
+                }}
+              />
+            }
+          >
+            {/* As tall as the actions, so they fit on the chip without changing its size. */}
+            <span className="inline-flex h-6 min-w-0 items-center gap-1">
+              <Icon name="clock" size={10} />
+              <span className="min-w-16 max-w-64 truncate">{text}</span>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent className="whitespace-pre-wrap wrap-break-word">{text}</TooltipContent>
+        </Tooltip>
+        <Badge
+          size="xs"
+          variant="secondary"
+          data-chip-actions=""
+          className="absolute inset-y-0 right-0 hidden @md/composer:group-focus-within/chip:flex @md/composer:group-hover/chip:flex @md/composer:pointer-coarse:flex"
+        >
+          <IconButton
+            type="button"
+            size="icon-xs"
+            label="Edit queued message"
+            icon={<Icon name="pencil" size={10} />}
+            onClick={onEdit}
+          />
+          <IconButton
+            type="button"
+            size="icon-xs"
+            label="Remove queued message"
+            icon={<Icon name="x" size={10} />}
+            onClick={onRemove}
+          />
+        </Badge>
+      </span>
+      <span data-slot="queued-message-menu" className="inline-flex @md/composer:hidden">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <IconButton
+                type="button"
+                size="icon-xs"
+                label="Queued message actions"
+                icon={<Icon name="ellipsis" size={10} />}
+              />
+            }
+          />
+          <DropdownMenuContent
+            align="end"
+            finalFocus={() => {
+              const returnToTrigger = !acted.current
+              acted.current = false
+              return returnToTrigger
+            }}
+          >
+            <DropdownMenuItem onClick={act(onEdit)}>
+              <Icon name="pencil" size={13} /> Edit
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={act(onRemove)}>
+              <Icon name="x" size={13} /> Remove
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </span>
+    </span>
+  )
 }
 
 function Composer({
@@ -1354,20 +1458,48 @@ function Composer({
   const busy = useChatBusy(store)
   const approval = useChat(store, (s) => s.approval)
   const waitingPiece = useCurrentSmallPiece()
-  const [draft, setDraftState] = useState(() => readDraft(session))
-  const setDraft = (text: string) => {
-    setDraftState(text)
-    writeDraft(session, text)
-  }
+  // One draft per session, shared by every chat window of it (and other tabs) as it is typed.
+  const shared = useMemo(() => sessionDraft(session), [session])
+  const draft = useSyncExternalStore(shared.subscribe, shared.get)
+  const setDraft = shared.set
   const queue = useSyncExternalStore(sessionQueue.subscribe, sessionQueue.get)
+  const refusal = useSyncExternalStore(sessionQueue.subscribe, sessionQueue.refusal)
+  const textarea = useRef<HTMLTextAreaElement>(null)
+  const chips = useRef<HTMLUListElement>(null)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const text = draft.trim()
+    const text = shared.get().trim()
     if (!text) return
     setDraft("")
     sessionQueue.enqueue(text)
-    if (!busy) void sessionQueue.flush()
+    // Read the store, not this render: a send accepted a moment ago already made the agent busy.
+    if (!store.get().run) void sessionQueue.flush()
+  }
+
+  /** Out of the queue and into the composer, before any draft, with the caret at the end. */
+  const edit = (id: string) => {
+    const text = sessionQueue.take(id)
+    if (text === undefined) return
+    const current = shared.get()
+    const next = current.trim() ? `${text}\n\n${current}` : text
+    setDraft(next)
+    // After the chip (and a menu opened on it) has gone, so nothing hands the focus back elsewhere.
+    requestAnimationFrame(() => {
+      const t = textarea.current
+      if (!t) return
+      t.focus()
+      t.setSelectionRange(next.length, next.length)
+    })
+  }
+  /** Out of the queue; the keyboard's place moves to the next chip, or to the message. */
+  const removeChip = (id: string, index: number) => {
+    sessionQueue.remove(id)
+    requestAnimationFrame(() => {
+      const left = chips.current?.querySelectorAll<HTMLElement>('[data-slot="queued-message"] [role="button"]')
+      const next = left?.[Math.min(index, left.length - 1)]
+      ;(next ?? textarea.current)?.focus()
+    })
   }
 
   return (
@@ -1432,37 +1564,44 @@ function Composer({
           </div>
         )}
         {queue.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {queue.map((q) => (
-              <Badge size="xs" key={q.id} variant="secondary" className="max-w-full gap-1 ">
-                <Icon name="clock" size={10} />
-                <span className="max-w-64 truncate">{q.text}</span>
-                <IconButton
-                  type="button"
-                  variant="chrome-icon"
-                  size="icon-xs"
-                  title="Remove"
-                  onClick={() => sessionQueue.remove(q.id)}
-                  label="Remove queued message"
-                  icon={<Icon name="x" size={10} />}
-                />
-              </Badge>
-            ))}
-            <span className="type-chrome text-muted-foreground">
-              queued: sent when the agent finishes, or stop it to send now
+          <div data-slot="composer-queue" className="flex flex-wrap items-center gap-1">
+            <ul ref={chips} aria-label="Queued messages" className="contents">
+              {queue.map((q, index) => (
+                <li key={q.id} className="contents">
+                  <QueuedChip text={q.text} onEdit={() => edit(q.id)} onRemove={() => removeChip(q.id, index)} />
+                </li>
+              ))}
+            </ul>
+            <span data-slot="composer-queue-reason" role="status" className="type-chrome text-muted-foreground">
+              {queueReason(refusal, seatName)}
             </span>
-            {!busy && (
-              <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
-                Retry queued message
+            {refusal?.reason === "elsewhere" ? (
+              // Retry cannot succeed while another window holds the input: take it, then the queue sends.
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={async () => {
+                  if (await store.takeover()) await sessionQueue.flush()
+                }}
+              >
+                Take over
               </Button>
+            ) : (
+              refusal && (
+                <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
+                  Retry
+                </Button>
+              )
             )}
           </div>
         )}
         <PromptInput onSubmit={submit}>
           <PromptInputTextarea
+            ref={textarea}
             value={draft}
             aria-label="Message"
-            placeholder={busy ? `${seatName} is working. Type to queue the next message…` : `Message ${seatName}…`}
+            placeholder={busy ? `${seatName} is working. Enter queues your message.` : `Message ${seatName}…`}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               handleComposerSmallPieceShortcut(e)
