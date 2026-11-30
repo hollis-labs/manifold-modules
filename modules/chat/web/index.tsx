@@ -1342,9 +1342,10 @@ function queueReason(refusal: QueueRefusal | null, seatName: string): string {
 
 /**
  * One queued message: a chip with its text on one line (the whole of it in the tooltip). Tab
- * reaches it; Enter edits it, Delete or Backspace removes it. Edit and Remove come out at its
- * trailing edge on hover and on focus (always on touch), so a chip at rest takes no room for them;
- * in a narrow composer they are one menu that is always shown.
+ * reaches it; Enter edits it, Delete or Backspace removes it. Edit and Remove come out over the
+ * chip's trailing end, on its own surface, on hover and on focus (always on touch): they cover the
+ * tail of its text and never move anything else. The text keeps room enough that the clock still
+ * shows beside them. In a narrow composer they are one menu that is always shown.
  */
 function QueuedChip({ text, onEdit, onRemove }: { text: string; onEdit: () => void; onRemove: () => void }) {
   // Edit and Remove put the keyboard's place themselves; only a menu closed with nothing chosen returns it to its trigger.
@@ -1355,53 +1356,60 @@ function QueuedChip({ text, onEdit, onRemove }: { text: string; onEdit: () => vo
   }
   return (
     <span data-slot="queued-message" className="group/chip inline-flex max-w-full min-w-0 items-center gap-0.5">
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Badge
-              size="xs"
-              variant="secondary"
-              tabIndex={0}
-              role="button"
-              aria-label={`Queued message: ${text}`}
-              aria-keyshortcuts="Enter Delete Backspace"
-              className="min-w-0 max-w-full"
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget) return
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault()
-                  onEdit()
-                } else if (e.key === "Delete" || e.key === "Backspace") {
-                  e.preventDefault()
-                  onRemove()
-                }
-              }}
-            />
-          }
+      <span className="relative inline-flex max-w-full min-w-0">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Badge
+                size="xs"
+                variant="secondary"
+                tabIndex={0}
+                role="button"
+                aria-label={`Queued message: ${text}`}
+                aria-keyshortcuts="Enter Delete Backspace"
+                className="min-w-0 max-w-full"
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    onEdit()
+                  } else if (e.key === "Delete" || e.key === "Backspace") {
+                    e.preventDefault()
+                    onRemove()
+                  }
+                }}
+              />
+            }
+          >
+            {/* As tall as the actions, so they fit on the chip without changing its size. */}
+            <span className="inline-flex h-6 min-w-0 items-center gap-1">
+              <Icon name="clock" size={10} />
+              <span className="min-w-16 max-w-64 truncate">{text}</span>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent className="whitespace-pre-wrap wrap-break-word">{text}</TooltipContent>
+        </Tooltip>
+        <Badge
+          size="xs"
+          variant="secondary"
+          data-chip-actions=""
+          className="absolute inset-y-0 right-0 hidden @md/composer:group-focus-within/chip:flex @md/composer:group-hover/chip:flex @md/composer:pointer-coarse:flex"
         >
-          <Icon name="clock" size={10} />
-          <span className="max-w-64 truncate">{text}</span>
-        </TooltipTrigger>
-        <TooltipContent className="whitespace-pre-wrap wrap-break-word">{text}</TooltipContent>
-      </Tooltip>
-      <span
-        data-slot="queued-message-actions"
-        className="hidden items-center @md/composer:group-focus-within/chip:inline-flex @md/composer:group-hover/chip:inline-flex @md/composer:pointer-coarse:inline-flex"
-      >
-        <IconButton
-          type="button"
-          size="icon-xs"
-          label="Edit queued message"
-          icon={<Icon name="pencil" size={10} />}
-          onClick={onEdit}
-        />
-        <IconButton
-          type="button"
-          size="icon-xs"
-          label="Remove queued message"
-          icon={<Icon name="x" size={10} />}
-          onClick={onRemove}
-        />
+          <IconButton
+            type="button"
+            size="icon-xs"
+            label="Edit queued message"
+            icon={<Icon name="pencil" size={10} />}
+            onClick={onEdit}
+          />
+          <IconButton
+            type="button"
+            size="icon-xs"
+            label="Remove queued message"
+            icon={<Icon name="x" size={10} />}
+            onClick={onRemove}
+          />
+        </Badge>
       </span>
       <span data-slot="queued-message-menu" className="inline-flex @md/composer:hidden">
         <DropdownMenu>
@@ -1567,10 +1575,24 @@ function Composer({
             <span data-slot="composer-queue-reason" role="status" className="type-chrome text-muted-foreground">
               {queueReason(refusal, seatName)}
             </span>
-            {refusal && (
-              <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
-                Retry
+            {refusal?.reason === "elsewhere" ? (
+              // Retry cannot succeed while another window holds the input: take it, then the queue sends.
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={async () => {
+                  if (await store.takeover()) await sessionQueue.flush()
+                }}
+              >
+                Take over
               </Button>
+            ) : (
+              refusal && (
+                <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
+                  Retry
+                </Button>
+              )
             )}
           </div>
         )}
