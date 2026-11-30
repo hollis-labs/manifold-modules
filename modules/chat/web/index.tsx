@@ -70,7 +70,6 @@ import { Kbd } from "@/components/ui/kbd"
 import { MessageNotice } from "@/components/ui/message"
 import { MetaLine } from "@/components/ui/meta-line"
 import { PromptInput, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { SectionLabel } from "@/components/ui/section-label"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -88,8 +87,9 @@ import {
   SessionMenu,
   UsageMeter,
 } from "./manage"
-import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg } from "./org"
+import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
 import { movePin, orderRoster, parsePins } from "./roster"
+import { RosterSplit, rosterStartWidth } from "./roster-split"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
 
 type State = "stopped" | "starting" | "idle" | "running" | "stalled" | "waiting" | "crashed"
@@ -315,6 +315,8 @@ function ChatView({ win, desk, api }: ViewProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [slim, setSlim] = useState(false)
   const restoreComposer = useRef(false)
+  // The window's args (its session and roster scope) are written through one writer.
+  const writeArgs = useWindowArgs(desk, win)
   const wasRoster = useRef(false)
   const [showRoster, setShowRoster] = useState(false)
   useEffect(() => {
@@ -336,9 +338,9 @@ function ChatView({ win, desk, api }: ViewProps) {
     (id: string) => {
       restoreComposer.current = true
       setShowRoster(false)
-      void desk.setArgs(win.id, { ...(win.args ?? {}), session: id })
+      writeArgs({ session: id })
     },
-    [desk, win.id, win.args],
+    [writeArgs],
   )
 
   const open = useCallback(
@@ -404,7 +406,7 @@ function ChatView({ win, desk, api }: ViewProps) {
   const shown = showHidden ? every : every.filter((s) => !hidden.includes(s.seat))
 
   // Agency, division or cell, and kinds: the window's own view of the roster (org.tsx).
-  const org = useRosterOrg(api, desk, win, every, shown)
+  const org = useRosterOrg(api, writeArgs, win, every, shown)
   const all = org.listed
   // The manager takes the conversation's place, in a slim window too, with or without a session;
   // closing it goes back to where it was opened from. The session's runtime stays with the window.
@@ -426,11 +428,9 @@ function ChatView({ win, desk, api }: ViewProps) {
       (hidden.includes(seat) ? hidden.filter((h) => h !== seat) : [...hidden, seat]).join(","),
     )
   const [details, setDetails] = useState<Seat | null>(null)
-  // Read once: the panel takes its width when it mounts, and the drag keeps it from then on.
-  const savedRosterWidth = Number(useSetting<number>("chat.roster_width"))
-  const [rosterWidth] = useState(() =>
-    Number.isFinite(savedRosterWidth) && savedRosterWidth >= 176 ? Math.min(savedRosterWidth, 480) : 256,
-  )
+  // Read once: the panel takes its width when it mounts, and the owner's drag keeps it from then on.
+  const savedRosterWidth = useSetting<number>("chat.roster_width")
+  const [rosterWidth] = useState(() => rosterStartWidth(savedRosterWidth))
   const pins = parsePins(useSetting<string>("chat.pinned_seats"))
   const recentMin = useSetting<number>("chat.recent_minutes") ?? 15
   const now = Date.now()
@@ -654,37 +654,17 @@ function ChatView({ win, desk, api }: ViewProps) {
   }
   return (
     <div ref={rootRef} className="h-full min-h-0 type-body">
-      <ResizablePanelGroup orientation="horizontal" className="h-full min-h-0">
-        {/* The roster's width is the owner's: drag the divider (or focus it and use the arrow keys);
-            it is kept as the live setting chat.roster_width. */}
-        {!rosterCollapsed && (
-          <ResizablePanel
-            id="roster"
-            defaultSize={rosterWidth}
-            minSize={176}
-            maxSize={480}
-            groupResizeBehavior="preserve-pixel-size"
-            onResize={(size) => keepRosterWidth(Math.round(size.inPixels))}
-          >
-            {rosterEl}
-          </ResizablePanel>
-        )}
-        {!rosterCollapsed && <ResizableHandle aria-label="Resize the roster" />}
-        <ResizablePanel id="thread" minSize={320}>
-          {threadEl}
-        </ResizablePanel>
-      </ResizablePanelGroup>
+      {/* The roster's width is the owner's: only their drag (or arrow keys) on the divider is
+          kept, as the live setting chat.roster_width; a resize of the window never is. */}
+      <RosterSplit
+        roster={rosterEl}
+        thread={threadEl}
+        collapsed={rosterCollapsed}
+        width={rosterWidth}
+        onKeep={(px) => void setSetting("chat.roster_width", px).catch(() => {})}
+      />
     </div>
   )
-}
-
-/** The roster's width is a live setting: a drag is kept once it stops. */
-let rosterTimer: ReturnType<typeof setTimeout> | undefined
-function keepRosterWidth(px: number) {
-  clearTimeout(rosterTimer)
-  rosterTimer = setTimeout(() => {
-    if (px > 0) void setSetting("chat.roster_width", px).catch(() => {})
-  }, 400)
 }
 
 /** A group's label in the roster. */
