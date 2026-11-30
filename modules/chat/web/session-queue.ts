@@ -1,10 +1,26 @@
-/** Owned by the chat window, never by a responsive composer mount. */
-export function createSessionQueue(store: {
-  send(text: string): Promise<boolean>
-  onRunEnd(fn: (run: string) => void): () => void
-}) {
-  let items: { id: number; text: string }[] = []
-  let nextId = 0
+import type { QueuedMessage, QueueStorage } from "@hollis-labs/surface-chat"
+
+/** A queued message id, unique across tabs. */
+const queuedMessageId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `q${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
+
+/**
+ * The messages typed while the agent works, owned by the session (never by a window or a
+ * composer mount): they go, in order, one per run end. With `storage` they survive a reload,
+ * and every tab of the app shows the same queue and sends each message once.
+ */
+export function createSessionQueue(
+  store: {
+    send(text: string): Promise<boolean>
+    onRunEnd(fn: (run: string) => void): () => void
+  },
+  storage?: QueueStorage,
+) {
+  let items: QueuedMessage[] = storage?.load() ?? []
+  /** Ids this tab has seen kept: one missing from storage later was sent or removed elsewhere. */
+  const kept = new Set(items.map((item) => item.id))
   let disposed = false
   let sending = false
   const completed = new Set<string>()
@@ -19,32 +35,67 @@ export function createSessionQueue(store: {
     }, 0)
   }
   const listeners = new Set<() => void>()
-  const emit = () => {
+  const notify = () => {
     for (const listener of listeners) listener()
   }
+  const save = () => {
+    if (storage?.save(items)) for (const item of items) kept.add(item.id)
+  }
+  const emit = () => {
+    save()
+    notify()
+  }
+  /**
+   * Take in what other tabs did: drop what they sent or removed, add what they queued, keep
+   * what this tab queued but could not store.
+   */
+  const reconcile = () => {
+    const stored = storage?.load()
+    if (!stored) return
+    const inStore = new Set(stored.map((item) => item.id))
+    const unkept = items.filter((item) => !inStore.has(item.id) && !kept.has(item.id))
+    const next = [...stored, ...unkept]
+    for (const item of stored) kept.add(item.id)
+    const changed = next.length !== items.length || next.some((item, n) => item.id !== items[n]?.id)
+    items = next
+    if (unkept.length) save()
+    if (changed) notify()
+  }
+  const unwatch = storage?.watch?.(() => {
+    if (!disposed && !sending) reconcile()
+  })
+  const exclusive = storage?.exclusive ?? (<T>(fn: () => Promise<T>) => fn())
   const flush = async () => {
     if (disposed || sending) return
-    if (!items.length) {
-      pendingRuns.clear()
-      return
-    }
-    // A manual retry also consumes an already scheduled completion. A completion arriving
-    // during the POST remains pending until that POST confirms which message was accepted.
-    const pending = pendingRuns.values().next().value
-    if (pending !== undefined) pendingRuns.delete(pending)
     sending = true
     let accepted = false
-    const next = items[0]
     try {
-      accepted = await store.send(next.text)
-      if (accepted) {
-        items = items.filter((item) => item.id !== next.id)
-        emit()
-      }
+      // One tab sends at a time; the next one re-reads the queue first.
+      accepted = await exclusive(async () => {
+        if (disposed) return false
+        reconcile()
+        if (!items.length) return false
+        // A manual retry also consumes an already scheduled completion. A completion arriving
+        // during the POST remains pending until that POST confirms which message was accepted.
+        const pending = pendingRuns.values().next().value
+        if (pending !== undefined) {
+          pendingRuns.delete(pending)
+          // Another tab already sent for this run end.
+          if (storage?.claim && !storage.claim(pending)) return false
+        }
+        const next = items[0]
+        const ok = await store.send(next.text)
+        if (ok) {
+          items = items.filter((item) => item.id !== next.id)
+          emit()
+        }
+        return ok
+      })
     } finally {
       sending = false
       if (accepted && pendingRuns.size) schedule()
-      // Refusal needs an explicit retry or a new run-end, never an automatic retry loop.
+      // Refusal (or nothing to send) needs an explicit retry or a new run-end, never an
+      // automatic retry loop.
       if (!accepted) pendingRuns.clear()
     }
   }
@@ -63,10 +114,10 @@ export function createSessionQueue(store: {
       }
     },
     enqueue: (text: string) => {
-      items = [...items, { id: nextId++, text }]
+      items = [...items, { id: queuedMessageId(), text }]
       emit()
     },
-    remove: (id: number) => {
+    remove: (id: string) => {
       items = items.filter((item) => item.id !== id)
       emit()
     },
@@ -74,6 +125,7 @@ export function createSessionQueue(store: {
     dispose: () => {
       disposed = true
       unsubscribe()
+      unwatch?.()
       clearTimeout(scheduled)
       pendingRuns.clear()
       listeners.clear()
@@ -82,9 +134,22 @@ export function createSessionQueue(store: {
 }
 export type SessionQueue = ReturnType<typeof createSessionQueue>
 
-/** Multiple chat windows share one sender per session, with reference-counted ownership. */
-export function createSessionRuntimeRegistry<T>(dispose: (runtime: T) => void) {
+/**
+ * Multiple chat windows share one sender per session, with reference-counted ownership. A
+ * runtime that `keep` says still has work (a queued message) outlives its last window and
+ * goes when `settle` finds it done.
+ */
+export function createSessionRuntimeRegistry<T>(
+  dispose: (runtime: T) => void,
+  keep: (runtime: T) => boolean = () => false,
+) {
   const entries = new Map<string, { runtime: T; owners: number }>()
+  const settle = (key: string) => {
+    const entry = entries.get(key)
+    if (!entry || entry.owners > 0 || keep(entry.runtime)) return
+    entries.delete(key)
+    dispose(entry.runtime)
+  }
   return {
     acquire(key: string, create: () => T): T {
       let entry = entries.get(key)
@@ -98,10 +163,11 @@ export function createSessionRuntimeRegistry<T>(dispose: (runtime: T) => void) {
     release(key: string) {
       const entry = entries.get(key)
       if (!entry) return
-      if (--entry.owners === 0) {
-        entries.delete(key)
-        dispose(entry.runtime)
-      }
+      entry.owners = Math.max(0, entry.owners - 1)
+      settle(key)
     },
+    /** Dispose a runtime no window holds once it has nothing left to do. */
+    settle,
+    has: (key: string) => entries.has(key),
   }
 }
