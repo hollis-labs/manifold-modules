@@ -63,6 +63,8 @@ export function createSessionQueue(
   const kept = new Set(items.map((item) => item.id))
   let disposed = false
   let sending = false
+  /** The message whose send is in flight: Edit cannot take it back. */
+  let inFlight: string | undefined
   /** Why the queue is held, after this tab's last send was refused; null while it simply waits. */
   let refusal: QueueRefusal | null = null
   const completed = new Set<string>()
@@ -133,7 +135,10 @@ export function createSessionQueue(
           if (storage?.claimed?.(pending)) return false
         }
         const next = items[0]
-        const result = await store.send(next.text)
+        inFlight = next.id
+        const result = await store.send(next.text).finally(() => {
+          inFlight = undefined
+        })
         const ok = typeof result === "boolean" ? result : result.ok
         // Only a message the host took uses up the run end: a refused tab leaves it to another.
         if (ok && pending !== undefined) storage?.claim?.(pending)
@@ -180,7 +185,8 @@ export function createSessionQueue(
     take: (id: string): string | undefined => {
       if (!sending) reconcile()
       const item = items.find((i) => i.id === id)
-      if (!item) return undefined
+      // Already on its way: taking it back would both send it and put it in the composer.
+      if (!item || item.id === inFlight) return undefined
       items = items.filter((i) => i.id !== id)
       emit()
       return item.text

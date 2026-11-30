@@ -658,3 +658,36 @@ test("Send, then Enter on a second message at once: the second waits for the fir
   queue.dispose()
   store.dispose()
 })
+
+test("Edit cannot take back a message whose send is in flight", async () => {
+  let answer!: (ok: boolean) => void
+  const sent: string[] = []
+  const queue = createSessionQueue({
+    send: (text) => {
+      sent.push(text)
+      return new Promise<boolean>((resolve) => {
+        answer = resolve
+      })
+    },
+    onRunEnd: () => () => {},
+  })
+  queue.enqueue("on its way")
+  queue.enqueue("still waiting")
+  const [first, second] = queue.get()
+  const flushing = queue.flush()
+  await tick()
+  assert.deepEqual(sent, ["on its way"])
+  assert.equal(queue.take(first.id), undefined)
+  assert.equal(queue.take(second.id), "still waiting")
+  answer(true)
+  await flushing
+  assert.equal(queue.get().length, 0)
+  // A refused send leaves the message free to edit again.
+  queue.enqueue("refused")
+  const flushing2 = queue.flush()
+  await tick()
+  answer(false)
+  await flushing2
+  assert.equal(queue.take(queue.get()[0].id), "refused")
+  queue.dispose()
+})
