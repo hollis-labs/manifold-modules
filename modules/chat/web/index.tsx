@@ -6,7 +6,10 @@
  * (packages/chat), with its state, stop/restart/reset and logs.
  *
  * The composer never blocks: text sent while the agent is working queues and goes when the
- * run ends. Interrupting is the explicit stop button.
+ * run ends; where the host offers it, Send now (Cmd/Ctrl+Enter) puts it into the running run
+ * without stopping it. Interrupting is the explicit stop button. A run ends at the agent's
+ * reply; what it goes on doing in the background is one quiet line above the composer, and a
+ * turn it takes by itself is drawn as its own, saying why.
  *
  * The thread is the conversation: tool calls and reasoning fold into one activity line above
  * the composer (activity.tsx). A chat draws its latest messages at once and reads older ones
@@ -15,6 +18,8 @@
  * (approvals.tsx), and anything the page can name can be forwarded to a seat (forward.ts).
  */
 import {
+  type AgentStart,
+  type BackgroundTask,
   type ConversationStore,
   createConversationStore,
   localQueueStorage,
@@ -69,6 +74,7 @@ import { Item } from "@/components/ui/item"
 import { Kbd } from "@/components/ui/kbd"
 import { MessageNotice } from "@/components/ui/message"
 import { MetaLine } from "@/components/ui/meta-line"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { PromptInput, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
 import { SectionLabel } from "@/components/ui/section-label"
 import { Spinner } from "@/components/ui/spinner"
@@ -270,6 +276,7 @@ function acquireRuntime(at: QueuedSession): SessionRuntime {
     const queue = createSessionQueue(
       {
         send: (text) => store.trySend(text, { queued: true }),
+        sendNow: (text) => store.trySend(text, { queued: true, now: true }),
         onRunEnd: store.onRunEnd,
         inputElsewhere: () => {
           const holder = store.get().holder
@@ -1168,6 +1175,12 @@ const Row = memo(function Row({
   onSendReply?: (text: string) => void
 }) {
   const item = useChatItem(store, id)
+  // The first text of a run the agent started by itself: its header says who started it and why.
+  const started = useChat(store, (s) => {
+    const run = item?.kind === "text" ? item.runId : undefined
+    const start = run ? s.agentRuns?.[run] : undefined
+    return start?.first === id ? start : undefined
+  })
   if (!item || isFolded(item)) return null
   const text = item.kind === "user" ? item.text : item.kind === "text" ? item.text : ""
   // The agent's turns are flat here. Its name heads what it says; a second piece of text
@@ -1186,8 +1199,14 @@ const Row = memo(function Row({
     <div
       data-item={id}
       data-row={side}
-      className="group/msg relative rounded data-[row=user]:mt-4 data-[row=user]:first:mt-0 [[data-row=agent]+&_[data-slot=message-head]]:hidden data-[row=note]:px-0.5"
+      data-turn-start={started ? "" : undefined}
+      className="group/msg relative rounded data-[row=user]:mt-4 data-[row=user]:first:mt-0 data-turn-start:mt-4 data-turn-start:first:mt-0 [[data-row=agent]+&:not([data-turn-start])_[data-slot=message-head]]:hidden data-[row=note]:px-0.5"
     >
+      {started && (
+        <div data-slot="turn-started-by">
+          <MetaLine items={[startedBy(seatName, started)]} />
+        </div>
+      )}
       <ChatItemView
         item={item}
         name={seatName}
@@ -1325,6 +1344,63 @@ function SearchBar({
   )
 }
 
+/** Who started a turn the agent took by itself, and why. */
+function startedBy(seatName: string, start: AgentStart): string {
+  const why = start.cause || start.auto
+  return why ? `Started by ${seatName}: ${why}` : `Started by ${seatName}`
+}
+
+/** The key that sends now while the agent works: ⌘ on a Mac, Ctrl elsewhere. */
+const onMac = () =>
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+const sendNowKey = () => (onMac() ? "⌘⏎" : "Ctrl⏎")
+const sendNowWords = () => (onMac() ? "⌘Enter" : "Ctrl+Enter")
+
+/**
+ * What the agent runs in the background, as one quiet line: a dot and a count. It never holds
+ * up a message. Its labels are a click away, in a popover.
+ */
+function BackgroundLine({ tasks }: { tasks: readonly BackgroundTask[] }) {
+  const paused = tasks.filter((t) => t.state === "paused").length
+  const n = tasks.length
+  const what = `${n} background ${n === 1 ? "task" : "tasks"}`
+  const says =
+    paused === 0
+      ? `${what} running`
+      : paused === n
+        ? `${what} paused`
+        : `${what}: ${n - paused} running, ${paused} paused`
+  return (
+    <div data-slot="composer-background" className="flex items-center gap-1.5 px-0.5 type-label text-muted-foreground">
+      <Badge size="xs" tone="info" dot aria-hidden />
+      <span className="min-w-0 truncate">{says}</span>
+      <Popover>
+        <PopoverTrigger
+          render={
+            <IconButton
+              type="button"
+              size="icon-xs"
+              label="Show the background tasks"
+              icon={<Icon name="list" size={12} />}
+            />
+          }
+        />
+        <PopoverContent align="start" side="top">
+          <SectionLabel>Background tasks</SectionLabel>
+          <ul data-slot="background-tasks" className="flex flex-col gap-1">
+            {tasks.map((t) => (
+              <li key={t.id} className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">{t.label}</span>
+                <MetaLine items={[t.state === "paused" ? `${t.kind} · paused` : t.kind]} wrap={false} />
+              </li>
+            ))}
+          </ul>
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+}
+
 /** The line beside the queued messages: why they wait, in the person's terms. */
 function queueReason(refusal: QueueRefusal | null, seatName: string): string {
   if (!refusal) return `Queued. Goes when ${seatName} finishes.`
@@ -1335,6 +1411,8 @@ function queueReason(refusal: QueueRefusal | null, seatName: string): string {
       return `Not sent yet. ${seatName} is still finishing.`
     case "unreachable":
       return "Not sent. The seat host is not answering."
+    case "unsupported":
+      return `Not sent now. ${seatName} cannot take a message while it works; it goes when it finishes.`
     default:
       return `Not sent. ${refusal.message || "The seat host refused it."}`
   }
@@ -1347,7 +1425,18 @@ function queueReason(refusal: QueueRefusal | null, seatName: string): string {
  * tail of its text and never move anything else. The text keeps room enough that the clock still
  * shows beside them. In a narrow composer they are one menu that is always shown.
  */
-function QueuedChip({ text, onEdit, onRemove }: { text: string; onEdit: () => void; onRemove: () => void }) {
+function QueuedChip({
+  text,
+  onEdit,
+  onRemove,
+  onSendNow,
+}: {
+  text: string
+  onEdit: () => void
+  onRemove: () => void
+  /** Only where the host takes a message into the running run (capabilities.steer). */
+  onSendNow?: () => void
+}) {
   // Edit and Remove put the keyboard's place themselves; only a menu closed with nothing chosen returns it to its trigger.
   const acted = useRef(false)
   const act = (fn: () => void) => () => {
@@ -1384,7 +1473,7 @@ function QueuedChip({ text, onEdit, onRemove }: { text: string; onEdit: () => vo
             {/* As tall as the actions, so they fit on the chip without changing its size. */}
             <span className="inline-flex h-6 min-w-0 items-center gap-1">
               <Icon name="clock" size={10} />
-              <span className="min-w-16 max-w-64 truncate">{text}</span>
+              <span className={`${onSendNow ? "min-w-24" : "min-w-16"} max-w-64 truncate`}>{text}</span>
             </span>
           </TooltipTrigger>
           <TooltipContent className="whitespace-pre-wrap wrap-break-word">{text}</TooltipContent>
@@ -1395,6 +1484,15 @@ function QueuedChip({ text, onEdit, onRemove }: { text: string; onEdit: () => vo
           data-chip-actions=""
           className="absolute inset-y-0 right-0 hidden @md/composer:group-focus-within/chip:flex @md/composer:group-hover/chip:flex @md/composer:pointer-coarse:flex"
         >
+          {onSendNow && (
+            <IconButton
+              type="button"
+              size="icon-xs"
+              label="Send now"
+              icon={<Icon name="send-horizontal" size={10} />}
+              onClick={onSendNow}
+            />
+          )}
           <IconButton
             type="button"
             size="icon-xs"
@@ -1431,6 +1529,11 @@ function QueuedChip({ text, onEdit, onRemove }: { text: string; onEdit: () => vo
               return returnToTrigger
             }}
           >
+            {onSendNow && (
+              <DropdownMenuItem onClick={act(onSendNow)}>
+                <Icon name="send-horizontal" size={13} /> Send now
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onClick={act(onEdit)}>
               <Icon name="pencil" size={13} /> Edit
             </DropdownMenuItem>
@@ -1456,6 +1559,9 @@ function Composer({
   seatName: string
 }) {
   const busy = useChatBusy(store)
+  // The host takes a message into the running run: Send now is offered, and only then.
+  const steer = useChat(store, (s) => s.steer === true)
+  const background = useChat(store, (s) => s.background)
   const approval = useChat(store, (s) => s.approval)
   const waitingPiece = useCurrentSmallPiece()
   // One draft per session, shared by every chat window of it (and other tabs) as it is typed.
@@ -1476,6 +1582,15 @@ function Composer({
     // Read the store, not this render: a send accepted a moment ago already made the agent busy.
     if (!store.get().run) void sessionQueue.flush()
   }
+
+  /** While the agent works: into its run now, without stopping it. Held in the queue until the host takes it. */
+  const sendNow = () => {
+    const text = shared.get().trim()
+    if (!text) return
+    setDraft("")
+    void sessionQueue.sendNow(sessionQueue.enqueue(text))
+  }
+  const offerNow = busy && steer
 
   /** Out of the queue and into the composer, before any draft, with the caret at the end. */
   const edit = (id: string) => {
@@ -1527,6 +1642,7 @@ function Composer({
       }}
     >
       <div className="@container/composer mx-auto flex w-full max-w-[58rem] flex-col gap-2">
+        {background && background.length > 0 && <BackgroundLine tasks={background} />}
         {waitingPiece && (
           <div
             data-slot="composer-waiting-piece"
@@ -1568,7 +1684,12 @@ function Composer({
             <ul ref={chips} aria-label="Queued messages" className="contents">
               {queue.map((q, index) => (
                 <li key={q.id} className="contents">
-                  <QueuedChip text={q.text} onEdit={() => edit(q.id)} onRemove={() => removeChip(q.id, index)} />
+                  <QueuedChip
+                    text={q.text}
+                    onEdit={() => edit(q.id)}
+                    onRemove={() => removeChip(q.id, index)}
+                    onSendNow={steer ? () => void sessionQueue.sendNow(q.id) : undefined}
+                  />
                 </li>
               ))}
             </ul>
@@ -1601,12 +1722,33 @@ function Composer({
             ref={textarea}
             value={draft}
             aria-label="Message"
-            placeholder={busy ? `${seatName} is working. Enter queues your message.` : `Message ${seatName}…`}
+            placeholder={
+              !busy
+                ? `Message ${seatName}…`
+                : steer
+                  ? `${seatName} is working. Enter queues; ${sendNowWords()} sends now.`
+                  : `${seatName} is working. Enter queues your message.`
+            }
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
+              if (offerNow && e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                sendNow()
+                return
+              }
               handleComposerSmallPieceShortcut(e)
             }}
           />
+          {offerNow && draft.trim() && (
+            <IconButton
+              type="button"
+              size="icon-xs"
+              label="Send now"
+              shortcut={sendNowKey()}
+              icon={<Icon name="send-horizontal" size={12} />}
+              onClick={sendNow}
+            />
+          )}
           <PromptInputSubmit
             status={busy && !draft.trim() ? "streaming" : "ready"}
             onStop={store.stop}

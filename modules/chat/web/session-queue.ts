@@ -14,10 +14,11 @@ export type QueueSendResult = boolean | { ok: boolean; reason?: string; message?
  * - "elsewhere": another window (maybe another tab or browser) has the input
  * - "busy": the host is still finishing a run this page thought was over; it goes at the next run end
  * - "unreachable": the seat host is not answering
+ * - "unsupported": Send now was refused: the agent cannot take a message while it works; it waits
  * - "refused": the host refused it for another reason, given in `message`
  */
 export interface QueueRefusal {
-  reason: "elsewhere" | "busy" | "unreachable" | "refused"
+  reason: "elsewhere" | "busy" | "unreachable" | "unsupported" | "refused"
   message: string
 }
 
@@ -37,6 +38,8 @@ function refusalOf(result: QueueSendResult): QueueRefusal | null {
       return { reason: "busy", message }
     case "unreachable":
       return { reason: "unreachable", message }
+    case "unsupported":
+      return { reason: "unsupported", message }
     default:
       return { reason: "refused", message }
   }
@@ -50,6 +53,8 @@ function refusalOf(result: QueueSendResult): QueueRefusal | null {
 export function createSessionQueue(
   store: {
     send(text: string): Promise<QueueSendResult>
+    /** Send into the running run without stopping it ("send now"), where the host can. */
+    sendNow?(text: string): Promise<QueueSendResult>
     onRunEnd(fn: (run: string) => void): () => void
     /** Another window (maybe another tab) holds the input: let it send first. */
     inputElsewhere?(): boolean
@@ -111,6 +116,49 @@ export function createSessionQueue(
     if (!disposed && !sending) reconcile()
   })
   const exclusive = storage?.exclusive ?? (<T>(fn: () => Promise<T>) => fn())
+  /** Send one message; out of the queue when the host took it, else the reason it is held. */
+  const sendOne = async (
+    item: QueuedMessage,
+    send: (text: string) => Promise<QueueSendResult>,
+    /** Before the queue is kept without it (a run end's claim goes first). */
+    took?: () => void,
+  ) => {
+    inFlight = item.id
+    const result = await send(item.text).finally(() => {
+      inFlight = undefined
+    })
+    const ok = typeof result === "boolean" ? result : result.ok
+    const held = refusalOf(result)
+    const changed = held?.reason !== refusal?.reason || held?.message !== refusal?.message
+    refusal = held
+    if (ok) {
+      took?.()
+      items = items.filter((i) => i.id !== item.id)
+      emit()
+    } else if (changed) notify()
+    return ok
+  }
+  /**
+   * Send one queued message now, into the run that is going, without stopping it (where the
+   * host can). It leaves the queue once the host took it; refused, it stays with its reason.
+   * Run ends are not used up: one heard meanwhile still sends the next message.
+   */
+  const sendNow = async (id: string): Promise<boolean> => {
+    const now = store.sendNow
+    if (disposed || sending || !now) return false
+    sending = true
+    try {
+      return await exclusive(async () => {
+        if (disposed) return false
+        reconcile()
+        const item = items.find((i) => i.id === id)
+        return item ? sendOne(item, now) : false
+      })
+    } finally {
+      sending = false
+      if (pendingRuns.size) schedule()
+    }
+  }
   const flush = async () => {
     if (disposed || sending) return
     sending = true
@@ -135,21 +183,10 @@ export function createSessionQueue(
           if (storage?.claimed?.(pending)) return false
         }
         const next = items[0]
-        inFlight = next.id
-        const result = await store.send(next.text).finally(() => {
-          inFlight = undefined
-        })
-        const ok = typeof result === "boolean" ? result : result.ok
         // Only a message the host took uses up the run end: a refused tab leaves it to another.
-        if (ok && pending !== undefined) storage?.claim?.(pending)
-        const held = refusalOf(result)
-        const changed = held?.reason !== refusal?.reason || held?.message !== refusal?.message
-        refusal = held
-        if (ok) {
-          items = items.filter((item) => item.id !== next.id)
-          emit()
-        } else if (changed) notify()
-        return ok
+        return sendOne(next, store.send, () => {
+          if (pending !== undefined) storage?.claim?.(pending)
+        })
       })
     } finally {
       sending = false
@@ -173,9 +210,12 @@ export function createSessionQueue(
         listeners.delete(fn)
       }
     },
-    enqueue: (text: string) => {
-      items = [...items, { id: queuedMessageId(), text }]
+    /** Queue a message; its id. */
+    enqueue: (text: string): string => {
+      const id = queuedMessageId()
+      items = [...items, { id, text }]
       emit()
+      return id
     },
     remove: (id: string) => {
       items = items.filter((item) => item.id !== id)
@@ -194,6 +234,7 @@ export function createSessionQueue(
     /** Why the queue is held after a refused send; null while its messages simply wait for the run to end. */
     refusal: () => refusal,
     flush,
+    sendNow,
     dispose: () => {
       disposed = true
       unsubscribe()

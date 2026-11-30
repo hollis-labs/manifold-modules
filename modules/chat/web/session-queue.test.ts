@@ -691,3 +691,73 @@ test("Edit cannot take back a message whose send is in flight", async () => {
   assert.equal(queue.take(queue.get()[0].id), "refused")
   queue.dispose()
 })
+
+test("Send now takes one queued message into the running run; refused, it stays with its reason", async () => {
+  const sent: string[] = []
+  const now: string[] = []
+  let end: (run: string) => void = () => {}
+  let answerNow: { ok: boolean; reason?: string; message?: string } = { ok: true }
+  let release: () => void = () => {}
+  const queue = createSessionQueue({
+    send: async (text) => {
+      sent.push(text)
+      return true
+    },
+    sendNow: async (text) => {
+      now.push(text)
+      await new Promise<void>((r) => {
+        release = r
+      })
+      return answerNow
+    },
+    onRunEnd: (fn) => {
+      end = fn
+      return () => {}
+    },
+  })
+  const first = queue.enqueue("first")
+  const second = queue.enqueue("second")
+  // Send now on the second: it goes now, out of order, and the first keeps its place.
+  const going = queue.sendNow(second)
+  await tick()
+  // The run ends while that POST is out: the run end is not lost.
+  end("run-1")
+  await tick()
+  release()
+  assert.equal(await going, true)
+  await tick()
+  await tick()
+  assert.deepEqual(now, ["second"])
+  assert.deepEqual(sent, ["first"], "the run end still sent the head of the queue")
+  assert.equal(queue.get().length, 0)
+  // Refused (the host cannot take it now): it stays, with its reason.
+  const third = queue.enqueue("third")
+  answerNow = { ok: false, reason: "unsupported", message: "cannot" }
+  const refused = queue.sendNow(third)
+  await tick()
+  release()
+  assert.equal(await refused, false)
+  assert.deepEqual(queue.refusal(), { reason: "unsupported", message: "cannot" })
+  assert.deepEqual(
+    queue.get().map((i) => i.text),
+    ["third"],
+  )
+  assert.equal(queue.take(first), undefined, "the first went long ago")
+  queue.dispose()
+})
+
+test("without send now on the store, a queue never sends now", async () => {
+  const sent: string[] = []
+  const queue = createSessionQueue({
+    send: async (text) => {
+      sent.push(text)
+      return true
+    },
+    onRunEnd: () => () => {},
+  })
+  const id = queue.enqueue("waits")
+  assert.equal(await queue.sendNow(id), false)
+  assert.deepEqual(sent, [])
+  assert.equal(queue.get().length, 1)
+  queue.dispose()
+})
