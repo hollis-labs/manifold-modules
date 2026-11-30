@@ -17,6 +17,9 @@
 import {
   type ConversationStore,
   createConversationStore,
+  localQueueStorage,
+  type QueuedSession,
+  queuedSessions,
   type SearchHit,
   useChat,
   useChatBusy,
@@ -38,6 +41,7 @@ import {
   type ViewProps,
 } from "@hollis-labs/surface-page/sdk"
 import {
+  type ComponentProps,
   type DragEvent,
   type FormEvent,
   memo,
@@ -244,10 +248,58 @@ function useSeats(api: ModuleAPI) {
 }
 
 type SessionRuntime = { sessionId: string; store: ConversationStore; queue: SessionQueue }
-const sessionRuntimes = createSessionRuntimeRegistry<SessionRuntime>((entry) => {
-  entry.queue.dispose()
-  entry.store.dispose()
-})
+// A session with a queued message keeps its conversation open after its last chat window
+// goes (another window in front, a closed window), so the message still goes when the run ends.
+const sessionRuntimes = createSessionRuntimeRegistry<SessionRuntime>(
+  (entry) => {
+    entry.queue.dispose()
+    entry.store.dispose()
+  },
+  (entry) => entry.queue.get().length > 0,
+)
+const runtimeKey = (at: QueuedSession) => `${at.base}:${at.session}`
+
+/** Hold the session's runtime (its conversation and its queue), opening it if it is not open. */
+function acquireRuntime(at: QueuedSession): SessionRuntime {
+  const key = runtimeKey(at)
+  return sessionRuntimes.acquire(key, () => {
+    const store = createConversationStore({ base: at.base, agent: at.session, historyRuns: at.historyRuns })
+    const queue = createSessionQueue(
+      {
+        send: (text) => store.send(text),
+        onRunEnd: store.onRunEnd,
+        inputElsewhere: () => {
+          const holder = store.get().holder
+          return !!holder && holder !== store.attachment()
+        },
+      },
+      localQueueStorage(at),
+    )
+    // Once nothing is queued, a runtime no window holds can go.
+    queue.subscribe(() => {
+      if (!queue.get().length) queueMicrotask(() => sessionRuntimes.settle(key))
+    })
+    // A queue kept from before a reload goes as soon as the agent is free.
+    void store.start().then(() => {
+      if (queue.get().length && !store.get().run) void queue.flush()
+    })
+    return { sessionId: at.session, store, queue }
+  })
+}
+
+/** After a reload: send what was queued in this browser, with or without a chat window. */
+function resumeQueuedSessions() {
+  for (const at of queuedSessions()) {
+    if (sessionRuntimes.has(runtimeKey(at))) continue
+    acquireRuntime(at)
+    sessionRuntimes.release(runtimeKey(at))
+  }
+}
+
+function ChatOverlay(props: ComponentProps<typeof ApprovalsOverlay>) {
+  useEffect(resumeQueuedSessions, [])
+  return <ApprovalsOverlay {...props} />
+}
 
 function ChatView({ win, desk, api }: ViewProps) {
   const { reply, error, reload } = useSeats(api)
@@ -400,19 +452,11 @@ function ChatView({ win, desk, api }: ViewProps) {
       setRuntime(null)
       return
     }
-    const key = `${wireBase}:${selected}`
+    const at = { base: wireBase, session: selected, historyRuns: Math.max(1, Math.ceil(historyMessages / 2)) }
+    const key = runtimeKey(at)
     let current = runtimes.current.get(key)
     if (!current) {
-      current = sessionRuntimes.acquire(key, () => {
-        const store = createConversationStore({
-          base: wireBase,
-          agent: selected,
-          historyRuns: Math.max(1, Math.ceil(historyMessages / 2)),
-        })
-        const entry = { sessionId: selected, store, queue: createSessionQueue(store) }
-        void store.start()
-        return entry
-      })
+      current = acquireRuntime(at)
       runtimes.current.set(key, current)
     }
     setRuntime(current)
@@ -1435,4 +1479,4 @@ function Composer({
   )
 }
 
-export default { views: { "chat/main": ChatView }, overlay: ApprovalsOverlay } satisfies ModuleWeb
+export default { views: { "chat/main": ChatView }, overlay: ChatOverlay } satisfies ModuleWeb
