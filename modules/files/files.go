@@ -70,6 +70,18 @@ func (m *mod) Manifest() module.Manifest {
 					}
 					return m.open(ctx, h, place, rel, false)
 				}},
+			// Publish one file to the artifacts service: dry_run says exactly what would be sent
+			// and where; without it, it is sent. The page asks the owner in between.
+			{ID: "files.publish", Title: "Files: publish a file to the artifacts service", Section: "Files", Hidden: true,
+				Run: func(ctx context.Context, _ module.Host, args map[string]any) (any, error) {
+					place, _ := args["place"].(string)
+					rel, _ := args["path"].(string)
+					dry, _ := args["dry_run"].(bool)
+					if place == "" || rel == "" {
+						return nil, errors.New("files.publish needs a place and a path")
+					}
+					return m.publish(ctx, place, rel, dry, time.Now().UTC().Format("2006-01-02"))
+				}},
 			// For other modules (Host.RunCommand): the real path of a Files location, after
 			// the same checks as every other access.
 			{ID: "files.path", Title: "Files: the path on disk of a location", Section: "Files", Hidden: true,
