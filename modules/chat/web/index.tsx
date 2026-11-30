@@ -1342,10 +1342,17 @@ function queueReason(refusal: QueueRefusal | null, seatName: string): string {
 
 /**
  * One queued message: a chip with its text on one line (the whole of it in the tooltip). Tab
- * reaches it; Enter edits it, Delete or Backspace removes it. Edit and Remove sit at its
- * trailing edge on hover and on focus, and in a narrow composer in one menu that is always shown.
+ * reaches it; Enter edits it, Delete or Backspace removes it. Edit and Remove come out at its
+ * trailing edge on hover and on focus (always on touch), so a chip at rest takes no room for them;
+ * in a narrow composer they are one menu that is always shown.
  */
 function QueuedChip({ text, onEdit, onRemove }: { text: string; onEdit: () => void; onRemove: () => void }) {
+  // Edit and Remove put the keyboard's place themselves; only a menu closed with nothing chosen returns it to its trigger.
+  const acted = useRef(false)
+  const act = (fn: () => void) => () => {
+    acted.current = true
+    fn()
+  }
   return (
     <span data-slot="queued-message" className="group/chip inline-flex max-w-full min-w-0 items-center gap-0.5">
       <Tooltip>
@@ -1379,7 +1386,7 @@ function QueuedChip({ text, onEdit, onRemove }: { text: string; onEdit: () => vo
       </Tooltip>
       <span
         data-slot="queued-message-actions"
-        className="hidden items-center opacity-0 transition-opacity group-hover/chip:opacity-100 group-focus-within/chip:opacity-100 pointer-coarse:opacity-100 @md/composer:inline-flex"
+        className="hidden items-center @md/composer:group-focus-within/chip:inline-flex @md/composer:group-hover/chip:inline-flex @md/composer:pointer-coarse:inline-flex"
       >
         <IconButton
           type="button"
@@ -1408,11 +1415,18 @@ function QueuedChip({ text, onEdit, onRemove }: { text: string; onEdit: () => vo
               />
             }
           />
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={onEdit}>
+          <DropdownMenuContent
+            align="end"
+            finalFocus={() => {
+              const returnToTrigger = !acted.current
+              acted.current = false
+              return returnToTrigger
+            }}
+          >
+            <DropdownMenuItem onClick={act(onEdit)}>
               <Icon name="pencil" size={13} /> Edit
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={onRemove}>
+            <DropdownMenuItem onClick={act(onRemove)}>
               <Icon name="x" size={13} /> Remove
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -1462,10 +1476,13 @@ function Composer({
     const current = shared.get()
     const next = current.trim() ? `${text}\n\n${current}` : text
     setDraft(next)
-    const t = textarea.current
-    if (!t) return
-    t.focus()
-    requestAnimationFrame(() => t.setSelectionRange(next.length, next.length))
+    // After the chip (and a menu opened on it) has gone, so nothing hands the focus back elsewhere.
+    requestAnimationFrame(() => {
+      const t = textarea.current
+      if (!t) return
+      t.focus()
+      t.setSelectionRange(next.length, next.length)
+    })
   }
   /** Out of the queue; the keyboard's place moves to the next chip, or to the message. */
   const removeChip = (id: string, index: number) => {
