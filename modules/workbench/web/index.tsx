@@ -7,6 +7,7 @@
  */
 import { ApiError, type ModuleAPI, type ModuleWeb, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
 import {
+  ArrowLeft,
   Copy,
   Download,
   FlaskConical,
@@ -296,8 +297,8 @@ function yamlValue(yaml: string, key: string): string {
 function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
     <section className="flex flex-col gap-2 border-b border-border px-4 py-3">
-      <div className="flex items-center gap-2">
-        <h3 className="flex-1 text-sm font-semibold">{title}</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="min-w-0 flex-1 basis-48 text-sm font-semibold break-words">{title}</h3>
         {aside}
       </div>
       {children}
@@ -437,6 +438,57 @@ function WorkbenchView({ win, desk, api }: ViewProps) {
   const [importPath, setImportPath] = useState("")
   const [notice, setNotice] = useState("")
   const upload = useRef<HTMLInputElement>(null)
+  const rootEl = useRef<HTMLDivElement>(null)
+  const libraryEl = useRef<HTMLUListElement>(null)
+  const libraryScroll = useRef(0)
+  const [showLibrary, setShowLibrary] = useState(false)
+  const editorDirty = useRef(false)
+  const onDirtyChange = useCallback((value: boolean) => {
+    editorDirty.current = value
+  }, [])
+
+  const library = () => {
+    setShowLibrary(true)
+    requestAnimationFrame(() => {
+      if (libraryEl.current) libraryEl.current.scrollTop = libraryScroll.current
+      rootEl.current
+        ?.querySelector<HTMLElement>(`[data-agent-id="${CSS.escape(agentID)}"]`)
+        ?.focus({ preventScroll: true })
+    })
+  }
+  const editor = () => {
+    if (libraryEl.current?.clientHeight) libraryScroll.current = libraryEl.current.scrollTop
+    setShowLibrary(false)
+    requestAnimationFrame(() => rootEl.current?.querySelector<HTMLElement>("[data-agent-heading]")?.focus())
+  }
+
+  // Container queries can hide the focused pane without unmounting it. Move focus
+  // only in that case; a resize must not interrupt typing in a still-visible pane.
+  useEffect(() => {
+    const root = rootEl.current
+    if (!root) return
+    let lastFocused: HTMLElement | null = null
+    const remember = (event: FocusEvent) => {
+      lastFocused = event.target as HTMLElement
+    }
+    const observer = new ResizeObserver(() => {
+      const active = document.activeElement
+      const target = root.contains(active) ? active : active === document.body ? lastFocused : null
+      if (!(target instanceof HTMLElement) || !target.isConnected || target.getClientRects().length) return
+      const main = root.querySelector<HTMLElement>('main[aria-label="Agent editor"]')
+      const next = main?.getClientRects().length
+        ? main.querySelector<HTMLElement>("[data-agent-heading],button")
+        : (root.querySelector<HTMLElement>(`[data-agent-id="${CSS.escape(agentID)}"]`) ??
+          root.querySelector<HTMLElement>("aside button,aside input,aside a"))
+      next?.focus()
+    })
+    root.addEventListener("focusin", remember)
+    observer.observe(root)
+    return () => {
+      observer.disconnect()
+      root.removeEventListener("focusin", remember)
+    }
+  }, [agentID])
 
   const load = useCallback(() => {
     api.get<{ agents: Agent[]; root: string }>("agents").then(
@@ -453,9 +505,24 @@ function WorkbenchView({ win, desk, api }: ViewProps) {
   }, [api])
   useEvent("workbench.changed", load)
 
-  const open = (id: string) => {
-    void desk.setArgs(win.id, id ? { agent: id } : {})
-    desk.report(win.id, { kind: "data", ref: id ? `workbench:${id}` : "workbench:agents" })
+  const open = async (id: string) => {
+    if (libraryEl.current?.clientHeight) libraryScroll.current = libraryEl.current.scrollTop
+    if (id !== agentID && editorDirty.current) {
+      const discard = await desk.confirm({
+        title: "Discard unsaved changes?",
+        message: "This agent has unsaved changes. Go back to the editor to save them before switching.",
+        confirmLabel: "Discard and switch",
+        danger: true,
+      })
+      if (!discard) return
+    }
+    try {
+      await desk.setArgs(win.id, id ? { agent: id } : {})
+      editor()
+      desk.report(win.id, { kind: "data", ref: id ? `workbench:${id}` : "workbench:agents" })
+    } catch (error) {
+      setNotice(errText(error))
+    }
   }
   const create = async () => {
     try {
@@ -492,129 +559,171 @@ function WorkbenchView({ win, desk, api }: ViewProps) {
   }
 
   return (
-    <div className="@container flex h-full min-h-0">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-border">
-        <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-          <FlaskConical className="size-4" />
-          <span className="flex-1 text-sm font-semibold">Agents</span>
-        </div>
-        <ul className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto p-1">
-          {agents.map((a) => (
-            <li key={a.id}>
-              <Item
-                size="xs"
-                variant={a.id === agentID ? "muted" : "default"}
-                render={
-                  <a
-                    href={`#agent-${a.id}`}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      open(a.id)
-                    }}
-                  />
-                }
-              >
-                <ItemContent className="min-w-0">
-                  <ItemTitle className="w-full truncate">
-                    {a.name}
-                    {!a.ok && <Badge variant="destructive">invalid</Badge>}
-                  </ItemTitle>
-                  <ItemDescription>
-                    {a.id} · v{a.version} · {short(a.digest)}
-                  </ItemDescription>
-                </ItemContent>
-              </Item>
-            </li>
-          ))}
-          {agents.length === 0 && <li className={`${hint} px-2 py-2`}>No agents yet. Make one below or import one.</li>}
-        </ul>
-        <div className="flex flex-col gap-1.5 border-t border-border p-2">
-          <Select
-            value={template}
-            onValueChange={(v) => v && setTemplate(String(v))}
-            items={templates.map((t) => ({ value: t.name, label: t.name }))}
-          >
-            <SelectTrigger size="sm" aria-label="Template">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {templates.map((t) => (
-                <SelectItem key={t.name} value={t.name}>
-                  {t.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <div className="flex gap-1">
-            <Input
-              placeholder="Name"
-              aria-label="New agent's name"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-            />
-            <Button size="sm" onClick={() => void create()}>
-              <Plus /> New
-            </Button>
-          </div>
-          <Input
-            ref={upload}
-            className="hidden"
-            type="file"
-            accept=".tar.gz,.tgz,.zip,application/gzip,application/zip"
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (f) void importFile(f)
-              e.target.value = ""
-            }}
-          />
-          <Button size="sm" variant="outline" onClick={() => upload.current?.click()}>
-            <Upload /> Import archive
+    <div ref={rootEl} className="@container/workbench flex h-full min-h-0 min-w-0 flex-col">
+      {notice && (
+        <div className="flex items-center gap-2 bg-warning/10 px-3 py-1.5 text-xs">
+          <span className="flex-1">{notice}</span>
+          <Button variant="ghost" size="xs" onClick={() => setNotice("")}>
+            Dismiss
           </Button>
-          <div className="flex gap-1">
-            <Input
-              placeholder="/path/to/agent-dir"
-              aria-label="Agent directory to copy"
-              value={importPath}
-              onChange={(e) => setImportPath(e.target.value)}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              aria-label="Copy a directory in"
-              disabled={!importPath.trim()}
-              onClick={() => void importDir()}
-            >
-              <FolderInput />
-            </Button>
-          </div>
-          <p className={`${hint} break-all`}>Library: {root}</p>
         </div>
-      </aside>
-      <main className="flex min-w-0 flex-1 flex-col">
-        {notice && (
-          <div className="flex items-center gap-2 bg-warning/10 px-3 py-1.5 text-xs">
-            <span className="flex-1">{notice}</span>
-            <Button variant="ghost" size="xs" onClick={() => setNotice("")}>
-              Dismiss
-            </Button>
+      )}
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <aside
+          aria-label="Agent library"
+          className={`${agentID && !showLibrary ? "hidden" : "flex"} min-h-0 min-w-0 w-full shrink-0 flex-col border-r border-border @3xl/workbench:flex @3xl/workbench:w-64`}
+        >
+          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+            <FlaskConical className="size-4" />
+            <span className="flex-1 text-sm font-semibold">Agents</span>
+            {agentID && (
+              <Button size="xs" variant="ghost" className="@3xl/workbench:hidden" onClick={editor}>
+                Back to editor
+              </Button>
+            )}
           </div>
-        )}
-        {agentID ? (
-          <AgentEditor key={agentID} id={agentID} win={win} desk={desk} api={api} onGone={() => open("")} />
-        ) : (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <FlaskConical />
-              </EmptyMedia>
-              <EmptyTitle>Agent Workbench</EmptyTitle>
-              <EmptyDescription>
-                Pick an agent, make one from a template, or import one (an archive, or a directory copied in read-only).
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-      </main>
+          <ul
+            ref={libraryEl}
+            onScroll={(event) => {
+              if (event.currentTarget.clientHeight) libraryScroll.current = event.currentTarget.scrollTop
+            }}
+            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto p-1"
+          >
+            {agents.map((a) => (
+              <li key={a.id}>
+                <Item
+                  size="xs"
+                  variant={a.id === agentID ? "muted" : "default"}
+                  render={
+                    <a
+                      data-agent-id={a.id}
+                      href={`#agent-${a.id}`}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        open(a.id)
+                      }}
+                    />
+                  }
+                >
+                  <ItemContent className="min-w-0">
+                    <ItemTitle className="w-full truncate">
+                      {a.name}
+                      {!a.ok && <Badge variant="destructive">invalid</Badge>}
+                    </ItemTitle>
+                    <ItemDescription>
+                      {a.id} · v{a.version} · {short(a.digest)}
+                    </ItemDescription>
+                  </ItemContent>
+                </Item>
+              </li>
+            ))}
+            {agents.length === 0 && (
+              <li className={`${hint} px-2 py-2`}>No agents yet. Make one below or import one.</li>
+            )}
+          </ul>
+          <div className="flex flex-col gap-1.5 border-t border-border p-2">
+            <Select
+              value={template}
+              onValueChange={(v) => v && setTemplate(String(v))}
+              items={templates.map((t) => ({ value: t.name, label: t.name }))}
+            >
+              <SelectTrigger size="sm" aria-label="Template">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {templates.map((t) => (
+                  <SelectItem key={t.name} value={t.name}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="flex gap-1">
+              <Input
+                placeholder="Name"
+                aria-label="New agent's name"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+              <Button size="sm" onClick={() => void create()}>
+                <Plus /> New
+              </Button>
+            </div>
+            <Input
+              ref={upload}
+              className="hidden"
+              type="file"
+              accept=".tar.gz,.tgz,.zip,application/gzip,application/zip"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) void importFile(f)
+                e.target.value = ""
+              }}
+            />
+            <Button size="sm" variant="outline" onClick={() => upload.current?.click()}>
+              <Upload /> Import archive
+            </Button>
+            <div className="flex gap-1">
+              <Input
+                placeholder="/path/to/agent-dir"
+                aria-label="Agent directory to copy"
+                value={importPath}
+                onChange={(e) => setImportPath(e.target.value)}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label="Copy a directory in"
+                disabled={!importPath.trim()}
+                onClick={() => void importDir()}
+              >
+                <FolderInput />
+              </Button>
+            </div>
+            <p className={`${hint} break-all`}>Library: {root}</p>
+          </div>
+        </aside>
+        {/* Keep the editor mounted while browsing the library: navigation and resizing never discard drafts. */}
+        <main
+          aria-label="Agent editor"
+          className={`${!agentID || showLibrary ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col @3xl/workbench:flex`}
+        >
+          {agentID && (
+            <div className="shrink-0 border-b border-border p-2 @3xl/workbench:hidden">
+              <Button size="sm" variant="ghost" onClick={library}>
+                <ArrowLeft /> Agents
+              </Button>
+            </div>
+          )}
+          {agentID ? (
+            <AgentEditor
+              key={agentID}
+              id={agentID}
+              win={win}
+              desk={desk}
+              api={api}
+              onDirtyChange={onDirtyChange}
+              onGone={() => {
+                editorDirty.current = false
+                void open("")
+              }}
+            />
+          ) : (
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <FlaskConical />
+                </EmptyMedia>
+                <EmptyTitle>Agent Workbench</EmptyTitle>
+                <EmptyDescription>
+                  Pick an agent, make one from a template, or import one (an archive, or a directory copied in
+                  read-only).
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+        </main>
+      </div>
     </div>
   )
 }
@@ -624,9 +733,10 @@ function WorkbenchView({ win, desk, api }: ViewProps) {
 interface EditorProps extends ViewProps {
   id: string
   onGone: () => void
+  onDirtyChange: (dirty: boolean) => void
 }
 
-function AgentEditor({ id, win, desk, api, onGone }: EditorProps) {
+function AgentEditor({ id, win, desk, api, onGone, onDirtyChange }: EditorProps) {
   const [view, setView] = useState<AgentView | null>(null)
   const [files, setFiles] = useState<Files>({})
   const [report, setReport] = useState<Report | undefined>()
@@ -650,13 +760,23 @@ function AgentEditor({ id, win, desk, api, onGone }: EditorProps) {
     void load()
   }, [load])
 
+  const focused = useRef(win.focused)
+  focused.current = win.focused
+  const loadedID = view?.agent.id
+  useEffect(() => {
+    if (loadedID && focused.current) document.getElementById(`workbench-heading-${win.id}`)?.focus()
+  }, [loadedID, win.id])
+
   const dirty = useMemo(() => {
     if (!view) return false
     const keys = new Set([...Object.keys(view.files), ...Object.keys(files)])
     for (const k of keys) if (view.files[k] !== files[k]) return true
     return false
   }, [view, files])
-  useEffect(() => desk.setDirty(win.id, dirty), [dirty, desk, win.id])
+  useEffect(() => {
+    onDirtyChange(dirty)
+    desk.setDirty(win.id, dirty)
+  }, [dirty, desk, win.id, onDirtyChange])
   useEffect(() => desk.report(win.id, { kind: "data", ref: `workbench:${id}`, tab }), [desk, win.id, id, tab])
 
   useEvent<{ agent?: string; version?: number }>("workbench.changed", (ev) => {
@@ -753,10 +873,15 @@ function AgentEditor({ id, win, desk, api, onGone }: EditorProps) {
   if (!view) return <p className={`${hint} p-3`}>{notice || "Loading…"}</p>
   const errors = (report?.problems ?? []).filter((p) => p.severity === "error").length
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold">
+    <div className="@container/editor flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+        <div className="min-w-0 flex-1 basis-48">
+          <div
+            id={`workbench-heading-${win.id}`}
+            data-agent-heading
+            tabIndex={-1}
+            className="truncate text-sm font-semibold"
+          >
             {view.agent.name} <span className={hint}>({id})</span>
           </div>
           <div className={`${hint} truncate`} title={report?.digest}>
@@ -797,10 +922,18 @@ function AgentEditor({ id, win, desk, api, onGone }: EditorProps) {
           </Button>
         </div>
       )}
-      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="border-b border-border px-2 pt-1">
-        <TabsList variant="line" className="flex-wrap">
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setTab(v as Tab)}
+        className="min-w-0 shrink-0 overflow-x-auto border-b border-border px-2 pt-1 pb-1"
+      >
+        <TabsList variant="line" aria-label="Agent sections">
           {TABS.map((t) => (
-            <TabsTrigger key={t.tab} value={t.tab}>
+            <TabsTrigger
+              key={t.tab}
+              value={t.tab}
+              onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })}
+            >
               {t.label}
             </TabsTrigger>
           ))}
@@ -987,8 +1120,8 @@ function MarkdownFilesTab({ kind, files, setFile, formEdit, report }: FormProps 
   }
 
   return (
-    <div className="flex min-h-0">
-      <div className="flex w-52 shrink-0 flex-col gap-1 border-r border-border p-2">
+    <div className="flex min-h-0 min-w-0 flex-col @2xl/editor:flex-row">
+      <div className="flex min-w-0 w-full shrink-0 flex-col gap-1 border-b border-border p-2 @2xl/editor:w-52 @2xl/editor:border-r @2xl/editor:border-b-0">
         {names.map((n) => (
           <Button
             key={n}
@@ -1687,8 +1820,8 @@ function ContextTab({ files, setFile, formEdit, report }: FormProps) {
           for compaction) on the Providers tab.
         </p>
       </Section>
-      <div className="flex min-h-0">
-        <div className="flex w-52 shrink-0 flex-col gap-1 border-r border-border p-2">
+      <div className="flex min-h-0 min-w-0 flex-col @2xl/editor:flex-row">
+        <div className="flex min-w-0 w-full shrink-0 flex-col gap-1 border-b border-border p-2 @2xl/editor:w-52 @2xl/editor:border-r @2xl/editor:border-b-0">
           <span className="text-xs font-semibold">context/*.md</span>
           {ctxNames.map((p) => (
             <Button
@@ -1776,8 +1909,8 @@ function HistoryTab({
     await reload()
   }
   return (
-    <div className="flex min-h-0">
-      <ul className="flex w-80 shrink-0 flex-col gap-0.5 border-r border-border p-1">
+    <div className="flex min-h-0 min-w-0 flex-col @2xl/editor:flex-row">
+      <ul className="flex max-h-48 min-w-0 w-full shrink-0 flex-col gap-0.5 overflow-auto border-b border-border p-1 @2xl/editor:max-h-none @2xl/editor:w-80 @2xl/editor:border-r @2xl/editor:border-b-0">
         {[...view.versions].reverse().map((v) => (
           <li key={v.n}>
             <Item
@@ -2055,7 +2188,7 @@ function EvalsTab({
       <Section
         title="Suites (workbench/evals/*.yaml)"
         aside={
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             {suites.map((s) => (
               <Button
                 key={s.name}
@@ -2112,8 +2245,8 @@ function EvalsTab({
           beginning with mcp__ and built-in tool names are reserved.
         </p>
       </Section>
-      <div className="flex min-h-0 flex-1">
-        <ul className="flex w-72 shrink-0 flex-col gap-0.5 border-r border-border p-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col @2xl/editor:flex-row">
+        <ul className="flex max-h-48 min-w-0 w-full shrink-0 flex-col gap-0.5 overflow-auto border-b border-border p-1 @2xl/editor:max-h-none @2xl/editor:w-72 @2xl/editor:border-r @2xl/editor:border-b-0">
           {runs.map((r) => (
             <li key={r.id}>
               <Item
@@ -2198,7 +2331,7 @@ function RunView({
       <Section
         title={`Run ${run.id}`}
         aside={
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             <Button size="xs" variant="ghost" onClick={onRefresh} aria-label="Refresh">
               <RefreshCw />
             </Button>
