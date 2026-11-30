@@ -175,9 +175,11 @@ export interface PendingArg {
   write: number
   /** The desk answered the write. */
   acked: boolean
+  /** What the desk showed for the key when the write was sent. */
+  base: unknown
 }
 
-/** After a write is answered, the longest a key stays pending when the desk shows nothing new. */
+/** The longest a written key stays pending, from when it is sent, answered or not. */
 export const ARGS_SETTLE_MS = 3000
 
 /**
@@ -186,11 +188,20 @@ export const ARGS_SETTLE_MS = 3000
  * owner picking a session) would each drop the other's key. So a write carries this window's
  * pending keys over the args it was shown.
  *
- * Pending is bounded: a key leaves it when the desk shows it as written, and, once its write is
- * answered, at the next args the desk shows for the window (its echo, a later change, or the
- * present state a reconnect replays) or after ARGS_SETTLE_MS. From then on the desk's state is
- * the truth, so a window that missed its own echo never writes a stale value back over a newer
- * one from another page.
+ * Pending is bounded, and the desk's state wins once it has a say. A key leaves pending:
+ * - when the desk shows it as written;
+ * - once its write is answered, at the next args the desk shows for the window (its echo, a later
+ *   change, or the present state a reconnect replays);
+ * - unanswered, when the desk shows another value for it than both the one written and the one
+ *   it showed when the write was sent (another page changed it since);
+ * - ARGS_SETTLE_MS after it was sent, answered or not, unless a newer write of it is pending;
+ * - when its write fails.
+ * So a window that missed its own echo, or whose write is never answered, does not write a stale
+ * value back over a newer one from another page.
+ *
+ * Known limits: an echo of an older write that arrives after a newer write of the same key was
+ * answered is taken as the desk's state; and two pages writing the same window within a moment
+ * of each other can still drop each other's keys, as the desk replaces args whole.
  */
 export function createArgsWriter(o: {
   setArgs: (args: Args) => Promise<void>
@@ -209,14 +220,15 @@ export function createArgsWriter(o: {
   const settle = (shown: Args | undefined) => keep((k, p) => !Object.is(shown?.[k], p.value))
   return {
     write(change: Args): Promise<void> {
-      settle(o.shown())
+      const shown = o.shown()
+      settle(shown)
       const write = ++writes
-      for (const [k, value] of Object.entries(change)) pending[k] = { value, write, acked: false }
+      for (const [k, value] of Object.entries(change)) pending[k] = { value, write, acked: false, base: shown?.[k] }
       const mine = Object.fromEntries(Object.entries(pending).map(([k, p]) => [k, p.value]))
-      return o.setArgs({ ...(o.shown() ?? {}), ...mine }).then(
+      later(() => keep((_, p) => p.write !== write), o.settleMs ?? ARGS_SETTLE_MS)
+      return o.setArgs({ ...(shown ?? {}), ...mine }).then(
         () => {
           for (const p of Object.values(pending)) if (p.write === write) p.acked = true
-          later(() => keep((_, p) => !(p.acked && p.write === write)), o.settleMs ?? ARGS_SETTLE_MS)
         },
         () => keep((_, p) => p.write !== write),
       )
@@ -224,7 +236,7 @@ export function createArgsWriter(o: {
     /** The desk shows the window's args (a change, its echo, or a reconnect's replay). */
     shown(shown: Args | undefined) {
       settle(shown)
-      keep((_, p) => !p.acked)
+      keep((k, p) => !p.acked && Object.is(shown?.[k], p.base))
     },
     /** What is pending, for tests. */
     pending: (): Readonly<Record<string, PendingArg>> => pending,

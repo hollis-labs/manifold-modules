@@ -297,6 +297,8 @@ function fakeDesk(initial: Record<string, unknown>) {
     expire: () => {
       for (const t of timers.splice(0)) t()
     },
+    /** The first write's time limit runs out. */
+    expireFirst: () => timers.shift()?.(),
   }
 }
 
@@ -352,4 +354,39 @@ test("an answered key that the desk never shows again leaves pending after a sho
   const f = createArgsWriter({ setArgs: () => Promise.reject(new Error("gone")), shown: () => ({}) })
   await f.write({ scope: "all" })
   assert.deepEqual(f.pending(), {})
+})
+
+test("a write that is never answered does not hold its value over another page's change", async () => {
+  // Never answered; another page sets the session meanwhile.
+  let d = fakeDesk({})
+  void d.writer.write({ session: "s1" })
+  d.show({ session: "s9" })
+  void d.writer.write({ scope: "x" })
+  assert.deepEqual(d.sent.at(-1), { session: "s9", scope: "x" })
+  // Never answered and the desk shows nothing new: it leaves pending a short time after it was sent.
+  d = fakeDesk({ session: "s1" })
+  void d.writer.write({ session: "s2" })
+  d.expire()
+  assert.deepEqual(d.writer.pending(), {})
+})
+
+test("an older write's time limit or failure leaves a newer write's keys pending", async () => {
+  const d = fakeDesk({})
+  void d.writer.write({ scope: "a" })
+  await d.answer()
+  void d.writer.write({ scope: "b" })
+  d.expireFirst()
+  assert.equal(d.writer.pending().scope?.value, "b")
+  // A failed write drops only its own keys.
+  const answers: { fail: () => void }[] = []
+  const w = createArgsWriter({
+    setArgs: () => new Promise<void>((_, fail) => answers.push({ fail: () => fail(new Error("gone")) })),
+    shown: () => ({}),
+    later: () => {},
+  })
+  void w.write({ scope: "a" })
+  void w.write({ session: "s" })
+  answers[0]?.fail()
+  await new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(Object.keys(w.pending()), ["session"])
 })
