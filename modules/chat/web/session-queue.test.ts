@@ -260,3 +260,123 @@ test("a queue kept in storage comes back after a reload and is cleared once sent
   assert.deepEqual(queuedSessions(ls), [])
   after.dispose()
 })
+
+/** One host that takes a turn only while no run is going, and tabs that share one storage. */
+function twoTabs(locks?: { request<T>(name: string, fn: () => Promise<T>): Promise<T> }) {
+  const ls = memoryStorage()
+  const at = { base: "/b", session: "s", historyRuns: 1 }
+  const accepted: string[] = []
+  const attempts: string[] = []
+  let running = false
+  const ends = new Set<(run: string) => void>()
+  const watchers = new Set<() => void>()
+  const tab = (name: string) => {
+    const kept = localQueueStorage(at, ls, locks)
+    const storage = {
+      ...kept,
+      // localStorage tells the other tabs, never the one that wrote.
+      save: (items: { id: string; text: string }[]) => {
+        const ok = kept.save(items)
+        for (const w of watchers) if (w !== watch) w()
+        return ok
+      },
+      watch: (fn: () => void) => {
+        watch = fn
+        watchers.add(fn)
+        return () => watchers.delete(fn)
+      },
+    }
+    let watch: () => void = () => {}
+    const queue = createSessionQueue(
+      {
+        send: async (text) => {
+          attempts.push(`${name}:${text}`)
+          await tick()
+          if (running) return false // 409: a run is going (the other tab's turn)
+          running = true
+          accepted.push(`${name}:${text}`)
+          return true
+        },
+        onRunEnd: (fn) => {
+          ends.add(fn)
+          return () => ends.delete(fn)
+        },
+      },
+      storage,
+    )
+    return queue
+  }
+  const endRun = (run: string) => {
+    running = false
+    for (const fn of ends) fn(run)
+  }
+  return { tab, endRun, accepted, attempts, ls }
+}
+
+for (const locked of [true, false]) {
+  test(`two tabs show one queue and send each message once (${locked ? "with" : "without"} Web Locks)`, async () => {
+    let chain = Promise.resolve<unknown>(undefined)
+    const locks = {
+      request: <T>(_: string, fn: () => Promise<T>) => {
+        const run = chain.then(fn)
+        chain = run.catch(() => undefined)
+        return run
+      },
+    }
+    const t = twoTabs(locked ? locks : undefined)
+    const a = t.tab("A")
+    a.enqueue("first")
+    const b = t.tab("B") // B loads after A queued: it reads the kept queue
+    assert.deepEqual(
+      b.get().map((i) => i.text),
+      ["first"],
+    )
+    a.enqueue("second")
+    assert.deepEqual(
+      b.get().map((i) => i.text),
+      ["first", "second"],
+    )
+    t.endRun("run-1")
+    await tick()
+    await tick()
+    t.endRun("run-2")
+    await tick()
+    await tick()
+    t.endRun("run-3")
+    await tick()
+    await tick()
+    t.endRun("run-4")
+    await tick()
+    await tick()
+    assert.deepEqual(
+      t.accepted.map((s) => s.slice(2)),
+      ["first", "second"],
+    )
+    // Each run end is claimed by one tab, so the other never tries a turn the host would refuse.
+    assert.equal(t.attempts.length, 2, t.attempts.join(","))
+    assert.equal(a.get().length, 0)
+    assert.equal(b.get().length, 0)
+    assert.equal(t.ls.map.size, 0)
+    a.dispose()
+    b.dispose()
+  })
+}
+
+test("a message that could not be stored is kept in the page, not dropped by another tab's queue", async () => {
+  const full = {
+    ...memoryStorage(),
+    setItem: () => {
+      throw new Error("QuotaExceededError")
+    },
+  }
+  const sent: string[] = []
+  const q = createSessionQueue(
+    { send: async (text) => (sent.push(text), true), onRunEnd: () => () => {} },
+    localQueueStorage({ base: "/b", session: "s", historyRuns: 1 }, full),
+  )
+  q.enqueue("only in memory")
+  assert.equal(q.get().length, 1)
+  await q.flush()
+  assert.deepEqual(sent, ["only in memory"])
+  q.dispose()
+})
