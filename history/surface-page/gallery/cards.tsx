@@ -57,7 +57,7 @@ function AllStates({ name, draw }: { name: string; draw: (p: AnswerableCardProps
   return (
     <Section title={name}>
       {STATES.map((s) => (
-        <Specimen key={s.label} label={s.label}>
+        <Specimen key={s.label} id={`cards/${name}-${s.label.replace(" ", "-")}`} label={s.label}>
           <div className="w-full">{draw(base(s))}</div>
         </Specimen>
       ))}
@@ -72,7 +72,7 @@ export function Cards() {
         title="Module Entity Cards & Visual Alignment Proposal Cards"
         about="Agents can embed live domain cards from Ops (Kanban workstreams, Agent sessions, Fleet hosts), Registry records, Native Trackers, and Visual Alignment Proposals directly in chat or the Cards drawer."
       >
-        <Specimen label="Ops Kanban Workstream Card (ops.workstream)">
+        <Specimen id="cards/entity-workstream" label="Ops Kanban Workstream Card (ops.workstream)">
           <div className="w-full">
             <ModuleEntityCardBody
               entity={{
@@ -93,7 +93,7 @@ export function Cards() {
             />
           </div>
         </Specimen>
-        <Specimen label="Ops Live Agent Session Card (ops.agent)">
+        <Specimen id="cards/entity-agent" label="Ops Live Agent Session Card (ops.agent)">
           <div className="w-full">
             <ModuleEntityCardBody
               entity={{
@@ -112,7 +112,7 @@ export function Cards() {
             />
           </div>
         </Specimen>
-        <Specimen label="Fleet Server Host Card (ops.host)">
+        <Specimen id="cards/entity-host" label="Fleet Server Host Card (ops.host)">
           <div className="w-full">
             <ModuleEntityCardBody
               entity={{
@@ -132,7 +132,7 @@ export function Cards() {
             />
           </div>
         </Specimen>
-        <Specimen label="Native Tracker Item Card (tracker.item)">
+        <Specimen id="cards/entity-tracker" label="Native Tracker Item Card (tracker.item)">
           <div className="w-full">
             <ModuleEntityCardBody
               entity={{
@@ -147,7 +147,7 @@ export function Cards() {
             />
           </div>
         </Specimen>
-        <Specimen label="Visual Alignment Proposal Card in Chat (kind='align')" wide>
+        <Specimen id="cards/align-proposal" label="Visual Alignment Proposal Card in Chat (kind='align')" wide>
           <div className="w-full">
             <AlignProposalCardRenderer
               card={{
@@ -235,7 +235,7 @@ export function Cards() {
       />
       <Section title="card-notice">
         {(["info", "success", "warning", "error"] as const).map((t) => (
-          <Specimen key={t} label={`tone="${t}"`}>
+          <Specimen key={t} id={`cards/card-notice-${t}`} label={`tone="${t}"`}>
             <div className="w-full">
               <CardNotice
                 title={{ info: "For your information", success: "Done", warning: "Heads up", error: "It failed" }[t]}
@@ -247,7 +247,7 @@ export function Cards() {
             </div>
           </Specimen>
         ))}
-        <Specimen label="dismissed">
+        <Specimen id="cards/card-notice-dismissed" label="dismissed">
           <div className="w-full">
             <CardNotice title="A notice" body="Already dismissed." state="canceled" />
           </div>
@@ -255,7 +255,7 @@ export function Cards() {
       </Section>
       <Section title="card-progress and card-plan">
         {(["running", "done", "failed"] as const).map((s) => (
-          <Specimen key={s} label={`progress ${s}`}>
+          <Specimen key={s} id={`cards/card-progress-${s}`} label={`progress ${s}`}>
             <div className="w-full">
               <CardProgress
                 title="Reading the site"
@@ -268,12 +268,12 @@ export function Cards() {
             </div>
           </Specimen>
         ))}
-        <Specimen label="progress, no value">
+        <Specimen id="cards/card-progress-indeterminate" label="progress, no value">
           <div className="w-full">
             <CardProgress title="Thinking" status="running" />
           </div>
         </Specimen>
-        <Specimen label="plan" wide>
+        <Specimen id="cards/card-plan" label="plan" wide>
           <div className="w-full">
             <CardPlan
               title="Write the article"
@@ -290,7 +290,7 @@ export function Cards() {
       </Section>
       <Section title="card-miss" about="What draws when no renderer can.">
         {(["unknown-kind", "version-skew", "failed"] as const).map((r) => (
-          <Specimen key={r} label={r}>
+          <Specimen key={r} id={`cards/card-miss-${r}`} label={r}>
             <div className="w-full">
               <CardMiss
                 kind="survey"

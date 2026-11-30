@@ -5,7 +5,7 @@
  *   2. Goal-Driven Process ("GitHub Repo & Prior Art Review" — deliberate session queue + evidence synthesis + decision bar)
  *   3. Operations Pipeline ("Fleet Registry Update & Canary Deploy" — staged execution + live verification matrix)
  */
-import { useEffect, useState } from "react"
+import { useContext, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,7 +13,7 @@ import { Markdown } from "@/components/ui/markdown"
 import { AlignWorkbench } from "../desk/AlignWorkbench"
 import { TrackersWorkbench } from "../desk/TrackersWorkbench"
 import { Icon, type ViewProps } from "../sdk"
-import { Section, Specimen } from "./Specimen"
+import { Section, Specimen, SpecimenFocus } from "./Specimen"
 
 type WorkflowArchetype = "architecture" | "repo-review" | "fleet-ops"
 
@@ -726,7 +726,10 @@ function FleetOperationsWorkflowMock() {
 
 export function Workflows(props?: Partial<ViewProps>) {
   const requestedTab = typeof props?.win?.args?.tab === "string" ? props.win.args.tab : undefined
+  // Drawn for one specimen (SpecimenView): its only specimen is in Golden Samples.
+  const single = useContext(SpecimenFocus) !== null
   const [topTab, setTopTab] = useState<"align" | "droppad" | "trackers" | "samples">(() => {
+    if (single) return "samples"
     if (requestedTab === "trackers") return "trackers"
     if (requestedTab === "droppad") return "droppad"
     if (requestedTab === "samples") return "samples"
@@ -816,7 +819,11 @@ export function Workflows(props?: Partial<ViewProps>) {
             title="Workflow & Process Golden Samples"
             about="Surface prioritizes behavior, guided workflows, and visual 'Show, Don't Tell' deltas over passive CRUD tables or walls of text. Use these golden samples to align on interaction patterns."
           >
-            <Specimen label="Interactive Workflow Switcher · Pick a workflow archetype to explore" wide>
+            <Specimen
+              id="workflows/golden-samples"
+              label="Interactive Workflow Switcher · Pick a workflow archetype to explore"
+              wide
+            >
               <div className="flex w-full flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-2">
                   <Button
