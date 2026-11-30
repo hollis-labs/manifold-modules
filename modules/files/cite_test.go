@@ -46,13 +46,13 @@ func TestAPathResolvesInsideAPlaceOnly(t *testing.T) {
 	if e := got["~/dir"]; !strings.HasPrefix(e.Subtitle, "Folder in") {
 		t.Fatalf("folder: %+v", e)
 	}
-	if _, ok := got["~/.ssh/id_rsa"]; ok {
-		t.Fatal("a key file resolved")
+	if e := got["~/.ssh/id_rsa"]; e.Unavailable == nil || e.Unavailable.Reason != module.RefRefused || e.Open != nil {
+		t.Fatalf("a key file is refused, not shown and not missing: %+v", e)
 	}
 	if _, ok := got["~/nope.txt"]; ok {
 		t.Fatal("a missing file resolved")
 	}
-	if e := got["/elsewhere/x.go"]; e.Subtitle != "Not in a Files place" || e.Open != nil {
+	if e := got["/elsewhere/x.go"]; e.Unavailable == nil || e.Unavailable.Reason != module.RefOutside || e.Open != nil {
 		t.Fatalf("outside every place: %+v", e)
 	}
 
@@ -63,8 +63,11 @@ func TestAPathResolvesInsideAPlaceOnly(t *testing.T) {
 	if rec, _ := r.Record(ctx, h, "~/notes/a.md"); !strings.HasPrefix(rec.Body, "# Alpha") {
 		t.Fatalf("markdown record: %q", rec.Body)
 	}
-	if _, err := r.Record(ctx, h, "~/.ssh/id_rsa"); !errors.Is(err, module.ErrRefNotFound) {
-		t.Fatalf("key record: %v", err)
+	if rec, err := r.Record(ctx, h, "~/.ssh/id_rsa"); err != nil || rec.Body != "" || rec.Unavailable == nil {
+		t.Fatalf("key record: %v %+v", err, rec)
+	}
+	if _, err := r.Record(ctx, h, "~/nope.txt"); !errors.Is(err, module.ErrRefNotFound) {
+		t.Fatalf("missing record: %v", err)
 	}
 }
 
@@ -73,6 +76,8 @@ func TestARemotePathResolvesOverTheHost(t *testing.T) {
 		switch {
 		case op == "stat" && args[0] == "gone.txt":
 			return runResult{out: []byte("m\t0\t0\t/srv/box/gone.txt")}
+		case op == "stat" && args[0] == "down.txt":
+			return runResult{code: 255, stderr: "ssh: connect to host box: Connection refused"}
 		case op == "stat":
 			return runResult{out: []byte("f\t3\t0\t/srv/box/" + args[0])}
 		}
@@ -86,15 +91,21 @@ func TestARemotePathResolvesOverTheHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := pathRef(t, h)
-	got, err := r.Resolve(ctx, h, []string{"remote:box/src/a.go", "remote:box/gone.txt", "remote:other/x"})
+	got, err := r.Resolve(ctx, h, []string{"remote:box/src/a.go", "remote:box/gone.txt", "remote:other/x", "remote:box/down.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if e := got["remote:box/src/a.go"]; e.Title != "a.go" || e.Open.Args["place"] != "remote:box" {
 		t.Fatalf("remote: %+v", e)
 	}
-	if len(got) != 1 {
-		t.Fatalf("missing or unknown remote resolved: %+v", got)
+	if _, ok := got["remote:box/gone.txt"]; ok {
+		t.Fatalf("a missing remote file resolved: %+v", got)
+	}
+	if e := got["remote:other/x"]; e.Unavailable == nil || e.Unavailable.Reason != module.RefOutside {
+		t.Fatalf("an unknown remote place: %+v", e)
+	}
+	if e := got["remote:box/down.txt"]; e.Unavailable == nil || e.Unavailable.Reason != module.RefUnreachable {
+		t.Fatalf("an unreachable host is not missing: %+v", e)
 	}
 	for _, op := range f.ops() {
 		if op != "stat" {
