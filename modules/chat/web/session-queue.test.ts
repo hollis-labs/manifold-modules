@@ -371,7 +371,13 @@ test("a message that could not be stored is kept in the page, not dropped by ano
   }
   const sent: string[] = []
   const q = createSessionQueue(
-    { send: async (text) => (sent.push(text), true), onRunEnd: () => () => {} },
+    {
+      send: async (text) => {
+        sent.push(text)
+        return true
+      },
+      onRunEnd: () => () => {},
+    },
     localQueueStorage({ base: "/b", session: "s", historyRuns: 1 }, full),
   )
   q.enqueue("only in memory")
