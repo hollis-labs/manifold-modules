@@ -1,0 +1,477 @@
+{
+  "surface": "v0.29.0",
+  "modules": [
+    {
+      "id": "align",
+      "package": "github.com/hollis-labs/manifold-modules/modules/align",
+      "web": "modules/align/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "bar-button",
+        "button",
+        "card-frame",
+        "dock-handle",
+        "drop-zone",
+        "dropdown-menu",
+        "empty",
+        "icon-button",
+        "identifier",
+        "input",
+        "item",
+        "message",
+        "section-label",
+        "select",
+        "spinner",
+        "toggle-group",
+        "view-header"
+      ]
+    },
+    {
+      "id": "approvals",
+      "package": "github.com/hollis-labs/manifold-modules/modules/approvals",
+      "web": "modules/approvals/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "card-frame",
+        "checkbox",
+        "input",
+        "key-value-strip",
+        "risk-badge",
+        "toggle-group"
+      ]
+    },
+    {
+      "id": "assist",
+      "package": "github.com/hollis-labs/manifold-modules/modules/assist",
+      "web": "modules/assist/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "empty",
+        "item",
+        "markdown",
+        "toggle-group"
+      ]
+    },
+    {
+      "id": "browser",
+      "package": "github.com/hollis-labs/manifold-modules/modules/browser",
+      "web": "modules/browser/web/index.tsx",
+      "registryItems": [
+        "button",
+        "collapsible",
+        "empty",
+        "input",
+        "markdown",
+        "spinner",
+        "toggle",
+        "tooltip"
+      ]
+    },
+    {
+      "id": "browserlive",
+      "package": "github.com/hollis-labs/manifold-modules/modules/browserlive",
+      "web": "modules/browserlive/web/index.tsx",
+      "registryItems": [
+        "button",
+        "input",
+        "label"
+      ]
+    },
+    {
+      "id": "builder",
+      "package": "github.com/hollis-labs/manifold-modules/modules/builder",
+      "web": "modules/builder/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "collapsible",
+        "empty",
+        "item",
+        "tooltip"
+      ]
+    },
+    {
+      "id": "chat",
+      "package": "github.com/hollis-labs/manifold-modules/modules/chat",
+      "web": "modules/chat/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "collapsible",
+        "conversation",
+        "dialog",
+        "dropdown-menu",
+        "empty",
+        "field",
+        "icon-button",
+        "identifier",
+        "input",
+        "input-group",
+        "item",
+        "kbd",
+        "key-value-strip",
+        "message",
+        "meta-line",
+        "popover",
+        "progress",
+        "prompt-input",
+        "resizable",
+        "risk-badge",
+        "section-label",
+        "select",
+        "spinner",
+        "text",
+        "toggle",
+        "tooltip",
+        "view-header"
+      ]
+    },
+    {
+      "id": "design",
+      "package": "github.com/hollis-labs/manifold-modules/modules/design",
+      "web": "modules/design/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "dialog",
+        "empty",
+        "input",
+        "item",
+        "markdown",
+        "select",
+        "separator",
+        "textarea",
+        "toggle-group",
+        "tooltip"
+      ]
+    },
+    {
+      "id": "diagram",
+      "package": "github.com/hollis-labs/manifold-modules/modules/diagram",
+      "web": "modules/diagram/web/index.tsx",
+      "registryItems": [
+        "button",
+        "checkbox",
+        "dropdown-menu",
+        "empty",
+        "input",
+        "select",
+        "textarea",
+        "toggle-group"
+      ]
+    },
+    {
+      "id": "drafts",
+      "package": "github.com/hollis-labs/manifold-modules/modules/drafts",
+      "web": "modules/drafts/web/index.tsx",
+      "registryItems": [
+        "button",
+        "checkbox",
+        "empty",
+        "field",
+        "input",
+        "item",
+        "kbd",
+        "markdown",
+        "select",
+        "text-editor",
+        "textarea",
+        "toggle-group",
+        "tooltip"
+      ]
+    },
+    {
+      "id": "files",
+      "package": "github.com/hollis-labs/manifold-modules/modules/files",
+      "web": "modules/files/web/index.tsx",
+      "registryItems": [
+        "breadcrumb",
+        "button",
+        "empty",
+        "input",
+        "markdown",
+        "select",
+        "table",
+        "tooltip"
+      ]
+    },
+    {
+      "id": "frag",
+      "package": "github.com/hollis-labs/manifold-modules/modules/frag",
+      "web": "modules/frag/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "empty",
+        "input",
+        "item",
+        "kbd",
+        "markdown",
+        "switch",
+        "textarea",
+        "toggle-group"
+      ]
+    },
+    {
+      "id": "inbox",
+      "package": "github.com/hollis-labs/manifold-modules/modules/inbox",
+      "web": "modules/inbox/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "empty",
+        "input",
+        "item",
+        "markdown",
+        "textarea",
+        "toggle-group"
+      ]
+    },
+    {
+      "id": "notes",
+      "package": "github.com/hollis-labs/manifold-modules/modules/notes",
+      "web": "modules/notes/web/index.tsx",
+      "registryItems": [
+        "button",
+        "card",
+        "dialog",
+        "empty",
+        "input",
+        "input-group",
+        "item",
+        "markdown",
+        "text-editor",
+        "textarea",
+        "toggle",
+        "toggle-group",
+        "tooltip"
+      ]
+    },
+    {
+      "id": "ops",
+      "package": "github.com/hollis-labs/manifold-modules/modules/ops",
+      "web": "modules/ops/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "checkbox",
+        "empty",
+        "identifier",
+        "input",
+        "label",
+        "markdown",
+        "message",
+        "progress",
+        "select",
+        "spinner",
+        "table",
+        "tabs",
+        "textarea",
+        "toggle-group",
+        "view-header"
+      ]
+    },
+    {
+      "id": "projects",
+      "package": "github.com/hollis-labs/manifold-modules/modules/projects",
+      "web": "",
+      "registryItems": []
+    },
+    {
+      "id": "reader",
+      "package": "github.com/hollis-labs/manifold-modules/modules/reader",
+      "web": "modules/reader/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "dialog",
+        "empty",
+        "input",
+        "item",
+        "markdown",
+        "select",
+        "toggle-group"
+      ]
+    },
+    {
+      "id": "registry",
+      "package": "github.com/hollis-labs/manifold-modules/modules/registry",
+      "web": "modules/registry/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "dialog",
+        "empty",
+        "input",
+        "item",
+        "markdown",
+        "meta-line",
+        "select",
+        "spinner",
+        "table",
+        "tabs",
+        "textarea",
+        "toggle-group",
+        "view-header"
+      ]
+    },
+    {
+      "id": "scratch",
+      "package": "github.com/hollis-labs/manifold-modules/modules/scratch",
+      "web": "modules/scratch/web/index.tsx",
+      "registryItems": [
+        "button",
+        "empty",
+        "input",
+        "item",
+        "markdown",
+        "textarea"
+      ]
+    },
+    {
+      "id": "terminal",
+      "package": "github.com/hollis-labs/manifold-modules/modules/terminal",
+      "web": "modules/terminal/web/index.tsx",
+      "registryItems": [
+        "button",
+        "empty",
+        "terminal"
+      ]
+    },
+    {
+      "id": "tether",
+      "package": "github.com/hollis-labs/manifold-modules/modules/tether",
+      "web": "modules/tether/web/index.tsx",
+      "registryItems": []
+    },
+    {
+      "id": "trackers",
+      "package": "github.com/hollis-labs/manifold-modules/modules/trackers",
+      "web": "modules/trackers/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "empty",
+        "icon-button",
+        "identifier",
+        "input",
+        "item",
+        "message",
+        "progress",
+        "section-label",
+        "select",
+        "spinner",
+        "textarea",
+        "toggle-group",
+        "view-header"
+      ]
+    },
+    {
+      "id": "usage",
+      "package": "github.com/hollis-labs/manifold-modules/modules/usage",
+      "web": "modules/usage/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "dialog",
+        "identifier",
+        "input",
+        "meta-line",
+        "progress",
+        "section-label",
+        "select",
+        "spinner",
+        "tabs",
+        "view-header"
+      ]
+    },
+    {
+      "id": "viewer",
+      "package": "github.com/hollis-labs/manifold-modules/modules/viewer",
+      "web": "modules/viewer/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "empty",
+        "item",
+        "markdown",
+        "select",
+        "textarea"
+      ]
+    },
+    {
+      "id": "work",
+      "package": "github.com/hollis-labs/manifold-modules/modules/work",
+      "web": "modules/work/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "checkbox",
+        "collapsible",
+        "dropdown-menu",
+        "empty",
+        "input",
+        "item",
+        "markdown",
+        "scroll-area",
+        "select",
+        "spinner",
+        "tabs",
+        "textarea",
+        "toggle",
+        "toggle-group"
+      ]
+    },
+    {
+      "id": "workbench",
+      "package": "github.com/hollis-labs/manifold-modules/modules/workbench",
+      "web": "modules/workbench/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "collapsible",
+        "empty",
+        "field",
+        "input",
+        "item",
+        "markdown",
+        "select",
+        "switch",
+        "tabs",
+        "text-editor",
+        "textarea"
+      ]
+    },
+    {
+      "id": "workflows",
+      "package": "github.com/hollis-labs/manifold-modules/modules/workflows",
+      "web": "modules/workflows/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "bar-button",
+        "button",
+        "card-frame",
+        "dock-handle",
+        "drop-zone",
+        "dropdown-menu",
+        "empty",
+        "icon-button",
+        "identifier",
+        "input",
+        "item",
+        "label",
+        "markdown",
+        "message",
+        "progress",
+        "section-label",
+        "select",
+        "spinner",
+        "textarea",
+        "toggle-group",
+        "view-header"
+      ]
+    }
+  ]
+}

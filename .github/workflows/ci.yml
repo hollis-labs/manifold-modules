@@ -1,0 +1,85 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  collection:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install development dependencies
+        run: |
+          go mod download
+          npm ci
+      - name: Module contracts and concurrency
+        run: |
+          go test -race ./...
+          go vet ./...
+          go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+          node --test scripts/consumer-source.test.mjs
+      - name: Canonical style and public source
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          set -eu
+          base="$PR_BASE"
+          if [ -z "$base" ]; then
+            base="$PUSH_BASE"
+            if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+              # Only the new repository's first main push uses the reviewed import.
+              base=28bdbc47cc3fb956a3fb2fdf2fbbe38476c2c249
+            fi
+          fi
+          test -n "$base"
+          npm run style:check -- --base "$base"
+          node_modules/.bin/biome check modules
+          node scripts/scan.mjs
+      - name: Resolve the published SDK inputs
+        id: sdk
+        run: |
+          node --input-type=module <<'NODE'
+          import { sdkSource } from './scripts/sdk-source.mjs'
+          import { appendFileSync } from 'node:fs'
+          const source = sdkSource()
+          if (!/^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(source.Version))
+            throw new Error('consumer CI needs an exact released SDK version')
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${source.Version.slice(1)}\nregistry=${source.Dir}/registry/r\nref=${source.Version}\n`)
+          NODE
+          mkdir -p .prep/published-tarballs
+          sdk_version=$(node --input-type=module -e 'import {sdkSource} from "./scripts/sdk-source.mjs"; console.log(sdkSource().Version.slice(1))')
+          for package in chat cards genui theme page ui; do
+            npm pack "@hollis-labs/surface-$package@$sdk_version" --ignore-scripts --pack-destination .prep/published-tarballs
+          done
+      - name: External production sources and declared registry closure
+        env:
+          REGISTRY: ${{ steps.sdk.outputs.registry }}
+          SDK_REF: ${{ steps.sdk.outputs.ref }}
+        run: |
+          node scripts/check-consumer.mjs --external-source . --modules all --artifact-kind published --tarballs .prep/published-tarballs --registry "$REGISTRY" --registry-ref "github.com/hollis-labs/surface@$SDK_REF/registry/r"
+      - name: Module frontend and browser fixtures
+        env:
+          REGISTRY: ${{ steps.sdk.outputs.registry }}
+          SDK_REF: ${{ steps.sdk.outputs.ref }}
+        run: |
+          node scripts/check-consumer.mjs --modules all --artifact-kind published --tarballs .prep/published-tarballs --registry "$REGISTRY" --registry-ref "github.com/hollis-labs/surface@$SDK_REF/registry/r"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: consumer-evidence
+          path: |
+            .prep/consumer-*/evidence.json
+            .prep/consumer-*/dist/surface-build.json
+          if-no-files-found: ignore

@@ -15,8 +15,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/hollis-labs/substrate/modules/httphost"
 
+	"github.com/hollis-labs/manifold-modules/modules/terminal/shell"
 	"github.com/hollis-labs/surface/module"
-	"github.com/hollis-labs/surface/modules/terminal/shell"
 )
 
 func init() { module.Register(&mod{}) }

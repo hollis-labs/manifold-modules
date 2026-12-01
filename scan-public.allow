@@ -1,0 +1,18 @@
+# Inherited, owner-reviewed Surface allowances; paths and commit IDs mapped through
+# the documented history filter. No new exceptions. See docs/provenance.md.
+internal-ip modules/browser/guard.go CW-20261121-0024: standard reserved CIDR blocks required for SSRF denial; no deployment addresses
+internal-ip modules/browser/guard_test.go CW-20261121-0024: synthetic reserved-address SSRF fixtures; no deployment addresses
+credentials-in-url modules/browser/guard_test.go CW-20261121-0024: literal user:pass is a synthetic rejection fixture; no real credential
+tailscale-host modules/browser/guard_test.go CW-20261121-0024: invented example-tailnet hostname is expected in denied-host testing; no real host
+secret-assignment modules/registry/web/overlay.ts sample registry data: version_token values are content-hash fixtures for the overlay demo, not credentials
+generic-api-key modules/registry/web/overlay.ts gitleaks matches the same public content-hash version_token fixtures as secret-assignment above; these identify demo revisions and cannot authenticate
+generic-api-key history/surface-page/desk/AlignWorkbench.tsx gitleaks matches the literal localStorage key surface.align.proposals.v1; this is a browser storage namespace, not an API credential
+agent-box-host history/surface-page/cards/EntityCard.tsx@54be0fe4d2e7 Owner-reviewed historical demo value from the original UI import; current examples sanitized, exception limited to this rule/path/commit.
+agent-box-host history/surface-page/desk/AlignWorkbench.tsx@54be0fe4d2e7 Owner-reviewed historical demo value from the original UI import; current examples sanitized, exception limited to this rule/path/commit.
+home-path-macos history/surface-page/desk/AlignWorkbench.tsx@54be0fe4d2e7 Owner-reviewed historical demo value from the original UI import; current examples sanitized, exception limited to this rule/path/commit.
+agent-box-host history/surface-page/desk/TrackersWorkbench.tsx@54be0fe4d2e7 Owner-reviewed historical demo value from the original UI import; current examples sanitized, exception limited to this rule/path/commit.
+home-path-macos history/surface-page/desk/TrackersWorkbench.tsx@54be0fe4d2e7 Owner-reviewed historical demo value from the original UI import; current examples sanitized, exception limited to this rule/path/commit.
+agent-box-host history/surface-page/gallery/cards.tsx@54be0fe4d2e7 Owner-reviewed historical demo value from the original UI import; current examples sanitized, exception limited to this rule/path/commit.
+internal-ip history/surface-page/gallery/cards.tsx@54be0fe4d2e7 Owner-reviewed historical demo value from the original UI import; current examples sanitized, exception limited to this rule/path/commit.
+home-path-linux modules/usage/client.go@b3568f47935a Owner-reviewed historical setting default from the Usage Monitor import; removed from the tree in PR 23.
+nanite-cloud-host modules/usage/client.go@b3568f47935a Owner-reviewed historical setting default from the Usage Monitor import; removed from the tree in PR 23.

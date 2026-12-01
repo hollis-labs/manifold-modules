@@ -1,0 +1,4 @@
+node_modules/
+.prep/
+dist/
+*.test

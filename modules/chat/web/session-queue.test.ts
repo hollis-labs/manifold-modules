@@ -1,9 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ConversationApi } from "../../../packages/chat/src/conversation.ts"
-import { createConversationStore } from "../../../packages/chat/src/conversation-store.ts"
-import { localQueueStorage, queuedSessions } from "../../../packages/chat/src/queue-storage.ts"
-import { HostError, type StreamEvent } from "../../../packages/chat/src/stream.ts"
+import {
+  type ConversationApi,
+  createConversationStore,
+  HostError,
+  localQueueStorage,
+  queuedSessions,
+  type StreamEvent,
+} from "@hollis-labs/surface-chat"
 import { createSessionQueue, createSessionRuntimeRegistry } from "./session-queue.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
