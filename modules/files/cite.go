@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -86,23 +87,19 @@ func (m *mod) citePath(ctx context.Context, id string, full bool) (module.RefEnt
 	}
 	abs = filepath.Clean(abs)
 	name := filepath.Base(abs)
+	where := module.RefField{Label: "Path", Value: id, Mono: true}
 	p, rel, ok := m.placeOf(ctx, abs)
 	if !ok {
-		e := module.RefEntity{Title: name, Subtitle: "Not in a Files place", ChipLabel: name,
-			Description: "Files reaches only its places. Add a place that holds this path to preview and open it.",
-			Fields:      []module.RefField{{Label: "Path", Value: id, Mono: true}}}
-		if full {
-			e.Body = e.Description
-		}
-		return e, nil
+		return module.Unavailable(name, module.RefOutside,
+			"Files reaches only its places. Add a place that holds this path to preview and open it.", where), nil
 	}
 	l, err := m.at(ctx, p.ID, rel, true)
 	if err != nil {
-		return module.RefEntity{}, module.ErrRefNotFound // outside, or refused as a credential
+		return citeFailure(name, err, where)
 	}
 	fi, err := os.Stat(l.Abs)
 	if err != nil {
-		return module.RefEntity{}, module.ErrRefNotFound
+		return citeFailure(name, err, where)
 	}
 	e := fileEntity(name, p, l.Rel, fi.IsDir(), fi.Size(), fi.ModTime())
 	if full && !fi.IsDir() {
@@ -117,19 +114,18 @@ func (m *mod) citePath(ctx context.Context, id string, full bool) (module.RefEnt
 
 func (m *mod) citeRemote(ctx context.Context, id string, full bool) (module.RefEntity, error) {
 	place, rel, _ := strings.Cut(id, "/")
+	name := path.Base(rel)
+	where := module.RefField{Label: "Path", Value: id, Mono: true}
 	r, err := m.remote(place)
 	if err != nil {
-		return module.RefEntity{}, module.ErrRefNotFound
+		return unknownRemote(name, place, where)
 	}
 	st, err := r.stat(ctx, rel, true)
-	if errors.Is(err, errNotFound) || err == nil && st.Kind == 'm' {
+	if err == nil && st.Kind == 'm' {
 		return module.RefEntity{}, module.ErrRefNotFound
 	}
 	if err != nil {
-		if errors.Is(err, errOutside) || errors.Is(err, errSensitive) {
-			return module.RefEntity{}, module.ErrRefNotFound
-		}
-		return module.RefEntity{}, err // the host is not reachable: not the same as missing
+		return citeFailure(name, err, where)
 	}
 	e := fileEntity(path.Base(st.Rel), r.cfg.place(), st.Rel, st.Kind == 'd', st.Size, time.Time{})
 	if full && st.Kind == 'f' {
@@ -140,6 +136,35 @@ func (m *mod) citeRemote(ctx context.Context, id string, full bool) (module.RefE
 		}
 	}
 	return e, nil
+}
+
+// unknownRemote answers a path on a remote place Files does not have: an answer about the
+// reference, not a failed lookup.
+func unknownRemote(name, place string, where module.RefField) (module.RefEntity, error) {
+	return module.Unavailable(name, module.RefOutside,
+		"There is no remote place "+strings.TrimPrefix(place, remotePrefix)+" in Files. The files.remotes setting lists them.", where), nil
+}
+
+// citeFailure says why a path in a place could not be read: missing is "not found"; the rest
+// are each their own answer, so the card never says "not found" for a file that is there.
+func citeFailure(name string, err error, where module.RefField) (module.RefEntity, error) {
+	switch {
+	case errors.Is(err, errNotFound), errors.Is(err, fs.ErrNotExist):
+		return module.RefEntity{}, module.ErrRefNotFound
+	case errors.Is(err, errSensitive):
+		return module.Unavailable(name, module.RefRefused,
+			"Files does not read this file: it looks like a credential.", where), nil
+	case errors.Is(err, errOutside):
+		return module.Unavailable(name, module.RefOutside,
+			"It leads out of its Files place through a link, so Files does not read it.", where), nil
+	case errors.Is(err, fs.ErrPermission):
+		return module.Unavailable(name, module.RefUnreadable,
+			"It is there, but this app is not allowed to read it.", where), nil
+	case errors.Is(err, errRemote):
+		return module.Unavailable(name, module.RefUnreachable,
+			"The machine that holds it did not answer ("+err.Error()+"). Try again in a moment.", where), nil
+	}
+	return module.Unavailable(name, module.RefUnreadable, "It could not be read: "+err.Error(), where), nil
 }
 
 func fileEntity(name string, p Place, rel string, dir bool, size int64, mod time.Time) module.RefEntity {

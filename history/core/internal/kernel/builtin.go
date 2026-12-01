@@ -30,6 +30,7 @@ var coreSettings = []module.Setting{
 	{Key: "card_window_slots", Title: "Slots that open cards in the Cards window", About: "Comma-separated slot names (or * for all) where the agent's questions open in the Cards window instead of inline.", Type: module.SettingString, Default: ""},
 	{Key: "card_page_size", Title: "Cards shown at a time in the Cards window", About: "How many open question cards to show per wizard step in the Cards window.", Type: module.SettingInt, Default: 3},
 	{Key: "github_token_file", Title: "GitHub token file", About: "Path to a file containing a read-only GitHub token for pull request and commit reference previews (optional for public repositories).", Type: module.SettingString, Default: ""},
+	{Key: "cite_repo_shortcuts", Title: "Repositories written by name in chat", About: "owner/name entries, comma separated. A bare name with a number (name#41) is read as that repository's pull request. Empty: only owner/name#41 and links are read. A name listed under two owners is not read.", Type: module.SettingString, Default: ""},
 	{Key: "objects_pinned", Title: "Pinned objects", About: "JSON list of pinned object references saved across the desk.", Type: module.SettingString, Default: "[]"},
 	{Key: "objects_bookmarks", Title: "Bookmarked objects", About: "JSON list of bookmarked object references saved across the desk.", Type: module.SettingString, Default: "[]"},
 }
