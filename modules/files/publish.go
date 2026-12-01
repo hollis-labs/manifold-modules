@@ -71,7 +71,7 @@ func publishName(name string) string {
 func (m *mod) publish(ctx context.Context, place, rel string, dryRun bool, today string) (any, error) {
 	a := module.ArtifactsOf(m.h)
 	if a == nil {
-		return nil, errors.New("no artifacts service is configured (the surface.artifacts_url setting)")
+		return nil, errors.New("no artifacts service is configured (artifacts_url in the Cite config file)")
 	}
 	seat := a.Seat()
 	if seat == "" {

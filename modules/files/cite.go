@@ -18,7 +18,7 @@ import (
 )
 
 // Cite: a path in some text ("~/dev/app/main.go", "/srv/notes/plan.md", "remote:box/src/a.go",
-// "worker-2:/srv/notes/plan.md") as a reference (kind "path"). A path that names its machine is
+// "box-2:/data/notes/plan.md") as a reference (kind "path"). A path that names its machine is
 // read on this machine only when the machine settings say it is this one, through a remote place
 // on that machine otherwise, and never when the machine is unknown. It is looked up through the same checks as every other access:
 // a path outside every place is not read (the card says so), a file that looks like a
@@ -155,7 +155,7 @@ func (m *mod) citeOnMachine(ctx context.Context, id, machine, abs string, ask ci
 	canon, known := ms.Lookup(machine)
 	if !known {
 		return module.Unavailable(machine+":"+name, module.RefUnsupported,
-			"Cite does not know the machine "+machine+", so it is not looked for here or anywhere else. The surface.machines setting lists the machines.", where), nil
+			"Cite does not know the machine "+machine+", so it is not looked for here or anywhere else. The Cite config file lists the machines.", where), nil
 	}
 	if a := module.ArtifactsOf(m.h); a != nil && a.Machine() != "" && canon == a.Machine() {
 		if e, ok, err := citeStored(ctx, a, canon, abs, ask); ok {
