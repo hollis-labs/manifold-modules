@@ -1,5 +1,5 @@
-import { isWordChar, matches, trimTrailing } from "../scan-utils.ts"
-import type { RefHit, RefKind } from "../types.ts"
+import type { RefHit, RefKind } from "@hollis-labs/surface-page/sdk"
+import { isWordChar, matches, trimTrailing } from "@hollis-labs/surface-page/sdk"
 
 // A saved Fragments Engine fragment. Ids are 64 hex characters, so only explicit forms are
 // taken, never a bare id (it could be any digest):
@@ -15,6 +15,8 @@ const READER = new RegExp(`https?://[^\\s/]+(?::\\d+)?/sysop/reader/(${ID})`, "g
 export function createFragmentKind(): RefKind {
   return {
     id: FRAGMENT_KIND,
+    parseTach: (service, id) =>
+      ["fragment", "frag", "fe"].includes(service) && /^[0-9a-f]{64}$/i.test(id) ? id.toLowerCase() : null,
     label: "Fragment",
     icon: "fragment",
     // Above URLs, so a reader link becomes the fragment rather than a bare link.

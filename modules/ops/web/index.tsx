@@ -6,10 +6,14 @@
 import type { ModuleWeb } from "@hollis-labs/surface-page/sdk"
 import { Board } from "./board"
 import { workstreamTemplate } from "./cite"
+import { EntityCard } from "./entity-card"
+import { citeKinds } from "./refs.ts"
 import { SeedView } from "./seed"
 import { WorkstreamView } from "./workstream"
 
 export default {
+  citeKinds,
+  cards: { "ops.workstream": EntityCard, "ops.agent": EntityCard, "ops.host": EntityCard, "ops.followup": EntityCard },
   citeTemplates: { "ops.workstream": workstreamTemplate },
   views: { "ops/board": Board, "ops/workstream": WorkstreamView, "ops/seed": SeedView },
 } satisfies ModuleWeb

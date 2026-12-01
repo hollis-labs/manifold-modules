@@ -1,5 +1,5 @@
-import { isWordChar, matches } from "../scan-utils.ts"
-import type { RefKind } from "../types.ts"
+import type { RefKind } from "@hollis-labs/surface-page/sdk"
+import { isWordChar, matches } from "@hollis-labs/surface-page/sdk"
 
 // Torque ids look like `CW-20261016-0101`: PREFIX-YYYYMMDD-NNNN.
 const ID = /(CW|EP|PRJ|SP|PL)-\d{8}-\d{4}/g
@@ -35,6 +35,10 @@ function standalone(text: string, start: number, end: number): boolean {
 export function createTorqueKinds(): RefKind[] {
   return TORQUE_ENTITIES.map((e) => ({
     id: e.id,
+    parseTach: (service, id) =>
+      ["torque", "task", "tasks"].includes(service) && new RegExp(`^${e.prefix}-\\d{8}-\\d{4}$`).test(id.toUpperCase())
+        ? id.toUpperCase()
+        : null,
     label: e.label,
     icon: e.icon,
     priority: 80,

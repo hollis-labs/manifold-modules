@@ -33,6 +33,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ViewHeader } from "@/components/ui/view-header"
 import { KnowledgeGraphCanvas, RegistryKindLineArt } from "./emblems"
+import { EntityCard } from "./entity-card"
 import {
   ago,
   CreateRecordModal,
@@ -53,6 +54,7 @@ import {
   saveLocalOverrides,
   synthesizeWikiData,
 } from "./overlay"
+import { citeKinds } from "./refs.ts"
 import { getPredicateCategory, RelationshipLinkerModal } from "./relationship-picker"
 import {
   type Brief,
@@ -2208,4 +2210,8 @@ function Registry({ win, desk, api }: ViewProps) {
   )
 }
 
-export default { views: { "registry/main": Registry } } satisfies ModuleWeb
+export default {
+  citeKinds,
+  cards: { "registry.record": EntityCard },
+  views: { "registry/main": Registry },
+} satisfies ModuleWeb

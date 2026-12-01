@@ -103,22 +103,6 @@ registerCiteTemplate(ARTIFACT_KIND, (ref, entity, record) => ({
 }))
 registerCiteTemplate("path.relative", pathTemplate)
 
-// 4. Tether Agent: live state visual
-registerCiteTemplate("tether.agent", (_ref, entity) => {
-  const status = entity?.status?.label ?? "registered"
-  return {
-    lead: entity?.subtitle,
-    visual: {
-      type: "state",
-      label: status,
-      detail: findField(entity, "Host") ?? findField(entity, "Harness"),
-      tone: (entity?.status?.tone as CiteTone | undefined) ?? "info",
-    },
-    facts: entity?.fields,
-    excerpt: entity?.description,
-  }
-})
-
 // 5. Git Pull Request & Commit
 registerCiteTemplate(FORGE_PR_KIND, (_ref, entity) => {
   const author = findField(entity, "Author")

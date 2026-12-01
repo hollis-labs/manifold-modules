@@ -1,5 +1,5 @@
-import { isWordChar, matches } from "../scan-utils.ts"
-import type { RefHit, RefKind } from "../types.ts"
+import type { RefHit, RefKind } from "@hollis-labs/surface-page/sdk"
+import { isWordChar, matches } from "@hollis-labs/surface-page/sdk"
 
 // An Operations workstream: `ops:<id>`, where <id> is the workstream's slug (3 to 64 lower-case
 // letters, digits and dashes). The prefix keeps an ordinary word from becoming a chip.

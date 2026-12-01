@@ -1,5 +1,5 @@
-import { isWordChar, matches, trimTrailing } from "../scan-utils.ts"
-import type { RefHit, RefKind } from "../types.ts"
+import type { RefHit, RefKind } from "@hollis-labs/surface-page/sdk"
+import { isWordChar, matches, trimTrailing } from "@hollis-labs/surface-page/sdk"
 
 // Tether addresses (`msg://agent/<scope>/agt_…`, `msg://user/…`) name an agent or a person in
 // Tether's registry; a message is named explicitly, since its id is a bare UUID:
@@ -31,6 +31,8 @@ export function createTetherKinds(): RefKind[] {
   }
   const message: RefKind = {
     id: TETHER_MESSAGE_KIND,
+    parseTach: (service, id) =>
+      ["message", "msg"].includes(service) && new RegExp(`^${UUID}$`, "i").test(id) ? id.toLowerCase() : null,
     label: "Tether message",
     icon: "message",
     priority: 95,

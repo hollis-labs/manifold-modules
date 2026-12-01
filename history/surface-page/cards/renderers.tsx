@@ -3,13 +3,7 @@
  * kind of its own registers its renderer here (`registerCard`), and a card nothing is
  * registered for is drawn as a plain "no renderer" card, never as nothing.
  */
-import {
-  type CardOutcome,
-  classifyPriorResponse,
-  compileFormSchema,
-  createCardRegistry,
-  validateForm,
-} from "@hollis-labs/surface-cards"
+import { type CardOutcome, classifyPriorResponse, compileFormSchema, validateForm } from "@hollis-labs/surface-cards"
 import { Component, type ComponentType, type ReactNode, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { CardApproval, type CardApprovalCallout, type CardApprovalChange } from "@/components/ui/card-approval"
@@ -25,6 +19,7 @@ import { CardPrompt } from "@/components/ui/card-prompt"
 import { AlignProposalCardRenderer } from "../desk/AlignWorkbench"
 import { GenuiCard } from "../genui/card"
 import { EntityCardRenderer } from "./EntityCard"
+import { registerCard, cardRegistry as registry } from "./registry"
 import { isLive, isStale, lateOpen, loadDraft, respond, type ServerCard, saveDraft } from "./store"
 
 /** What a renderer is handed: the card, and how to answer it. */
@@ -34,10 +29,7 @@ export interface CardRendererProps {
 }
 export type CardRenderer = ComponentType<CardRendererProps>
 
-const registry = createCardRegistry<CardRenderer>()
-/** Registers the component that draws a kind of card at a version. */
-export const registerCard = (kind: string, version: string, component: CardRenderer) =>
-  registry.register(kind, version, component)
+export { registerCard } from "./registry"
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined)
 const list = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
@@ -211,22 +203,7 @@ registerCard("plan", "1", ({ card }) => <CardPlan title={card.title} steps={list
 // A generated surface is a card too: decoded, checked and driven by @hollis-labs/surface-genui.
 registerCard("genui", "1", GenuiCard)
 
-// Domain-authentic module entity cards (Ops Kanban, Agent session, Fleet host, Registry record, Tracker item).
-for (const kind of [
-  "entity",
-  "ops.workstream",
-  "ops.agent",
-  "ops.host",
-  "ops.followup",
-  "registry.record",
-  "tracker.list",
-  "tracker.item",
-  "align.proposal",
-  "align.droppad",
-  "work.item",
-]) {
-  registerCard(kind, "1", EntityCardRenderer)
-}
+registerCard("entity", "1", EntityCardRenderer)
 
 // Visual strategy & alignment proposal cards (Architecture flow, Bucket triage, Phased timeline).
 registerCard("align", "1", AlignProposalCardRenderer)

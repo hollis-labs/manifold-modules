@@ -1,5 +1,5 @@
-import { isWordChar, matches, trimTrailing } from "../scan-utils.ts"
-import type { RefHit, RefKind } from "../types.ts"
+import type { RefHit, RefKind } from "@hollis-labs/surface-page/sdk"
+import { isWordChar, matches, trimTrailing } from "@hollis-labs/surface-page/sdk"
 
 // Item ids are ULIDs: 26 Crockford base32 characters, first one 0-7.
 const ULID = /[0-7][0-9A-HJKMNP-TV-Z]{25}/g
@@ -42,6 +42,10 @@ function keyHit(text: string, start: number, end: number): RefHit | null {
 export function createTesseractKinds(): RefKind[] {
   const item: RefKind = {
     id: TESSERACT_ITEM_KIND,
+    parseTach: (service, id) =>
+      ["tesseract", "tess", "memory"].includes(service) && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id.toUpperCase())
+        ? id.toUpperCase()
+        : null,
     label: "Tesseract item",
     icon: "memory",
     priority: 70,
@@ -71,6 +75,8 @@ export function createTesseractKinds(): RefKind[] {
 
   const key: RefKind = {
     id: TESSERACT_KEY_KIND,
+    parseTach: (service, id) =>
+      ["tesseract", "tess", "memory"].includes(service) && parseTesseractKey(id) ? id : null,
     label: "Tesseract key",
     icon: "memory",
     priority: 90,

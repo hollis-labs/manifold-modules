@@ -25,6 +25,7 @@ import { Markdown } from "@/components/ui/markdown"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { citeKinds } from "./refs.ts"
 
 interface Draft {
   content: string
@@ -429,4 +430,4 @@ function Outbox({ win, desk, api, onBackToCapture }: ViewProps & { onBackToCaptu
   )
 }
 
-export default { views: { "frag/capture": CaptureBox, "frag/outbox": Outbox } } satisfies ModuleWeb
+export default { citeKinds, views: { "frag/capture": CaptureBox, "frag/outbox": Outbox } } satisfies ModuleWeb

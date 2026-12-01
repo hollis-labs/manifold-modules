@@ -8,7 +8,14 @@
  * What is in front is kept in the window's args ({workspace, view, item}) and reported to the
  * desk, so the agent's work slot and the projects module see it: work:<ws>/<id>.
  */
-import { Icon, type ModuleWeb, type SurfaceEvent, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
+import {
+  EntityCardRenderer as EntityCard,
+  Icon,
+  type ModuleWeb,
+  type SurfaceEvent,
+  useEvent,
+  type ViewProps,
+} from "@hollis-labs/surface-page/sdk"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -33,6 +40,7 @@ import { Detail } from "./detail"
 import { Flow } from "./flow"
 import { Outline } from "./outline"
 import { Pick } from "./parts"
+import { citeKinds } from "./refs.ts"
 import { ago, message, slug } from "./util"
 import "./work.css"
 
@@ -587,6 +595,8 @@ function SpaceView({
 }
 
 export default {
+  citeKinds,
+  cards: { "work.item": EntityCard },
   views: { "work/main": WorkWindow },
   citeTemplates: { "work.item": workItemTemplate },
 } satisfies ModuleWeb

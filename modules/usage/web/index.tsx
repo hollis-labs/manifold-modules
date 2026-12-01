@@ -20,6 +20,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ViewHeader } from "@/components/ui/view-header"
 import { UsageIntelligenceView } from "./intelligence"
 import { UsageNowView } from "./now"
+import { citeKinds } from "./refs.ts"
 import { UsageSourcesView } from "./sources"
 import { UsageTrendsView } from "./trends"
 import {
@@ -209,6 +210,7 @@ export function UsageMonitorView({ win, desk, api }: ViewProps) {
 }
 
 export const web: ModuleWeb = {
+  citeKinds,
   views: {
     "usage/main": UsageMonitorView,
   },

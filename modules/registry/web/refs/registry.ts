@@ -1,5 +1,5 @@
-import { isWordChar, matches, trimTrailing } from "../scan-utils.ts"
-import type { RefHit, RefKind } from "../types.ts"
+import type { RefHit, RefKind } from "@hollis-labs/surface-page/sdk"
+import { isWordChar, matches, trimTrailing } from "@hollis-labs/surface-page/sdk"
 
 // A Registry record: `registry:<id>`, where <id> is the record's canonical id as the Registry
 // gives it, `<kind>:<native id>` (registry:project:surface, registry:tool:mcp/tether/torque_task_get).

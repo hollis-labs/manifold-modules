@@ -1,5 +1,5 @@
-import { isWordChar, matches } from "../scan-utils.ts"
-import type { RefHit, RefKind } from "../types.ts"
+import type { RefHit, RefKind } from "@hollis-labs/surface-page/sdk"
+import { isWordChar, matches } from "@hollis-labs/surface-page/sdk"
 
 // A Planner, Content or Writer item: `work:<workspace>/<id>`, the ref a Work window reports.
 const WORK = /work:([a-z0-9][a-z0-9-]{0,47})\/([a-z0-9]{8})/g
@@ -9,6 +9,7 @@ export const WORK_ITEM_KIND = "work.item"
 export function createWorkKind(): RefKind {
   return {
     id: WORK_ITEM_KIND,
+    parseTach: (service, id) => (service === "work" && /^[a-z0-9][a-z0-9-]{0,47}\/[a-z0-9]{8}$/.test(id) ? id : null),
     label: "Work item",
     icon: "target",
     priority: 88,
