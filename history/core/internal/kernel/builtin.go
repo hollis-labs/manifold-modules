@@ -48,9 +48,6 @@ var coreViews = []module.View{
 	{ID: "surface.requests", Title: "Requests", Icon: "inbox", Width: 960, Height: 680, Menu: true, Render: module.Component("surface/requests")},
 	{ID: "surface.cards", Title: "Cards", Icon: "gallery-vertical-end", Width: 960, Height: 680, Menu: false, Render: module.Component("surface/cards")},
 	{ID: "surface.activity", Title: "Activity", Icon: "activity", Width: 660, Height: 680, Menu: true, Render: module.Component("surface/activity")},
-	// The workflow samples (golden samples, Align and Drop Pad tabs): for design work, like the gallery.
-	// Developer-only; the workflows module's own Workflows view is the product one.
-	{ID: "surface.workflows", Title: "Workflow samples", Icon: "sparkles", Width: 980, Height: 740, Menu: true, DevOnly: true, Render: module.Component("surface/workflows")},
 	// Why the agent gets the context it gets: now, and turn by turn (the context trace).
 	{ID: "surface.context", Title: "Context", Icon: "scan-eye", Width: 1000, Height: 720, Menu: true, Render: module.Component("surface/context")},
 	// A cited record (a Torque task, a Tesseract item, a fragment) read whole, for a reference

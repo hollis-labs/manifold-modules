@@ -140,7 +140,7 @@ export function ModuleEntityCardBody(props: EntityCardBodyProps) {
   )
 }
 
-export function EntityCardRenderer(props: Omit<CardProps, "api">) {
+export function EntityCardRenderer(props: Omit<CardProps, "api" | "desk">) {
   return <EntityCardShell {...(props as CardRendererProps)} />
 }
 

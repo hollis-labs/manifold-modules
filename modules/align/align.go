@@ -50,8 +50,20 @@ func (m *mod) Manifest() module.Manifest {
 			Menu: true, Bare: true,
 			Render:   module.Component("align/main"),
 			Describe: m.describeWindow,
-		}},
+		},
+			// Compatibility IDs for saved links/layouts; ownership and rendering stay with Align.
+			{ID: "surface.align", Title: "Align", Icon: "compass", Width: 1180, Height: 760, Bare: true, Render: module.Component("align/main")},
+			{ID: "surface.droppad", Title: "Drop Pad", Icon: "folder-input", Width: 1180, Height: 760, Bare: true, Render: module.Component("align/droppad")},
+		},
 		Commands: []module.Command{
+			{
+				ID: "droppad.toggle", Title: "Show or hide the Drop Pad", Section: "Align",
+				Keys: "ctrl+alt+d", Keywords: "droppad drop pad scratch files references shelf puck",
+				Run: func(_ context.Context, h module.Host, args map[string]any) (any, error) {
+					h.Events().Publish("align.droppad.toggle", args)
+					return nil, nil
+				},
+			},
 			{
 				ID: "align.open", Title: "Align: open proposals & drop pads", Section: "Align",
 				Keywords: "align proposal architecture flow triage buckets timeline droppad files",

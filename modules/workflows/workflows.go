@@ -28,10 +28,13 @@ func (m *mod) Manifest() module.Manifest {
 	return module.Manifest{
 		ID: "workflows", Title: "Workflows", About: "Design how people, agents and systems work together; prepare module briefs for review.", Version: "0.1.0",
 		Store: &module.Store{Migrations: migrations, Dir: "migrations"},
-		Views: []module.View{{ID: "workflows", Title: "Workflows", Icon: "workflow", Menu: true, Bare: true, Width: 1100, Height: 760, Render: module.Component("workflows/main"), Describe: func(_ context.Context, _ module.Host, w module.Window) (module.WindowContext, error) {
-			id, _ := w.State["brief"].(string)
-			return module.WindowContext{Kind: "workflow", Ref: "workflows:" + id}, nil
-		}}},
+		Views: []module.View{
+			// Retain the public developer-view ID; optional workflow composition owns its demos.
+			{ID: "surface.workflows", Title: "Workflow samples", Icon: "sparkles", Width: 980, Height: 740, Menu: true, DevOnly: true, Render: module.Component("workflows/samples")},
+			{ID: "workflows", Title: "Workflows", Icon: "workflow", Menu: true, Bare: true, Width: 1100, Height: 760, Render: module.Component("workflows/main"), Describe: func(_ context.Context, _ module.Host, w module.Window) (module.WindowContext, error) {
+				id, _ := w.State["brief"].(string)
+				return module.WindowContext{Kind: "workflow", Ref: "workflows:" + id}, nil
+			}}},
 		Commands: []module.Command{{ID: "workflows.open", Title: "Workflows: open", Section: "Workflows", Run: func(ctx context.Context, h module.Host, args map[string]any) (any, error) {
 			return h.Desk().Open(ctx, "workflows", module.OpenOptions{Args: args})
 		}}},

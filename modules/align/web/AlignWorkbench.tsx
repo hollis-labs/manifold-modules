@@ -20,8 +20,9 @@ export {
   type TriageItem,
 } from "./align-contract"
 
+import type { CardProps } from "@hollis-labs/surface-page/sdk"
 /**
- * Visual Strategy, Alignment Proposals & Drop Pad Workbench (`web/src/desk/AlignWorkbench.tsx`).
+ * Visual Strategy, Alignment Proposals & Drop Pad Workbench (`modules/align/web/AlignWorkbench.tsx`).
  *
  * Implements the 4 visual alignment & organization workflows:
  * 1. Architecture Flow Proposal: Co-editable visual node/edge/lane diagram with draft vs baseline
@@ -33,7 +34,14 @@ export {
  * 4. Drop Pad: Visual drag-and-drop pad for organizing files and Surface references into named
  *    collections (to share with an agent or reference elsewhere) or staging batch file move/copy ops.
  */
-import { classifyPriorResponse } from "@hollis-labs/surface-cards"
+import {
+  CiteText,
+  classifyPriorResponse,
+  ObjectActionsMenu,
+  useDesktopContribution,
+  useEvent,
+  type ViewProps,
+} from "@hollis-labs/surface-page/sdk"
 import {
   ArchiveIcon,
   ArrowDownIcon,
@@ -71,12 +79,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ViewHeader } from "@/components/ui/view-header"
-import type { CardRendererProps } from "../cards/renderers"
-import { CiteText } from "../cite/ui"
-import { ObjectActionsMenu, useEvent, type ViewProps } from "../sdk"
-import { call } from "../sdk/runtime"
 import { toggleDropPad } from "./DropPadOverlay"
-import { desk } from "./store"
 
 export type AlignMode = "architecture" | "triage" | "timeline" | "droppad"
 export interface DropPadItem {
@@ -526,7 +529,8 @@ export function AlignWorkbench({
   api,
   desk: deskProp,
 }: Partial<ViewProps> & { initialMode?: AlignMode } = {}) {
-  const isLive = Boolean(win || api)
+  const dropPadAvailable = useDesktopContribution("align")
+  const isLive = Boolean(api)
   const argProposal = cleanAlignArg(win?.args?.proposal ?? win?.args?.id)
   const argDropPad = cleanAlignArg(win?.args?.droppad)
   const argMode =
@@ -551,12 +555,12 @@ export function AlignWorkbench({
   const [notice, setNotice] = useState<string>("")
 
   const loadData = useCallback(async () => {
-    if (!isLive) return
+    if (!api) return
     setError("")
     try {
       const [rawProps, rawPads] = await Promise.all([
-        call<Record<string, unknown>[]>("GET", "/api/m/align/proposals"),
-        call<Record<string, unknown>[]>("GET", "/api/m/align/droppads"),
+        api.get<Record<string, unknown>[]>("proposals"),
+        api.get<Record<string, unknown>[]>("droppads"),
       ])
       const nextProps = (Array.isArray(rawProps) ? rawProps : []).map(fromServerProposal)
       const nextPads = (Array.isArray(rawPads) ? rawPads : []).map(fromServerDropPad)
@@ -575,14 +579,14 @@ export function AlignWorkbench({
     } finally {
       setLoading(false)
     }
-  }, [isLive])
+  }, [api])
 
   useEffect(() => {
     void loadData()
   }, [loadData])
 
   useEvent("align.changed", () => {
-    if (isLive) void loadData()
+    if (api) void loadData()
   })
 
   useEffect(() => {
@@ -639,14 +643,14 @@ export function AlignWorkbench({
   )
 
   useEffect(() => {
-    if (win && (deskProp ?? desk)) {
+    if (win && deskProp) {
       const ref =
         mode === "droppad" && activePad
           ? `droppad:${activePad.id}`
           : activeProposal
             ? `align:${activeProposal.id}`
             : "align"
-      ;(deskProp ?? desk).report(win.id, { kind: "data", ref })
+      deskProp.report(win.id, { kind: "data", ref })
     }
   }, [win, deskProp, mode, activeProposal, activePad])
 
@@ -657,7 +661,7 @@ export function AlignWorkbench({
     if (!current) return
     const patched = fn(current)
     setProposals((prev) => prev.map((p) => (p.id === id ? patched : p)))
-    if (isLive && patched) {
+    if (api && patched) {
       const body = {
         title: patched.title,
         summary: patched.summary,
@@ -665,9 +669,9 @@ export function AlignWorkbench({
         status: patched.status,
         payload: toServerProposalPayload(patched),
       }
-      void call("PUT", `/api/m/align/proposals/${encodeURIComponent(id)}`, body).catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : "Failed to save proposal revision."),
-      )
+      void api
+        .put(`proposals/${encodeURIComponent(id)}`, body)
+        .catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to save proposal revision."))
     }
   }
 
@@ -678,7 +682,7 @@ export function AlignWorkbench({
     if (!current) return
     const patched = fn(current)
     setDropPads((prev) => prev.map((d) => (d.id === id ? patched : d)))
-    if (isLive && patched) {
+    if (api && patched) {
       const body = {
         title: patched.title,
         summary: patched.summary,
@@ -687,9 +691,9 @@ export function AlignWorkbench({
         target_dir: patched.targetDir,
         items: toServerDropPadItems(patched.items),
       }
-      void call("PUT", `/api/m/align/droppads/${encodeURIComponent(id)}`, body).catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : "Failed to save drop pad."),
-      )
+      void api
+        .put(`droppads/${encodeURIComponent(id)}`, body)
+        .catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to save drop pad."))
     }
   }
 
@@ -770,14 +774,14 @@ export function AlignWorkbench({
         p.id === activeProposal.id ? { ...p, status, revision: nextRev, updatedAt: new Date().toISOString() } : p,
       ),
     )
-    if (isLive) {
+    if (api) {
       const body = {
         decision: status,
         payload: toServerProposalPayload(activeProposal),
       }
-      void call("POST", `/api/m/align/proposals/${encodeURIComponent(activeProposal.id)}/decide`, body).catch(
-        (err: unknown) => setError(err instanceof Error ? err.message : "Failed to record decision."),
-      )
+      void api
+        .post(`proposals/${encodeURIComponent(activeProposal.id)}/decide`, body)
+        .catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to record decision."))
     }
     flash(
       status === "approved"
@@ -793,15 +797,19 @@ export function AlignWorkbench({
       <ViewHeader
         title="Visual Alignment & Drop Pad"
         icon={<SparklesIcon />}
-        actions={[
-          {
-            id: "drop-pad",
-            label: "Show the Drop Pad",
-            icon: <FolderInputIcon />,
-            shortcut: "⌃⌥D",
-            onSelect: () => toggleDropPad(true),
-          },
-        ]}
+        actions={
+          dropPadAvailable
+            ? [
+                {
+                  id: "drop-pad",
+                  label: "Show the Drop Pad",
+                  icon: <FolderInputIcon />,
+                  shortcut: "⌃⌥D",
+                  onSelect: () => toggleDropPad(true),
+                },
+              ]
+            : []
+        }
       >
         <ToggleGroup
           size="sm"
@@ -1731,7 +1739,7 @@ export function AlignWorkbench({
                       const title = newPadTitle.trim()
                       if (!title) return
                       setNewPadTitle("")
-                      if (!isLive) {
+                      if (!api) {
                         const pad: DropPadCollection = {
                           id: `dp-${Date.now()}`,
                           title,
@@ -1752,7 +1760,8 @@ export function AlignWorkbench({
                         mode: "collection",
                         operation: "reference",
                       }
-                      void call<Record<string, unknown>>("POST", "/api/m/align/droppads", body)
+                      void api
+                        .post<Record<string, unknown>>("droppads", body)
                         .then((created) => {
                           const mapped = fromServerDropPad(created)
                           setDropPads((prev) => [mapped, ...prev.filter((d) => d.id !== mapped.id)])
@@ -1828,11 +1837,9 @@ export function AlignWorkbench({
                       variant="default"
                       className=" gap-1 "
                       onClick={() => {
-                        if (isLive) {
-                          void call<Record<string, unknown>>(
-                            "POST",
-                            `/api/m/align/droppads/${encodeURIComponent(activePad.id)}/execute`,
-                          )
+                        if (api) {
+                          void api
+                            .post<Record<string, unknown>>(`droppads/${encodeURIComponent(activePad.id)}/execute`)
                             .then((res) => {
                               const mapped = fromServerDropPad(res)
                               setDropPads((prev) => prev.map((d) => (d.id === mapped.id ? mapped : d)))
@@ -2106,7 +2113,7 @@ export function AlignWorkbench({
  * Renders a concise visual preview of an Architecture, Triage, or Timeline proposal inside chat / Cards
  * with 1-click "Open Visual Workbench" and Approve / Request Changes actions.
  */
-export function AlignProposalCardRenderer({ card, respond: send }: CardRendererProps) {
+export function AlignProposalCardRenderer({ card, respond: send, desk }: CardProps) {
   const payload = (card.payload ?? {}) as Record<string, unknown>
   const state = classifyPriorResponse(card.status).kind
   const open = state === "open" || state === "pending"

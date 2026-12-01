@@ -6,6 +6,7 @@ import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { Workflows as WorkflowSamples } from "./samples"
 
 interface Brief {
   id: string
@@ -229,4 +230,4 @@ function Workflows({ win, desk, api }: ViewProps) {
     </div>
   )
 }
-export default { views: { "workflows/main": Workflows } } satisfies ModuleWeb
+export default { views: { "workflows/main": Workflows, "workflows/samples": WorkflowSamples } } satisfies ModuleWeb

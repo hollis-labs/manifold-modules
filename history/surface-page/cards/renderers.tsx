@@ -16,7 +16,6 @@ import { CardNotice } from "@/components/ui/card-notice"
 import { CardPlan, type CardPlanStep } from "@/components/ui/card-plan"
 import { CardProgress } from "@/components/ui/card-progress"
 import { CardPrompt } from "@/components/ui/card-prompt"
-import { AlignProposalCardRenderer } from "../desk/AlignWorkbench"
 import { GenuiCard } from "../genui/card"
 import { EntityCardRenderer } from "./EntityCard"
 import { registerCard, cardRegistry as registry } from "./registry"
@@ -204,10 +203,6 @@ registerCard("plan", "1", ({ card }) => <CardPlan title={card.title} steps={list
 registerCard("genui", "1", GenuiCard)
 
 registerCard("entity", "1", EntityCardRenderer)
-
-// Visual strategy & alignment proposal cards (Architecture flow, Bucket triage, Phased timeline).
-registerCard("align", "1", AlignProposalCardRenderer)
-registerCard("proposal", "1", AlignProposalCardRenderer)
 
 /** A renderer that throws takes down its own card, not what is around it. */
 class Boundary extends Component<{ card: ServerCard; children: ReactNode }, { error: Error | null }> {

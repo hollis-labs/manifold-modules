@@ -1,19 +1,21 @@
 /**
- * Golden Workflow Samples (`surface.workflows` / `surface/workflows` & Gallery `Workflows` tab):
- * Interactive reference implementations for Surface's core design paradigm:
+ * Golden Workflow Samples (`surface.workflows` / `surface/workflows`):
+ * Interactive reference implementations for module workflow design patterns:
  *   1. Architecture & Topic Explorer ("Show, Don't Tell" — Current vs. Proposed visual diff + stage pipeline)
  *   2. Goal-Driven Process ("GitHub Repo & Prior Art Review" — deliberate session queue + evidence synthesis + decision bar)
  *   3. Operations Pipeline ("Fleet Registry Update & Canary Deploy" — staged execution + live verification matrix)
  */
-import { useContext, useEffect, useState } from "react"
+
+import { Icon, moduleApi, type ViewProps } from "@hollis-labs/surface-page/sdk"
+import { useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Markdown } from "@/components/ui/markdown"
-import { AlignWorkbench } from "../desk/AlignWorkbench"
-import { TrackersWorkbench } from "../desk/TrackersWorkbench"
-import { Icon, type ViewProps } from "../sdk"
-import { Section, Specimen, SpecimenFocus } from "./Specimen"
+import { AlignWorkbench } from "../../align/web/AlignWorkbench"
+import { ProposalDemo } from "../../align/web/ProposalDemo"
+import { TrackersWorkbench } from "../../trackers/web/TrackersWorkbench"
+import { Section, Specimen } from "./DemoLayout"
 
 type WorkflowArchetype = "architecture" | "repo-review" | "fleet-ops"
 
@@ -726,10 +728,7 @@ function FleetOperationsWorkflowMock() {
 
 export function Workflows(props?: Partial<ViewProps>) {
   const requestedTab = typeof props?.win?.args?.tab === "string" ? props.win.args.tab : undefined
-  // Drawn for one specimen (SpecimenView): its only specimen is in Golden Samples.
-  const single = useContext(SpecimenFocus) !== null
   const [topTab, setTopTab] = useState<"align" | "droppad" | "trackers" | "samples">(() => {
-    if (single) return "samples"
     if (requestedTab === "trackers") return "trackers"
     if (requestedTab === "droppad") return "droppad"
     if (requestedTab === "samples") return "samples"
@@ -797,19 +796,29 @@ export function Workflows(props?: Partial<ViewProps>) {
 
       {topTab === "align" && (
         <div className="min-h-0 flex-1 overflow-hidden">
-          <AlignWorkbench key="align-mode" {...props} initialMode="architecture" />
+          <AlignWorkbench
+            key="align-mode"
+            {...props}
+            api={props?.win ? moduleApi("align") : undefined}
+            initialMode="architecture"
+          />
         </div>
       )}
 
       {topTab === "droppad" && (
         <div className="min-h-0 flex-1 overflow-hidden">
-          <AlignWorkbench key="droppad-mode" {...props} initialMode="droppad" />
+          <AlignWorkbench
+            key="droppad-mode"
+            {...props}
+            api={props?.win ? moduleApi("align") : undefined}
+            initialMode="droppad"
+          />
         </div>
       )}
 
       {topTab === "trackers" && (
         <div className="min-h-0 flex-1 overflow-hidden">
-          <TrackersWorkbench {...props} />
+          <TrackersWorkbench {...props} api={props?.win ? moduleApi("trackers") : undefined} />
         </div>
       )}
 
@@ -855,6 +864,7 @@ export function Workflows(props?: Partial<ViewProps>) {
                 {active === "architecture" && <ArchitectureExplorerMock />}
                 {active === "repo-review" && <RepoReviewWorkflowMock />}
                 {active === "fleet-ops" && <FleetOperationsWorkflowMock />}
+                {props?.api && props?.desk && <ProposalDemo api={moduleApi("align")} desk={props.desk} />}
               </div>
             </Specimen>
           </Section>

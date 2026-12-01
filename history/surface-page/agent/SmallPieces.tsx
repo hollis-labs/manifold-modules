@@ -9,7 +9,7 @@
  *   3. Checklist (`choice` with `multiple === true` and <=6 options)
  *   4. One field (`prompt` with `multiline !== true`)
  *   5. Action buttons (`actions` payload list of <=3 actions)
- *   6. Reference tray (`tray` / `refs` payload list of references + "Add all to Drop Pad")
+ *   6. Reference tray (`tray` / `refs` payload list of references + applicable contributed actions)
  *   7. Status line (`progress` card inline pill)
  * - Answered small pieces fold to a 1-line receipt (`✓ <label> · <choice> · just now · Change`).
  * - Too-large interactions (diff approvals, multi-field forms, large choices, Align proposals,
@@ -35,6 +35,7 @@ import { CiteText } from "../cite/ui"
 import { showObjectActionToast } from "../desk/ObjectActionsMenu"
 import { desk } from "../desk/store"
 import { Icon } from "../sdk/icon"
+import { createObjectActionContext, type ObjectRef, useObjectActions } from "../sdk/objectActions"
 
 export type SmallPieceKind = "confirm" | "pick" | "check" | "field" | "actions" | "tray" | "status" | "stub"
 
@@ -197,6 +198,32 @@ export function ChatInlineCardPiece({ card }: { card: ServerCard }) {
   )
 }
 
+/** A reference collection exposes metadata; modules own any inline batch actions. */
+function ReferenceTrayActions({ obj }: { obj: ObjectRef }) {
+  const actions = useObjectActions(obj, { excludeBuiltins: true })
+  return actions
+    .filter((action) => action.run)
+    .map((action) => (
+      <Button
+        key={action.id}
+        type="button"
+        size="xs"
+        variant="ghost"
+        className=" gap-1  "
+        onClick={() => {
+          void Promise.resolve()
+            .then(() => action.run?.(obj, createObjectActionContext(showObjectActionToast)))
+            .catch((error) =>
+              showObjectActionToast(error instanceof Error ? error.message : "Could not complete action."),
+            )
+        }}
+      >
+        <Icon name={action.icon || "ellipsis"} size={12} />
+        {action.label}
+      </Button>
+    ))
+}
+
 function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTMLDivElement | null> }) {
   const pieceKind = classifyCardPiece(card)
   const label = pieceLabelFor(pieceKind, card.kind)
@@ -347,16 +374,6 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
   // 2. Reference tray
   if (pieceKind === "tray") {
     const refs = (Array.isArray(p.refs) ? p.refs : []).filter((r): r is string => typeof r === "string")
-    const addAllToDropPad = () => {
-      window.dispatchEvent(
-        new CustomEvent("surface:droppad-add", {
-          detail: {
-            items: refs.map((r) => ({ ref: r, title: r })),
-          },
-        }),
-      )
-      showObjectActionToast(`Added ${refs.length} references to Drop Pad`)
-    }
     return (
       <div
         data-slot="chat-piece-tray"
@@ -371,10 +388,9 @@ function InlineCardPiece({ card, root }: { card: ServerCard; root: RefObject<HTM
               <CiteText text={r} />
             </span>
           ))}
-          <Button type="button" size="xs" variant="ghost" className=" gap-1  " onClick={addAllToDropPad}>
-            <Icon name="folder-plus" size={12} />
-            Add all to Drop Pad
-          </Button>
+          <ReferenceTrayActions
+            obj={{ kind: "surface.reference-tray", id: card.id, title: card.title || "Reference tray", meta: { refs } }}
+          />
         </div>
       </div>
     )

@@ -49,7 +49,10 @@ func (m *mod) Manifest() module.Manifest {
 			Menu: true, Bare: true,
 			Render:   module.Component("trackers/main"),
 			Describe: m.describeWindow,
-		}},
+		},
+			// Compatibility ID for saved links/layouts; the implementation is Trackers-owned.
+			{ID: "surface.trackers", Title: "Trackers", Icon: "list-checks", Width: 1180, Height: 760, Bare: true, Render: module.Component("trackers/main")},
+		},
 		Commands: []module.Command{
 			{
 				ID: "trackers.open", Title: "Trackers: open", Section: "Trackers",
