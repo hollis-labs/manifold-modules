@@ -35,24 +35,18 @@ func Answerable(kind string) bool {
 	return false
 }
 
-// IsModuleEntityKind reports whether kind is "entity" or a module-scoped entity card kind.
-func IsModuleEntityKind(kind string) bool {
-	switch kind {
-	case "entity", "ops.workstream", "ops.agent", "ops.host", "ops.followup",
-		"registry.record", "tracker.list", "tracker.item",
-		"align.proposal", "align.droppad", "work.item":
-		return true
-	}
-	return false
+// IsEntityKind reports whether this store supports the generic entity payload for kind.
+func (s *Store) IsEntityKind(kind string) bool {
+	return kind == "entity" || s.entityKinds[kind]
 }
 
 // AnswerableCard reports whether a card asks the user for something, including an entity
 // card (or module-scoped entity card) that carries a question, options, or actions.
-func AnswerableCard(c module.Card) bool {
+func (s *Store) AnswerableCard(c module.Card) bool {
 	if Answerable(c.Kind) {
 		return true
 	}
-	if !IsModuleEntityKind(c.Kind) || len(c.Payload) == 0 {
+	if !s.IsEntityKind(c.Kind) || len(c.Payload) == 0 {
 		return false
 	}
 	var p struct {
@@ -78,7 +72,7 @@ type step struct {
 
 // check refuses a card of a known kind whose payload lacks what the kind needs, so a
 // mistake is the sender's error and not a blank card in front of the user.
-func check(c module.Card) error {
+func (s *Store) check(c module.Card) error {
 	var p struct {
 		Body       string          `json:"body"`
 		Question   string          `json:"question"`
@@ -95,7 +89,7 @@ func check(c module.Card) error {
 		Resolved   json.RawMessage `json:"resolved"`
 	}
 	known := map[string]bool{"info": true, "error": true, "confirm": true, "prompt": true, "choice": true, "form": true, "approval": true, "progress": true, "plan": true, "entity": true}
-	if !known[c.Kind] && !IsModuleEntityKind(c.Kind) {
+	if !known[c.Kind] && !s.IsEntityKind(c.Kind) {
 		return nil
 	}
 	if err := json.Unmarshal(c.Payload, &p); err != nil {
@@ -107,7 +101,7 @@ func check(c module.Card) error {
 		}
 		return fmt.Errorf("cards: a %s card needs %s", c.Kind, what)
 	}
-	if IsModuleEntityKind(c.Kind) {
+	if s.IsEntityKind(c.Kind) {
 		hasRef := p.Ref != "" || len(p.Refs) > 0
 		hasData := (len(p.Data) > 0 && string(p.Data) != "null" && string(p.Data) != "{}") ||
 			(len(p.Entities) > 0 && string(p.Entities) != "null" && string(p.Entities) != "[]" && string(p.Entities) != "{}") ||

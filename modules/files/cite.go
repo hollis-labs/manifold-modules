@@ -35,6 +35,10 @@ const citeText = 64 << 10
 
 func (m *mod) refs() []module.RefKind {
 	return []module.RefKind{{
+		Parse: func(ref, _ string) (string, bool) {
+			return ref, strings.HasPrefix(ref, "/") || strings.HasPrefix(ref, "~/") ||
+				strings.HasPrefix(ref, "remote:") || (!strings.Contains(ref, "://") && citePath.MatchString(ref))
+		},
 		Kind: pathKind, Label: "File path", ID: citePath,
 		Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 			out := map[string]module.RefEntity{}

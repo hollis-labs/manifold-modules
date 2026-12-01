@@ -54,7 +54,32 @@ func (m *mod) refs() []module.RefKind {
 		return strings.TrimSpace(c.String("tether_command")) != "" || strings.TrimSpace(c.String("tether_url")) != ""
 	}
 	kind := func(id, label string, re *regexp.Regexp, one func(ctx context.Context, c tetherlink.Caller, id string, full bool) (module.RefEntity, error)) module.RefKind {
-		return module.RefKind{Kind: id, Label: label, ID: re, Ready: ready,
+		return module.RefKind{Parse: func(ref, hint string) (string, bool) {
+			if id == "tesseract.item" || id == "tesseract.key" {
+				if value, ok := module.RefPrefixes("tesseract")(ref, hint); ok {
+					return value, strings.Contains(value, "#") == (id == "tesseract.key")
+				}
+			}
+			// Recognize syntax before ID validation, so malformed written references
+			// still receive Cite's unsupported answer. CW in prose always names a task.
+			switch id {
+			case "torque.task":
+				return ref, strings.HasPrefix(ref, "CW-")
+			case "torque.epic":
+				return ref, strings.HasPrefix(ref, "EP-")
+			case "torque.project":
+				return ref, strings.HasPrefix(ref, "PRJ-")
+			case "torque.sprint":
+				return ref, strings.HasPrefix(ref, "SP-")
+			case "torque.plan":
+				return ref, strings.HasPrefix(ref, "PL-")
+			case "caster.doc":
+				return ref, strings.HasPrefix(ref, "caster://")
+			case "tether.agent":
+				return ref, strings.HasPrefix(ref, "msg://")
+			}
+			return ref, re.MatchString(ref)
+		}, Kind: id, Label: label, ID: re, Ready: ready,
 			Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 				c, err := m.citeClient()
 				if err != nil {

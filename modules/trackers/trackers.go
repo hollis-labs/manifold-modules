@@ -39,10 +39,11 @@ type mod struct {
 
 func (m *mod) Manifest() module.Manifest {
 	return module.Manifest{
-		ID:      "trackers",
-		Title:   "Trackers",
-		Version: "0.1.0",
-		About:   "Categorized work trackers with taxonomy tags, lifecycles, and structured metadata.",
+		EntityCards: []string{"tracker.list", "tracker.item"},
+		ID:          "trackers",
+		Title:       "Trackers",
+		Version:     "0.1.0",
+		About:       "Categorized work trackers with taxonomy tags, lifecycles, and structured metadata.",
 		Views: []module.View{{
 			ID: viewID, Title: "Trackers", Icon: "list-todo", Width: 1160, Height: 760,
 			Menu: true, Bare: true,
@@ -255,7 +256,8 @@ func reply(w http.ResponseWriter, v any, err error) {
 func (m *mod) refs() []module.RefKind {
 	return []module.RefKind{
 		{
-			Kind: citeListKind, Label: "Tracker", ID: listIDRe,
+			Parse: module.RefPrefixes("tracker"),
+			Kind:  citeListKind, Label: "Tracker", ID: listIDRe,
 			Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 				out := map[string]module.RefEntity{}
 				for _, id := range ids {
@@ -277,6 +279,12 @@ func (m *mod) refs() []module.RefKind {
 			},
 		},
 		{
+			Parse: func(ref, hint string) (string, bool) {
+				if hint == citeItemKind {
+					return module.RefPrefixes("tracker")(ref, hint)
+				}
+				return "", false
+			},
 			Kind: citeItemKind, Label: "Tracker item", ID: itemIDRe,
 			Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 				out := map[string]module.RefEntity{}

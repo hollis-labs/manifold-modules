@@ -40,10 +40,11 @@ type mod struct {
 
 func (m *mod) Manifest() module.Manifest {
 	return module.Manifest{
-		ID:      "align",
-		Title:   "Align",
-		Version: "0.1.0",
-		About:   "Visual alignment proposals (architecture flow, bucket triage, phased timeline) and drag-and-drop Drop Pads shared with the agent.",
+		EntityCards: []string{"align.proposal", "align.droppad"},
+		ID:          "align",
+		Title:       "Align",
+		Version:     "0.1.0",
+		About:       "Visual alignment proposals (architecture flow, bucket triage, phased timeline) and drag-and-drop Drop Pads shared with the agent.",
 		Views: []module.View{{
 			ID: viewID, Title: "Align", Icon: "compass", Width: 1180, Height: 760,
 			Menu: true, Bare: true,
@@ -269,7 +270,8 @@ func reply(w http.ResponseWriter, v any, err error) {
 func (m *mod) refs() []module.RefKind {
 	return []module.RefKind{
 		{
-			Kind: citeProposalKind, Label: "Alignment proposal", ID: proposalIDRe,
+			Parse: module.RefPrefixes("align"),
+			Kind:  citeProposalKind, Label: "Alignment proposal", ID: proposalIDRe,
 			Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 				out := map[string]module.RefEntity{}
 				for _, id := range ids {
@@ -291,7 +293,8 @@ func (m *mod) refs() []module.RefKind {
 			},
 		},
 		{
-			Kind: citeDropPadKind, Label: "Drop Pad", ID: dropPadIDRe,
+			Parse: module.RefPrefixes("droppad"),
+			Kind:  citeDropPadKind, Label: "Drop Pad", ID: dropPadIDRe,
 			Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 				out := map[string]module.RefEntity{}
 				for _, id := range ids {

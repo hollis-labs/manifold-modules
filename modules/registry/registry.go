@@ -72,7 +72,8 @@ var slotTools = []string{
 
 func (m *mod) Manifest() module.Manifest {
 	return module.Manifest{
-		ID: "registry", Title: "Registry", Version: "0.1.0",
+		EntityCards: []string{"registry.record"},
+		ID:          "registry", Title: "Registry", Version: "0.1.0",
 		About: "A read-only browser for the Registry: kinds and schemas, records, relations, revisions and reviews.",
 		Views: []module.View{{
 			ID: viewID, Title: "Registry", Icon: "boxes", Width: 1280, Height: 800, Menu: true, Bare: true,
