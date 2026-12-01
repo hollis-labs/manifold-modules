@@ -575,7 +575,7 @@ export function AlignWorkbench({
     } finally {
       setLoading(false)
     }
-  }, [isLive, api])
+  }, [isLive])
 
   useEffect(() => {
     void loadData()
