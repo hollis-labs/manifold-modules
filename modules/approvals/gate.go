@@ -40,7 +40,7 @@ type feedEvent struct {
 type gateCard struct {
 	Version    string `json:"version"`
 	ApprovalID string `json:"approval_id"`
-	Type       string `json:"type"` // approve, choose, answer, request_secret
+	Type       string `json:"type"` // approve, choose, answer, request_secret, review
 	Status     string `json:"status"`
 	Tier       string `json:"tier"`
 	Kind       string `json:"kind"`
@@ -79,9 +79,11 @@ type gateCard struct {
 		ExpiresAt time.Time `json:"expires_at"`
 		WriteOnly bool      `json:"write_only"`
 	} `json:"secret,omitempty"`
-	ViewMode       string `json:"view_mode,omitempty"`
-	BeforeSnapshot any    `json:"before_snapshot,omitempty"`
-	AfterSnapshot  any    `json:"after_snapshot,omitempty"`
+	// Items are a review's: each decided on its own (gate v1 review batches).
+	Items          []gateItem `json:"items,omitempty"`
+	ViewMode       string     `json:"view_mode,omitempty"`
+	BeforeSnapshot any        `json:"before_snapshot,omitempty"`
+	AfterSnapshot  any        `json:"after_snapshot,omitempty"`
 	Changes        []struct {
 		ID     string `json:"id,omitempty"`
 		Label  string `json:"label"`
@@ -100,6 +102,23 @@ type gateCard struct {
 	} `json:"callouts,omitempty"`
 }
 
+// gateItem is one item of a review request, as its card has it.
+type gateItem struct {
+	ID      string `json:"id"`
+	Digest  string `json:"digest"`
+	Title   string `json:"title"`
+	Summary string `json:"summary,omitempty"`
+	Facts   []struct {
+		Label string `json:"label"`
+		Value string `json:"value"`
+	} `json:"facts,omitempty"`
+	Flags []string `json:"flags,omitempty"`
+	// Fields are the proposed values a decider may edit: JSON scalars or arrays of strings.
+	Fields map[string]any `json:"fields,omitempty"`
+	// Outcome is the item's decision, once decided (a terminal card).
+	Outcome any `json:"outcome,omitempty"`
+}
+
 // decideRequest is the body of POST /approvals/{id}/decide.
 type decideRequest struct {
 	Outcome  string    `json:"outcome"` // approved, denied
@@ -107,6 +126,16 @@ type decideRequest struct {
 	Note     string    `json:"note,omitempty"`
 	Choice   string    `json:"choice,omitempty"`
 	Answer   string    `json:"answer,omitempty"`
+	// Items: a review's per-item decisions, every item exactly once.
+	Items []itemDecision `json:"items,omitempty"`
+}
+
+// itemDecision is one item's decision in a review's decide.
+type itemDecision struct {
+	ID      string         `json:"id"`
+	Outcome string         `json:"outcome"` // approved, denied
+	Edits   map[string]any `json:"edits,omitempty"`
+	Note    string         `json:"note,omitempty"`
 }
 
 type narrowed struct {
@@ -121,7 +150,22 @@ type gate struct {
 	client  *http.Client
 }
 
-var errNotConfigured = errors.New("approvals: set approvals.url and approvals.key_file in Settings")
+var errNotConfigured = errors.New("approvals: set approvals.url and approvals.key_file in Settings (or " + envURL + " and " + envKeyFile + ")")
+
+// The environment an embedding app sets instead of the settings: used only while the
+// setting is empty, read at the moment of use, and checked the same way.
+const (
+	envURL     = "SURFACE_APPROVALS_URL"
+	envKeyFile = "SURFACE_APPROVALS_KEY_FILE"
+)
+
+// orEnv is a setting's value, or the environment variable's when the setting is empty.
+func orEnv(v, env string) string {
+	if strings.TrimSpace(v) == "" {
+		return os.Getenv(env)
+	}
+	return v
+}
 
 // errTerminal: someone else decided first, or it expired or was withdrawn.
 var errTerminal = errors.New("approvals: the approval is already closed")

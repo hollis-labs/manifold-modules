@@ -250,12 +250,12 @@ func TestDecisionsByCardKind(t *testing.T) {
 		{"secret declined", sub(kindForm, module.CardOutcome{Data: map[string]any{"declined": true}}), decideRequest{Outcome: "denied"}, true},
 	}
 	for _, c := range cases {
-		got, ok := decision(c.card, sh)
-		if ok != c.ok || got.Outcome != c.want.Outcome || got.Choice != c.want.Choice || got.Answer != c.want.Answer || (got.Narrowed != nil) != (c.want.Narrowed != nil) {
+		got, ok, err := decision(c.card, sh)
+		if err != nil || ok != c.ok || got.Outcome != c.want.Outcome || got.Choice != c.want.Choice || got.Answer != c.want.Answer || (got.Narrowed != nil) != (c.want.Narrowed != nil) {
 			t.Errorf("%s: %+v %v", c.name, got, ok)
 		}
 	}
-	got, _ := decision(sub("approval", module.CardOutcome{Decisions: []module.CardDecision{{ItemID: "change:1", Action: "approve"}, {ItemID: "change:0", Action: "reject"}}}), sh)
+	got, _, _ := decision(sub("approval", module.CardOutcome{Decisions: []module.CardDecision{{ItemID: "change:1", Action: "approve"}, {ItemID: "change:0", Action: "reject"}}}), sh)
 	if got.Outcome != "approved" || got.Narrowed == nil || len(got.Narrowed.Scopes) != 1 || got.Narrowed.Scopes[0] != "a.write" {
 		t.Fatalf("narrowed: %+v", got)
 	}
@@ -533,4 +533,3 @@ func TestVisualApprovalSnapshotsDiffsAndCallouts(t *testing.T) {
 		t.Fatalf("expected 1 change, got %+v", p["changes"])
 	}
 }
-

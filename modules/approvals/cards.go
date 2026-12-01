@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 
@@ -24,13 +25,23 @@ import (
 //	                in the card: the page asks this module for it (GET form/{card}), which
 //	                answers from what Gatecrasher said. The card's answer is only declined;
 //	                a provided secret is reported by the producer, and the card goes then.
+//	review          this module's own kind, approvals.review: a batch of items, each approved
+//	                or rejected on its own, an approved one optionally with edited fields. The
+//	                answer is data.items [{id, outcome, edits?, note?}], checked against the
+//	                item ids and field keys kept from Gatecrasher's card; one that does not fit
+//	                is not sent, the owner is told and the review is shown again.
+//
+// Every card's payload carries gate {tier, source, kind}, for the page to filter by.
 //
 // The owner's answer counts only on the card this module showed for that approval, and is
 // checked against what this module kept from Gatecrasher, never against the card's payload:
 // the agent and outside clients can show cards, and a card's payload is not the module's word.
 
 const (
-	kindForm = "approvals.secret" // the secret-request card
+	kindForm   = "approvals.secret" // the secret-request card
+	kindReview = "approvals.review" // the review-batch card
+	// noteLimit is the longest note Gatecrasher takes on one item.
+	noteLimit = 2000
 	// declineID is the choice card's Decline. A producer's choice with this id is dropped.
 	declineID = "approvals:decline"
 	phrase    = "approve"
@@ -53,6 +64,7 @@ type shownCard struct {
 	scopes []string
 	post   string // a secret request's intake
 	field  string
+	items  []keptItem // a review's items
 }
 
 func surfaceCard(c gateCard) (shownCard, error) {
@@ -169,15 +181,199 @@ func surfaceCard(c gateCard) (shownCard, error) {
 		sc.Kind = kindForm
 		sc.Blocking = true // a secret request is always critical
 		payload = map[string]any{"summary": strings.TrimSpace(c.Summary), "head": head, "requested_by": who}
+	case "review":
+		items, kept, err := reviewItems(c.Items)
+		if err != nil {
+			return out, permanent{err}
+		}
+		out.items = kept
+		sc.Kind = kindReview
+		payload = map[string]any{
+			"summary": strings.TrimSpace(c.Summary), "head": head, "requested_by": who,
+			"tier": c.Tier, "source": c.Source, "kind": c.Kind, "expires": sc.ExpiresAt, "items": items,
+		}
+		if c.Tier == "critical" {
+			payload["phrase"] = phrase
+		}
 	default:
 		return out, permanent{fmt.Errorf("a card of type %q", c.Type)}
 	}
+	// Every card says which Gatecrasher approval it is, for the page's filters.
+	payload["gate"] = map[string]string{"tier": c.Tier, "source": c.Source, "kind": c.Kind}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return out, permanent{err}
 	}
 	sc.Payload = raw
 	out.card = sc
+	return out, nil
+}
+
+// reviewItems are a review card's items for the page, and what their answer is checked
+// against (ids and proposed fields). An item without an id, or an id twice, is not shown.
+func reviewItems(in []gateItem) ([]map[string]any, []keptItem, error) {
+	if len(in) == 0 {
+		return nil, nil, errors.New("a review without items")
+	}
+	seen := map[string]bool{}
+	items := make([]map[string]any, 0, len(in))
+	kept := make([]keptItem, 0, len(in))
+	for _, it := range in {
+		if it.ID == "" || seen[it.ID] {
+			return nil, nil, fmt.Errorf("a review whose item id %q is empty or repeated", it.ID)
+		}
+		seen[it.ID] = true
+		fields := map[string]any{}
+		for k, v := range it.Fields {
+			if !editable(v) {
+				return nil, nil, fmt.Errorf("a review item %q whose field %q is not a scalar or a list of strings", it.ID, k)
+			}
+			fields[k] = v
+		}
+		facts := make([]map[string]string, 0, len(it.Facts))
+		for _, f := range it.Facts {
+			facts = append(facts, map[string]string{"label": f.Label, "value": f.Value})
+		}
+		flags := it.Flags
+		if flags == nil {
+			flags = []string{}
+		}
+		title := it.Title
+		if title == "" {
+			title = it.ID
+		}
+		items = append(items, map[string]any{"id": it.ID, "title": title, "summary": it.Summary, "facts": facts, "flags": flags, "fields": fields})
+		kept = append(kept, keptItem{ID: it.ID, Fields: fields})
+	}
+	return items, kept, nil
+}
+
+// normal is a JSON value as decoding gives it (float64 numbers, []any lists), whatever Go
+// value it came as.
+func normal(v any) (any, bool) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, false
+	}
+	var out any
+	if json.Unmarshal(raw, &out) != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+// editable: a JSON scalar (string, number, bool) or a list of strings.
+func editable(v any) bool {
+	n, ok := normal(v)
+	if !ok {
+		return false
+	}
+	switch x := n.(type) {
+	case string, float64, bool:
+		return true
+	case []any:
+		for _, e := range x {
+			if _, ok := e.(string); !ok {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// sameShape: an edit has the proposed value's type (a null proposal takes any).
+func sameShape(proposed, edit any) bool {
+	if proposed == nil {
+		return true
+	}
+	return reflect.TypeOf(proposed) == reflect.TypeOf(edit)
+}
+
+// reviewDecision is the decide call for a review card's answer: data.items, every item kept
+// for the review exactly once, edits only on approved items and only to their fields. An
+// answer that does not fit is an error, and nothing is sent.
+func reviewDecision(o *module.CardOutcome, sh shownRow) (decideRequest, error) {
+	if len(sh.items) == 0 {
+		return decideRequest{}, errors.New("no items were kept for this review")
+	}
+	raw, ok := o.Data["items"].([]any)
+	if !ok {
+		return decideRequest{}, errors.New("the answer has no per-item decisions")
+	}
+	given := map[string]itemDecision{}
+	kept := map[string]keptItem{}
+	for _, k := range sh.items {
+		kept[k.ID] = k
+	}
+	for _, r := range raw {
+		e, ok := r.(map[string]any)
+		if !ok {
+			return decideRequest{}, errors.New("an item decision is not an object")
+		}
+		id, _ := e["id"].(string)
+		k, known := kept[id]
+		if !known {
+			return decideRequest{}, fmt.Errorf("item %q is not in this review", id)
+		}
+		if _, dup := given[id]; dup {
+			return decideRequest{}, fmt.Errorf("item %q is decided twice", id)
+		}
+		d := itemDecision{ID: id}
+		d.Outcome, _ = e["outcome"].(string)
+		if d.Outcome != "approved" && d.Outcome != "denied" {
+			return decideRequest{}, fmt.Errorf("item %q: the outcome is neither approved nor denied", id)
+		}
+		if n, present := e["note"]; present && n != nil {
+			s, ok := n.(string)
+			if !ok || len(s) > noteLimit {
+				return decideRequest{}, fmt.Errorf("item %q: the note is not text of at most %d bytes", id, noteLimit)
+			}
+			d.Note = s
+		}
+		if ed, present := e["edits"]; present && ed != nil {
+			edits, ok := ed.(map[string]any)
+			if !ok {
+				return decideRequest{}, fmt.Errorf("item %q: the edits are not an object", id)
+			}
+			if len(edits) > 0 && d.Outcome != "approved" {
+				return decideRequest{}, fmt.Errorf("item %q: a rejected item cannot be edited", id)
+			}
+			for key, v := range edits {
+				proposed, has := k.Fields[key]
+				if !has {
+					return decideRequest{}, fmt.Errorf("item %q has no field %q to edit", id, key)
+				}
+				nv, ok := normal(v)
+				if !ok || !editable(nv) {
+					return decideRequest{}, fmt.Errorf("item %q: the edit of %q is not a scalar or a list of strings", id, key)
+				}
+				np, _ := normal(proposed)
+				if !sameShape(np, nv) {
+					return decideRequest{}, fmt.Errorf("item %q: the edit of %q is not of the proposed value's type", id, key)
+				}
+				if reflect.DeepEqual(np, nv) {
+					continue // the proposed value: not an edit
+				}
+				if d.Edits == nil {
+					d.Edits = map[string]any{}
+				}
+				d.Edits[key] = nv
+			}
+		}
+		given[id] = d
+	}
+	out := decideRequest{Outcome: "denied", Items: make([]itemDecision, 0, len(sh.items))}
+	for _, k := range sh.items {
+		d, ok := given[k.ID]
+		if !ok {
+			return decideRequest{}, fmt.Errorf("item %q is not decided", k.ID)
+		}
+		if d.Outcome == "approved" {
+			out.Outcome = "approved"
+		}
+		out.Items = append(out.Items, d)
+	}
 	return out, nil
 }
 
@@ -251,7 +447,7 @@ func (m *mod) show(ctx context.Context, g *gate, id string) error {
 	// Bound this local write independently; network reads still use the stream context.
 	keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := m.remember(keep, shownRow{id: id, card: shown.ID, typ: c.Type, status: "pending", title: c.Title, scopes: sc.scopes, post: sc.post, field: sc.field}); err != nil {
+	if err := m.remember(keep, shownRow{id: id, card: shown.ID, typ: c.Type, status: "pending", title: c.Title, scopes: sc.scopes, post: sc.post, field: sc.field, items: sc.items}); err != nil {
 		return fmt.Errorf("record shown approval: %w", err)
 	}
 	m.h.Events().Publish("approvals.changed", map[string]string{"approval_id": id, "status": "pending"})
@@ -297,11 +493,19 @@ func (m *mod) answered(ctx context.Context, c module.Card) {
 	if !ok {
 		return
 	}
+	// show holds showMu from showing the card until it has recorded which card it showed: an
+	// answer that comes in between waits for that record instead of finding none and being lost.
+	m.showMu.Lock()
 	sh, ok := m.shown(ctx, id)
+	m.showMu.Unlock()
 	if !ok || sh.status != "pending" || sh.card == "" || c.ID != sh.card {
 		return
 	}
-	d, ok := decision(c, sh)
+	d, ok, err := decision(c, sh)
+	if err != nil {
+		m.notSent(ctx, sh, err)
+		return
+	}
 	if !ok {
 		return
 	}
@@ -331,8 +535,20 @@ func (m *mod) answered(ctx context.Context, c module.Card) {
 // again: it is still waiting.
 func (m *mod) notDelivered(ctx context.Context, sh shownRow, err error) {
 	m.h.Log().Warn("approvals: the owner's answer did not reach Gatecrasher", "approval", sh.id, "err", err)
-	body, _ := json.Marshal(map[string]string{"body": "Your answer on \"" + sh.title + "\" did not reach Gatecrasher (" + err.Error() + "). The approval is still waiting; it is shown again as soon as Gatecrasher answers."})
-	_, _ = m.h.Cards().Show(ctx, module.Card{Kind: "error", Title: "An approval answer did not go through", Subject: "approval-error:" + sh.id, Payload: body})
+	m.showAgain(ctx, sh, "An approval answer did not go through", "Your answer on \""+sh.title+"\" did not reach Gatecrasher ("+err.Error()+"). The approval is still waiting; it is shown again as soon as Gatecrasher answers.")
+}
+
+// notSent tells the owner their answer could not be sent as it was (a review answer that does
+// not fit the review), and shows the approval again: nothing was sent, it is still waiting.
+func (m *mod) notSent(ctx context.Context, sh shownRow, err error) {
+	m.h.Log().Warn("approvals: an answer that does not fit its approval was not sent", "approval", sh.id, "err", err)
+	m.showAgain(ctx, sh, "An approval answer was not sent", "Your answer on \""+sh.title+"\" was not sent to Gatecrasher: "+err.Error()+". The approval is still waiting; it is shown again.")
+}
+
+// showAgain reports why an answer did not count, and shows the approval again.
+func (m *mod) showAgain(ctx context.Context, sh shownRow, title, msg string) {
+	body, _ := json.Marshal(map[string]string{"body": msg})
+	_, _ = m.h.Cards().Show(ctx, module.Card{Kind: "error", Title: title, Subject: "approval-error:" + sh.id, Payload: body})
 	sh.card = ""
 	_ = m.remember(ctx, sh)
 	if g, gerr := m.gate(); gerr == nil && m.show(ctx, g, sh.id) == nil {
@@ -365,8 +581,22 @@ func (m *mod) reshow(ctx context.Context, g *gate) {
 }
 
 // decision is the decide call an answered card makes; false for none. Dismissing a card
-// (canceled) declines it: an approval left unanswered in Gatecrasher would wait unseen.
-func decision(c module.Card, sh shownRow) (decideRequest, bool) {
+// (canceled) declines it: an approval left unanswered in Gatecrasher would wait unseen (a
+// review: every item denied). An error is an answer that does not fit what was kept for the
+// approval: nothing is sent.
+func decision(c module.Card, sh shownRow) (decideRequest, bool, error) {
+	if c.Kind == kindReview && c.Status == "submitted" && c.Outcome != nil {
+		d, err := reviewDecision(c.Outcome, sh)
+		if err != nil {
+			return decideRequest{}, false, err
+		}
+		return d, true, nil
+	}
+	d, ok := decide(c, sh)
+	return d, ok, nil
+}
+
+func decide(c module.Card, sh shownRow) (decideRequest, bool) {
 	if c.Status == "canceled" {
 		return decideRequest{Outcome: "denied", Note: "dismissed by the owner"}, true
 	}
