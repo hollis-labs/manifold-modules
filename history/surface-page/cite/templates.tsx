@@ -67,78 +67,13 @@ export interface CiteSlotData {
 
 export type CiteTemplate = (ref: RefIdentity, entity: RefEntity | undefined, record?: CiteRecord | null) => CiteSlotData
 
-const templates = new Map<string, CiteTemplate>()
+export { getCiteTemplate, registerCiteTemplate } from "./template-registry.ts"
 
-/** Register a slot template for a reference kind. Returns an unregister callback. */
-export function registerCiteTemplate(kind: string, template: CiteTemplate): () => void {
-  templates.set(kind, template)
-  return () => {
-    if (templates.get(kind) === template) templates.delete(kind)
-  }
-}
-
-export function getCiteTemplate(kind: string): CiteTemplate | undefined {
-  return templates.get(kind)
-}
+import { getCiteTemplate, registerCiteTemplate } from "./template-registry.ts"
 
 function findField(entity: RefEntity | undefined, label: string): string | undefined {
   return entity?.fields?.find((f) => f.label.toLowerCase() === label.toLowerCase())?.value
 }
-
-function parseFraction(text?: string): { done: number; total: number } | null {
-  if (!text) return null
-  const m = /(\d+)\s*(?:\/|of)\s*(\d+)/i.exec(text)
-  if (!m) return null
-  const done = Number(m[1])
-  const total = Number(m[2])
-  return total > 0 ? { done, total } : null
-}
-
-// ---- Built-in kind templates ----
-
-// 1. Operations Workstream: progress meter visual from units x/y
-registerCiteTemplate("ops.workstream", (_ref, entity) => {
-  const unitsField =
-    findField(entity, "Units") ?? findField(entity, "Progress") ?? entity?.subtitle ?? entity?.description
-  const frac = parseFraction(unitsField)
-  const stage = findField(entity, "Stage") ?? entity?.status?.label
-  const owner = findField(entity, "Owner") ?? findField(entity, "Agent")
-  const lead = [stage, owner].filter(Boolean).join(" · ") || entity?.subtitle
-  return {
-    lead,
-    visual: frac
-      ? {
-          type: "meter",
-          value: frac.done,
-          max: frac.total,
-          label: `${frac.done} of ${frac.total} units complete`,
-          tone: frac.done >= frac.total ? "success" : "info",
-        }
-      : undefined,
-    facts: entity?.fields,
-    excerpt: entity?.description,
-  }
-})
-
-// 2. Planner / Work Item: stage state visual
-registerCiteTemplate("work.item", (_ref, entity) => {
-  const workspace = findField(entity, "Workspace")
-  const kind = findField(entity, "Kind")
-  const stage = entity?.status?.label ?? findField(entity, "Stage")
-  return {
-    lead: [workspace, kind].filter(Boolean).join(" · ") || entity?.subtitle,
-    visual: stage
-      ? {
-          type: "state",
-          label: stage,
-          detail: findField(entity, "Words") ? `${findField(entity, "Words")} words` : undefined,
-          tone: (entity?.status?.tone as CiteTone | undefined) ?? "info",
-        }
-      : undefined,
-    facts: entity?.fields,
-    excerpt: entity?.description,
-  }
-})
 
 // 3. Files / Path and artifacts: the file's own preview (cited lines marked, or an image)
 
@@ -211,7 +146,7 @@ export function resolveCiteSlots(
   entity: RefEntity | undefined,
   record?: CiteRecord | null,
 ): CiteSlotData {
-  const tmpl = templates.get(ref.kind)
+  const tmpl = getCiteTemplate(ref.kind)
   if (tmpl) return tmpl(ref, entity, record)
   return {
     lead: record?.subtitle ?? entity?.subtitle,
