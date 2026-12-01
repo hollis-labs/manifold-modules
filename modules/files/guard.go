@@ -14,11 +14,17 @@ var (
 	secretDirs = map[string]bool{".ssh": true, ".gnupg": true}
 	// secretTails are refused when a path is one or ends with one.
 	secretTails = []string{".aws/credentials", ".kube/config", ".docker/config.json"}
+	// secretTrees are directories, named by their path from a home, whose whole contents are
+	// refused: tools that keep tokens in files whose names do not say so (gh's hosts.yml).
+	secretTrees = []string{".config/gcloud", ".config/gh"}
 	// secretNames are file name patterns (path.Match) refused anywhere.
 	secretNames = []string{
 		"*.pem", "*.key", "*.kdbx", "*.p12", "*.pfx",
 		"id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
 		".env", ".env.*", ".netrc", ".pgpass", ".npmrc", ".pypirc",
+		// A key or a credential file named for what it is (~/.config/basalisk/agent-key,
+		// ~/.claude/.credentials.json, ~/.git-credentials).
+		"*-key", "*_key", ".credentials*", ".*credentials*",
 	}
 	// envExamples are the .env.* names that hold no values and stay readable.
 	envExamples = map[string]bool{".env.example": true, ".env.sample": true, ".env.template": true}
@@ -27,10 +33,12 @@ var (
 // sensitive reports whether a path looks like it holds a credential. p may be relative to
 // a place or absolute; either separator is accepted.
 //
-// A path is refused when it lies in a secretDirs directory, ends with one of secretTails,
-// has a name matching secretNames, or has "token" or "secret" in its name while lying
-// under a dot-directory (~/.config/gh/token.json). A file named "secrets.md" in an
-// ordinary folder is the owner's own writing and is left alone.
+// A path is refused when it lies in a secretDirs directory or a secretTrees tree, ends with
+// one of secretTails, has a name matching secretNames, or has "token", "secret" or
+// "credential" in its name or a folder's name while lying under a dot-directory
+// (~/.config/gh/token.json, ~/.config/gcloud/legacy_credentials/x/adc.json). A file named
+// "secrets.md" or "credentials-howto.md" in an ordinary folder is the owner's own writing
+// and is left alone.
 func sensitive(p string) bool {
 	p = strings.ToLower(filepath.ToSlash(p))
 	segs := strings.Split(strings.Trim(path.Clean(p), "/"), "/")
@@ -49,6 +57,11 @@ func sensitive(p string) bool {
 			return true
 		}
 	}
+	for _, tree := range secretTrees {
+		if p == tree || strings.HasPrefix(p, tree+"/") || strings.Contains(p, "/"+tree+"/") || strings.HasSuffix(p, "/"+tree) {
+			return true
+		}
+	}
 	if envExamples[name] {
 		return false
 	}
@@ -57,5 +70,23 @@ func sensitive(p string) bool {
 			return true
 		}
 	}
-	return underDot && (strings.Contains(name, "token") || strings.Contains(name, "secret"))
+	if !underDot {
+		return false
+	}
+	// Under a dot-directory, a file or a folder below the first dot-directory named for a
+	// token, a secret or a credential.
+	inDot := false
+	for i, s := range segs {
+		if inDot && secretWord(s) {
+			return true
+		}
+		if i < len(segs)-1 && strings.HasPrefix(s, ".") && s != "." && s != ".." {
+			inDot = true
+		}
+	}
+	return false
+}
+
+func secretWord(s string) bool {
+	return strings.Contains(s, "token") || strings.Contains(s, "secret") || strings.Contains(s, "credential")
 }
