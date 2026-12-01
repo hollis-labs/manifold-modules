@@ -28,6 +28,7 @@ import { type ViewArgs, type WorkClient, type WorkPreset, type WorkSpace, type W
 import { Board } from "./board"
 import { Calendar } from "./calendar"
 import { Canvas } from "./canvas"
+import { workItemTemplate } from "./cite"
 import { Detail } from "./detail"
 import { Flow } from "./flow"
 import { Outline } from "./outline"
@@ -585,4 +586,7 @@ function SpaceView({
   )
 }
 
-export default { views: { "work/main": WorkWindow } } satisfies ModuleWeb
+export default {
+  views: { "work/main": WorkWindow },
+  citeTemplates: { "work.item": workItemTemplate },
+} satisfies ModuleWeb
