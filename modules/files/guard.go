@@ -16,7 +16,10 @@ var (
 	secretTails = []string{".aws/credentials", ".kube/config", ".docker/config.json"}
 	// secretTrees are directories, named by their path from a home, whose whole contents are
 	// refused: tools that keep tokens in files whose names do not say so (gh's hosts.yml).
-	secretTrees = []string{".config/gcloud", ".config/gh"}
+	secretTrees = []string{".config/gcloud", ".config/gh", ".local/share/keyrings"}
+	// dotSecretNames are file name patterns refused under a dot-directory: tools' sign-in
+	// files (~/.codex/auth.json), which outside one are as likely the owner's own writing.
+	dotSecretNames = []string{"auth.json", "auth-*.json", "auth_*.json", "auth.*.json", "auth.toml", "auth.y*ml", "*oauth*"}
 	// secretNames are file name patterns (path.Match) refused anywhere.
 	secretNames = []string{
 		"*.pem", "*.key", "*.kdbx", "*.p12", "*.pfx",
@@ -72,6 +75,11 @@ func sensitive(p string) bool {
 	}
 	if !underDot {
 		return false
+	}
+	for _, pat := range dotSecretNames {
+		if ok, _ := path.Match(pat, name); ok {
+			return true
+		}
 	}
 	// Under a dot-directory, a file or a folder below the first dot-directory named for a
 	// token, a secret or a credential.
