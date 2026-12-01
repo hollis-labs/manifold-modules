@@ -154,3 +154,19 @@ func TestProxyPreservesBrowserOperationsAndDecisionStream(t *testing.T) {
 		t.Fatalf("decision stream not forwarded: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// A copy of the app that was never pointed at a seat host reaches none: with the settings
+// unset, status says chat is not configured and the proxy sends nothing anywhere.
+func TestUnsetSeatHostIsNotConfigured(t *testing.T) {
+	h := moduletest.Start(t, &mod{})
+	code, body := h.Do("GET", "/status", "")
+	if code != http.StatusOK || !strings.Contains(body, `"configured":false`) {
+		t.Fatalf("status with nothing set: %d %s", code, body)
+	}
+	req := httptest.NewRequest("GET", "/api/m/chat/h/seats", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code < 400 {
+		t.Fatalf("proxy with nothing set: %d %s", w.Code, w.Body.String())
+	}
+}
