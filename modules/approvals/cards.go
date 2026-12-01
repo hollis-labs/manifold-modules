@@ -493,7 +493,11 @@ func (m *mod) answered(ctx context.Context, c module.Card) {
 	if !ok {
 		return
 	}
+	// show holds showMu from showing the card until it has recorded which card it showed: an
+	// answer that comes in between waits for that record instead of finding none and being lost.
+	m.showMu.Lock()
 	sh, ok := m.shown(ctx, id)
+	m.showMu.Unlock()
 	if !ok || sh.status != "pending" || sh.card == "" || c.ID != sh.card {
 		return
 	}
