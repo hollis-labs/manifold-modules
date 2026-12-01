@@ -5,9 +5,11 @@
  */
 import type { ModuleWeb } from "@hollis-labs/surface-page/sdk"
 import { Board } from "./board"
+import { workstreamTemplate } from "./cite"
 import { SeedView } from "./seed"
 import { WorkstreamView } from "./workstream"
 
 export default {
+  citeTemplates: { "ops.workstream": workstreamTemplate },
   views: { "ops/board": Board, "ops/workstream": WorkstreamView, "ops/seed": SeedView },
 } satisfies ModuleWeb
