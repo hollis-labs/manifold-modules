@@ -758,23 +758,11 @@ func (a *App) Catalog() Catalog {
 	return c
 }
 
-// ownerSetting reports whether a setting (by full key, "<module>.<key>") is marked Owner.
+// ownerSetting reports whether a setting (by full key) is marked Owner. It asks the settings
+// store, which knows every declared scope: a module's manifest alone missed settings declared
+// elsewhere, such as agent.bindings, which an agent could then rewrite for itself.
 func (a *App) ownerSetting(full string) bool {
-	scope, key, ok := strings.Cut(full, ".")
-	if !ok {
-		return false
-	}
-	for _, h := range a.mods {
-		if h.id != scope {
-			continue
-		}
-		for _, s := range h.man.Settings {
-			if s.Key == key {
-				return s.Owner
-			}
-		}
-	}
-	return false
+	return a.cfg.Owner(full)
 }
 
 // enrichEntityCard resolves live module records for an entity card when ref/refs are

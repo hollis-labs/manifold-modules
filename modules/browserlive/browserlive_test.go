@@ -94,6 +94,58 @@ func TestViewerAuthorizationAndRoutes(t *testing.T) {
 }
 
 func TestViewerTakeoverAndCleanup(t *testing.T) {
+	takeoverAndCleanup(t, func(r *http.Request) *http.Request { return r.WithContext(module.WithUser(r.Context(), owner)) })
+}
+
+// An app with auth off and the deployer's opt-in: its implicit owner (no user on the request)
+// connects view-only, takes control, sends input and releases, as the signed-in owner does.
+func TestImplicitOwnerWithOptIn(t *testing.T) {
+	t.Setenv(allowUnauthenticatedOwner, "1")
+	takeoverAndCleanup(t, func(r *http.Request) *http.Request { return r })
+}
+
+// Without the opt-in an auth-off request is refused (as today); with it, a request
+// that is not same-origin, or a signed-in caller who is not the owner, is still refused.
+func TestImplicitOwnerNeedsOptInAndSameOrigin(t *testing.T) {
+	h := moduletest.Start(t, &mod{})
+	config(t, "http://127.0.0.1:1")
+	try := func(site string, user module.User) int {
+		r := request(context.Background(), "GET", surfacePath+"/stream", "", "")
+		r.Header.Set("Sec-Fetch-Site", site)
+		if user.ID != "" {
+			r = r.WithContext(module.WithUser(r.Context(), user))
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := try("same-origin", module.User{}); got != 403 {
+		t.Fatalf("auth off without the opt-in: %d, want 403", got)
+	}
+	t.Setenv(allowUnauthenticatedOwner, "1")
+	for _, c := range []struct {
+		name, site string
+		user       module.User
+	}{
+		{"cross site", "cross-site", module.User{}},
+		{"same site", "same-site", module.User{}},
+		{"no fetch metadata", "", module.User{}},
+		{"signed-in admin", "same-origin", module.User{ID: "user2", Kind: "user", Role: "admin"}},
+		{"service key", "same-origin", module.User{ID: "key", Kind: "service", Scopes: []string{"*"}}},
+	} {
+		if got := try(c.site, c.user); got != 403 {
+			t.Errorf("%s with the opt-in: %d, want 403", c.name, got)
+		}
+	}
+	for _, v := range []string{"true", "yes", "0", ""} {
+		t.Setenv(allowUnauthenticatedOwner, v)
+		if got := try("same-origin", module.User{}); got != 403 {
+			t.Errorf("opt-in %q: %d, want 403 (only \"1\" opts in)", v, got)
+		}
+	}
+}
+
+func takeoverAndCleanup(t *testing.T, as func(*http.Request) *http.Request) {
 	const viewport = "event: viewport\ndata: {\"width\":1280,\"height\":800}\n\n"
 	const frame = "event: frame\ndata: aGVsbG8=\n\n"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -139,7 +191,7 @@ func TestViewerTakeoverAndCleanup(t *testing.T) {
 	config(t, upstream.URL)
 	h := moduletest.Start(t, &mod{})
 	surface := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h.ServeHTTP(w, r.WithContext(module.WithUser(r.Context(), owner)))
+		h.ServeHTTP(w, as(r))
 	}))
 	defer surface.Close()
 
