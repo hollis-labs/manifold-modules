@@ -48,7 +48,8 @@ type readerItem struct {
 
 func (m *Mod) refs() []module.RefKind {
 	return []module.RefKind{{
-		Kind: fragmentKind, Label: "Fragment", ID: fragmentID,
+		Parse: module.RefPrefixes("fragment", "frag"),
+		Kind:  fragmentKind, Label: "Fragment", ID: fragmentID,
 		Ready: func(_ context.Context, h module.Host) bool {
 			c := h.Config()
 			_, err := origin(c.String("fe_url"))

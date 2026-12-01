@@ -219,8 +219,8 @@ func coreTools(a *App) []module.Tool {
 				return map[string]any{"views": out, "modules": mods}, nil
 			}},
 		{Name: "cite_resolve", Level: module.LevelRead,
-			Description: "Look up references named in text: what a Torque task id, a Tesseract item, a fragment, a path or a Planner item stands for, through the module that owns it. Give kind and ids for short previews, or kind and one id with full for the whole record. With no kind, lists the kinds this app resolves. Reading only.",
-			Input:       schema(`{"type":"object","properties":{"kind":{"type":"string","description":"The kind, for example torque.task, tesseract.item, fragments.fragment, path, work.item."},"ids":{"type":"array","items":{"type":"string"},"description":"Up to 50 ids of that kind."},"full":{"type":"boolean","description":"With one id: the whole record, with its body."}}}`),
+			Description: "Look up references named in text through the module that owns them. Give kind and ids for short previews, or kind and one id with full for the whole record. With no kind, lists the kinds this app resolves. Reading only.",
+			Input:       schema(`{"type":"object","properties":{"kind":{"type":"string","description":"A kind returned by cite_resolve with no kind."},"ids":{"type":"array","items":{"type":"string"},"description":"Up to 50 ids of that kind."},"full":{"type":"boolean","description":"With one id: the whole record, with its body."}}}`),
 			Run: func(ctx context.Context, _ module.Host, raw json.RawMessage) (any, error) {
 				in, err := decode[struct {
 					Kind string   `json:"kind"`
@@ -459,8 +459,8 @@ func coreTools(a *App) []module.Tool {
 				return out, nil
 			}},
 		{Name: "card_show", Level: module.LevelAct,
-			Description: "Put a card in front of the user, outside the conversation's text: a notice, progress on long work, a plan, or a module entity card. It does not wait for an answer; use card_ask to ask something. kind and payload: info {body, tone?: info|success|warning}; error {body, detail?}; progress {label?, value?, max?, status?: running|done|failed, detail?}; plan {steps: [{id, title, status?: pending|active|done|skipped, detail?}]}; entity (or module-scoped kind such as ops.workstream, ops.agent, ops.host, ops.followup, registry.record, tracker.list, tracker.item, align.proposal, align.droppad) {ref?, refs?: [...], entity_kind?, view?: card|compact|detail, data?}. Give a subject (what it is about) to have a later card of the same kind replace this one, and keep the id to update it with card_update.",
-			Input:       schema(`{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["info","error","progress","plan","entity","ops.workstream","ops.agent","ops.host","ops.followup","registry.record","tracker.list","tracker.item","align.proposal","align.droppad","work.item"]},"title":{"type":"string"},"subject":{"type":"string"},"payload":{"type":"object"}}}`),
+			Description: "Put a card in front of the user, outside the conversation's text: a notice, progress on long work, a plan, or a module entity card. It does not wait for an answer; use card_ask to ask something. kind and payload: info {body, tone?: info|success|warning}; error {body, detail?}; progress {label?, value?, max?, status?: running|done|failed, detail?}; plan {steps: [{id, title, status?: pending|active|done|skipped, detail?}]}; entity (or an entity card kind contributed by a selected module) {ref?, refs?: [...], entity_kind?, view?: card|compact|detail, data?}. Give a subject (what it is about) to have a later card of the same kind replace this one, and keep the id to update it with card_update.",
+			Input:       a.entityCardSchema(`{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["info","error","progress","plan","entity"]},"title":{"type":"string"},"subject":{"type":"string"},"payload":{"type":"object"}}}`),
 			Describe:    func(json.RawMessage) string { return "Show a card" },
 			Run: func(ctx context.Context, _ module.Host, raw json.RawMessage) (any, error) {
 				in, err := decode[module.Card](raw)
@@ -470,7 +470,7 @@ func coreTools(a *App) []module.Tool {
 				if cards.Answerable(in.Kind) {
 					return nil, fmt.Errorf("a %s card asks the user something: use card_ask", in.Kind)
 				}
-				if cards.IsModuleEntityKind(in.Kind) {
+				if a.cards.IsEntityKind(in.Kind) {
 					in = a.enrichEntityCard(ctx, in)
 				}
 				in.Source = "agent"
@@ -483,8 +483,8 @@ func coreTools(a *App) []module.Tool {
 				return map[string]any{"id": c.ID}, nil
 			}},
 		{Name: "card_ask", Level: module.LevelAct,
-			Description: "Ask the user something with a card (or a batch of cards in questions) and wait for the answer—or set hold: true (or surface: \"window\") to place the questions in the Cards window and return immediately so the user can keep chatting with you while answering them (wizard style, page_size at a time). Use it when you need a decision, a choice between options, a few fields filled in, or approval for something consequential, instead of asking in prose. kind and payload: confirm {body, confirm_label?, cancel_label?, danger?}; prompt {question, body?, placeholder?, multiline?}; choice {question, options: [{id, label, description?}], multiple?, allow_other?}; form {schema: a JSON Schema object with properties (string, number, integer, boolean, enum; title, description, default), body?, values?, submit_label?}; approval {summary, view_mode?: diff|settings|config|architecture|json, before_snapshot?, after_snapshot?, settings_keys?: string[], changes?: [{id?, label, path?, op?: added|removed|modified, before?, after?, impact?}], callouts?: [{id?, tone: concern|warning|info|security, title, detail?, target?}]} with risk low|medium|high; entity (or module-scoped kind such as ops.workstream, ops.agent, ops.host, ops.followup, registry.record, tracker.list, tracker.item, align.proposal, align.droppad) {ref?, refs?: [...], entity_kind?, view?: card|compact|detail, question?, options?: [{id, label}], actions?: [{id, label}], data?}. All cards also let the user pick Other and tell you something in their own words. When held or answered later, the answers come to you as a message.",
-			Input:       schema(`{"type":"object","properties":{"kind":{"type":"string","enum":["confirm","prompt","choice","form","approval","entity","ops.workstream","ops.agent","ops.host","ops.followup","registry.record","tracker.list","tracker.item","align.proposal","align.droppad","work.item"]},"title":{"type":"string"},"subject":{"type":"string"},"risk":{"type":"string","enum":["low","medium","high"]},"payload":{"type":"object"},"questions":{"type":"array","description":"Ask several card questions at once in the Cards window wizard.","items":{"type":"object","required":["kind","payload"],"properties":{"kind":{"type":"string","enum":["confirm","prompt","choice","form","approval","entity","ops.workstream","ops.agent","ops.host","ops.followup","registry.record","tracker.list","tracker.item","align.proposal","align.droppad","work.item"]},"title":{"type":"string"},"subject":{"type":"string"},"risk":{"type":"string","enum":["low","medium","high"]},"payload":{"type":"object"}}}},"hold":{"type":"boolean","description":"Do not block the conversation: hold the question(s) open in the Cards window so the user can chat with you before submitting."},"surface":{"type":"string","enum":["inline","window"],"description":"Where to display the card(s): inline in the chat panel or in the Cards window."},"page_size":{"type":"integer","description":"How many cards to show at a time in the Cards window wizard (e.g. 3)."},"timeout_seconds":{"type":"integer","description":"How long to wait for the answer. Default 600, at most 3600."}}}`),
+			Description: "Ask the user something with a card (or a batch of cards in questions) and wait for the answer—or set hold: true (or surface: \"window\") to place the questions in the Cards window and return immediately so the user can keep chatting with you while answering them (wizard style, page_size at a time). Use it when you need a decision, a choice between options, a few fields filled in, or approval for something consequential, instead of asking in prose. kind and payload: confirm {body, confirm_label?, cancel_label?, danger?}; prompt {question, body?, placeholder?, multiline?}; choice {question, options: [{id, label, description?}], multiple?, allow_other?}; form {schema: a JSON Schema object with properties (string, number, integer, boolean, enum; title, description, default), body?, values?, submit_label?}; approval {summary, view_mode?: diff|settings|config|architecture|json, before_snapshot?, after_snapshot?, settings_keys?: string[], changes?: [{id?, label, path?, op?: added|removed|modified, before?, after?, impact?}], callouts?: [{id?, tone: concern|warning|info|security, title, detail?, target?}]} with risk low|medium|high; entity (or an entity card kind contributed by a selected module) {ref?, refs?: [...], entity_kind?, view?: card|compact|detail, question?, options?: [{id, label}], actions?: [{id, label}], data?}. All cards also let the user pick Other and tell you something in their own words. When held or answered later, the answers come to you as a message.",
+			Input:       a.entityCardSchema(`{"type":"object","properties":{"kind":{"type":"string","enum":["confirm","prompt","choice","form","approval","entity"]},"title":{"type":"string"},"subject":{"type":"string"},"risk":{"type":"string","enum":["low","medium","high"]},"payload":{"type":"object"},"questions":{"type":"array","description":"Ask several card questions at once in the Cards window wizard.","items":{"type":"object","required":["kind","payload"],"properties":{"kind":{"type":"string","enum":["confirm","prompt","choice","form","approval","entity"]},"title":{"type":"string"},"subject":{"type":"string"},"risk":{"type":"string","enum":["low","medium","high"]},"payload":{"type":"object"}}}},"hold":{"type":"boolean","description":"Do not block the conversation: hold the question(s) open in the Cards window so the user can chat with you before submitting."},"surface":{"type":"string","enum":["inline","window"],"description":"Where to display the card(s): inline in the chat panel or in the Cards window."},"page_size":{"type":"integer","description":"How many cards to show at a time in the Cards window wizard (e.g. 3)."},"timeout_seconds":{"type":"integer","description":"How long to wait for the answer. Default 600, at most 3600."}}}`),
 			Describe:    func(json.RawMessage) string { return "Ask you something" },
 			Run: func(ctx context.Context, _ module.Host, raw json.RawMessage) (any, error) {
 				in, err := decode[struct {
@@ -511,10 +511,10 @@ func coreTools(a *App) []module.Tool {
 					batch = []module.Card{in.Card}
 				}
 				for i, item := range batch {
-					if !cards.Answerable(item.Kind) && !cards.IsModuleEntityKind(item.Kind) {
+					if !cards.Answerable(item.Kind) && !a.cards.IsEntityKind(item.Kind) {
 						return nil, fmt.Errorf("a %s card does not ask anything: use card_show", item.Kind)
 					}
-					if cards.IsModuleEntityKind(item.Kind) {
+					if a.cards.IsEntityKind(item.Kind) {
 						batch[i] = a.enrichEntityCard(ctx, item)
 					} else if item.Kind == "approval" {
 						batch[i] = a.enrichApprovalCard(item)
@@ -867,86 +867,52 @@ func (a *App) enrichEntityCard(ctx context.Context, c module.Card) module.Card {
 	return c
 }
 
-// parseEntityRef maps a reference string (such as "ops:phase-1", "registry:project:surface",
-// "tracker:trk_1", "tracker.item:ti_1", "align:ap_1", "droppad:dp_1", "CW-20261122-0008")
-// and an optional entityKind hint into a Cite (kind, canonicalID) pair.
+// parseEntityRef uses only selected reference declarations. Explicit kind prefixes win,
+// then module parsers (the hinted kind first), then a canonical hint or unambiguous ID.
+// Unknown and ambiguous references keep the caller's hint for the normal fallback.
 func (a *App) parseEntityRef(rawRef, hintKind string) (string, string) {
-	rawRef = strings.TrimSpace(rawRef)
-	hintKind = strings.TrimSpace(hintKind)
+	rawRef, hintKind = strings.TrimSpace(rawRef), strings.TrimSpace(hintKind)
 	if rawRef == "" {
 		return "", ""
 	}
-	if strings.HasPrefix(rawRef, "caster://") {
-		return "caster.doc", rawRef
-	}
-	if strings.HasPrefix(rawRef, "msg://") {
-		return "tether.agent", rawRef
-	}
-	if strings.HasPrefix(rawRef, "/") || strings.HasPrefix(rawRef, "~/") || strings.HasPrefix(rawRef, "remote:") {
-		return "path", rawRef
-	}
-	prefixMap := map[string]string{
-		"ops":             "ops.workstream",
-		"ops.workstream":  "ops.workstream",
-		"ops.agent":       "ops.agent",
-		"ops.host":        "ops.host",
-		"ops.followup":    "ops.followup",
-		"registry":        "registry.record",
-		"registry.record": "registry.record",
-		"work":            "work.item",
-		"work.item":       "work.item",
-		"tracker":         "tracker.list",
-		"tracker.list":    "tracker.list",
-		"tracker.item":    "tracker.item",
-		"align":           "align.proposal",
-		"align.proposal":  "align.proposal",
-		"droppad":         "align.droppad",
-		"align.droppad":   "align.droppad",
-		"tesseract":       "tesseract.item",
-		"fragment":        "fragments.fragment",
-		"frag":            "fragments.fragment",
-	}
-	if prefix, rest, ok := strings.Cut(rawRef, ":"); ok && rest != "" {
-		if k, mapped := prefixMap[prefix]; mapped {
-			if k == "tesseract.item" && strings.Contains(rest, "#") {
-				return "tesseract.key", rest
-			}
-			if k == "tracker.list" && hintKind == "tracker.item" {
-				return "tracker.item", rest
-			}
-			return k, rest
-		}
+	if prefix, id, ok := strings.Cut(rawRef, ":"); ok && id != "" {
 		if _, exists := a.refs[prefix]; exists {
-			return prefix, rest
-		}
-		// Bare registry canonical id like "project:surface" when hint is registry.record.
-		if hintKind == "registry.record" || hintKind == "registry" {
-			return "registry.record", rawRef
+			return prefix, id
 		}
 	}
-	for _, tp := range []struct{ p, k string }{
-		{"CW-", "torque.task"},
-		{"EP-", "torque.epic"},
-		{"PRJ-", "torque.project"},
-		{"SP-", "torque.sprint"},
-		{"PL-", "torque.plan"},
-	} {
-		if strings.HasPrefix(rawRef, tp.p) {
-			return tp.k, rawRef
+	if r := a.refs[hintKind]; r != nil && r.Parse != nil {
+		if id, ok := r.Parse(rawRef, hintKind); ok && id != "" {
+			return hintKind, id
 		}
+	}
+	kind, id := "", ""
+	for k, r := range a.refs {
+		if r.Parse == nil {
+			continue
+		}
+		if parsed, ok := r.Parse(rawRef, hintKind); ok && parsed != "" {
+			if kind != "" {
+				return hintKind, rawRef
+			}
+			kind, id = k, parsed
+		}
+	}
+	if kind != "" {
+		return kind, id
 	}
 	if hintKind != "" {
-		if k, mapped := prefixMap[hintKind]; mapped {
-			return k, rawRef
-		}
-		if _, exists := a.refs[hintKind]; exists {
-			return hintKind, rawRef
-		}
+		return hintKind, rawRef
 	}
 	for k, r := range a.refs {
 		if r.ID != nil && r.ID.MatchString(rawRef) {
-			return k, rawRef
+			if kind != "" {
+				return hintKind, rawRef
+			}
+			kind = k
 		}
+	}
+	if kind != "" {
+		return kind, rawRef
 	}
 	return hintKind, rawRef
 }
@@ -1078,4 +1044,39 @@ func (a *App) enrichApprovalCard(c module.Card) module.Card {
 		c.Payload = raw
 	}
 	return c
+}
+
+// entityCardSchema advertises the selected modules' entity aliases alongside core kinds.
+// It also handles card_ask's nested questions schema.
+func (a *App) entityCardSchema(raw string) json.RawMessage {
+	var root map[string]any
+	if err := json.Unmarshal([]byte(raw), &root); err != nil {
+		panic(err)
+	}
+	var visit func(map[string]any)
+	visit = func(obj map[string]any) {
+		for key, value := range obj {
+			child, ok := value.(map[string]any)
+			if !ok {
+				continue
+			}
+			if key == "kind" {
+				if values, ok := child["enum"].([]any); ok {
+					for _, h := range a.mods {
+						for _, kind := range h.man.EntityCards {
+							values = append(values, kind)
+						}
+					}
+					child["enum"] = values
+				}
+			}
+			visit(child)
+		}
+	}
+	visit(root)
+	out, err := json.Marshal(root)
+	if err != nil {
+		panic(err)
+	}
+	return out
 }

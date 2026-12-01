@@ -43,7 +43,8 @@ var allowed = tetherlink.Allowed{
 
 func (m *mod) Manifest() module.Manifest {
 	return module.Manifest{
-		ID: "work", Title: "Work", Version: "0.1.0",
+		EntityCards: []string{"work.item"},
+		ID:          "work", Title: "Work", Version: "0.1.0",
 		About: "The Work engine under Planner, Content and Writer: workspaces of typed items, links and saved views, kept in Caster (work/v1).",
 		Views: []module.View{
 			appView(viewID, "planner", "Planner", "target"),

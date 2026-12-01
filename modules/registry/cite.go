@@ -28,7 +28,8 @@ const (
 
 func (m *mod) refs() []module.RefKind {
 	return []module.RefKind{{
-		Kind: citeKind, Label: "Registry record", ID: idRe,
+		Parse: module.RefPrefixes("registry"),
+		Kind:  citeKind, Label: "Registry record", ID: idRe,
 		Ready: func(context.Context, module.Host) bool { return m.ready() },
 		Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 			return m.resolve(ctx, ids)
