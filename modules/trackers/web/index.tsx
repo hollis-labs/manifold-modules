@@ -1,5 +1,5 @@
-import { TrackersWorkbench } from "../../../web/src/desk/TrackersWorkbench"
-import type { ModuleWeb } from "../../../web/src/sdk"
+import type { ModuleWeb } from "@hollis-labs/surface-page/sdk"
+import { TrackersWorkbench } from "./TrackersWorkbench"
 
 export const web: ModuleWeb = {
   views: {

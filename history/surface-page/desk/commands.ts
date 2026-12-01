@@ -4,7 +4,6 @@ import { agentSession } from "../agent"
 import { cardById, isClaimed, lateOpen } from "../cards/store"
 import { call } from "../sdk/runtime"
 import { type AttendItem, firstItem } from "./attention"
-import { toggleDropPad } from "./DropPadOverlay"
 import { act, type CommandDef } from "./store"
 
 export interface UI {
@@ -12,7 +11,6 @@ export interface UI {
   toggleAgent(open?: boolean): void
   toggleMenu(): void
   toggleBar(): void
-  toggleDropPad?(open?: boolean): void
 }
 
 export const clientCommands: CommandDef[] = [
@@ -51,15 +49,6 @@ export const clientCommands: CommandDef[] = [
     section: "System",
     keys: "cmd+.",
     keywords: "attention waiting unseen needs answer next",
-    module: "surface",
-    server: false,
-  },
-  {
-    id: "droppad.toggle",
-    title: "Show or hide the Drop Pad",
-    section: "System",
-    keys: "ctrl+alt+d",
-    keywords: "droppad drop pad scratch files references shelf puck",
     module: "surface",
     server: false,
   },
@@ -121,10 +110,6 @@ export function runClient(id: string, ui: UI, args?: Record<string, unknown>): P
       return call<{ items: AttendItem[] }>("GET", "/api/attend").then((a) =>
         jumpTo(firstItem({ items: a.items ?? [], counts: {} }), ui),
       )
-    case "droppad.toggle":
-      if (ui.toggleDropPad) ui.toggleDropPad(typeof args?.open === "boolean" ? args.open : undefined)
-      else toggleDropPad(typeof args?.open === "boolean" ? args.open : undefined)
-      return Promise.resolve(null)
   }
   return undefined
 }

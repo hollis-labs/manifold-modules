@@ -195,3 +195,26 @@ func TestDropPadStagingAndSafeFileExecution(t *testing.T) {
 		t.Fatalf("expected 404 after delete, got %d", code)
 	}
 }
+
+// Commands keep their public spelling and transport optional show/hide arguments on the bus.
+// The desktop contribution owns visibility; invoking the command does not mutate pad data.
+func TestDropPadToggleCommand(t *testing.T) {
+	m := &mod{}
+	h := moduletest.Start(t, m)
+	for _, args := range []map[string]any{nil, {"open": true}, {"open": false}} {
+		if _, err := h.RunCommand(context.Background(), "droppad.toggle", args); err != nil {
+			t.Fatal(err)
+		}
+		ev := h.Bus.Published[len(h.Bus.Published)-1]
+		if ev.Topic != "align.droppad.toggle" {
+			t.Fatalf("toggle topic: %s", ev.Topic)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(ev.Data, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["open"] != args["open"] {
+			t.Fatalf("toggle arguments: got %v, want %v", got, args)
+		}
+	}
+}

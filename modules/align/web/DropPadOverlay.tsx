@@ -16,8 +16,24 @@
  *   a 13px tab; open, 108px with concentric rings, crosshair, centre bullseye, and caption;
  *   top-edge shadow from the pad above it.
  */
+
+import {
+  attachAgentContext,
+  type Desk,
+  detectCiteRefs,
+  formatObjectRef,
+  Icon,
+  citeIcon as iconFor,
+  type ModuleAPI,
+  ObjectActionsMenu,
+  openCite,
+  registerObjectAction,
+  showObjectActionToast,
+  useEvent,
+} from "@hollis-labs/surface-page/sdk"
 import { type DragEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
+import { BarButton } from "@/components/ui/bar-button"
 import { Button } from "@/components/ui/button"
 import { DockHandle } from "@/components/ui/dock-handle"
 import { DropZone } from "@/components/ui/drop-zone"
@@ -31,13 +47,6 @@ import {
 import { IconButton } from "@/components/ui/icon-button"
 import { Input } from "@/components/ui/input"
 import { Item } from "@/components/ui/item"
-import { detectRefs } from "../cite/core/index"
-import { openCite, registry } from "../cite/store"
-import { iconFor } from "../cite/ui"
-import { Icon, useEvent } from "../sdk"
-import { attachAgentContext } from "../sdk/objectActions"
-import { call } from "../sdk/runtime"
-import { BarButton } from "./BarButton"
 import {
   applyDropPadShowHideToggle,
   clampOpenPadPos,
@@ -49,8 +58,6 @@ import {
   PUCK_OFFSET,
   parseDropPadPlace,
 } from "./droppad-place"
-import { ObjectActionsMenu, showObjectActionToast } from "./ObjectActionsMenu"
-import { desk } from "./store"
 
 export type { DropPadDock, DropPadPlace }
 
@@ -198,7 +205,7 @@ function extractDroppedItemsFromDataTransfer(dt: DataTransfer) {
       })
       return out
     }
-    const detected = detectRefs(compact, registry)
+    const detected = detectCiteRefs(compact)
     if (detected.length === 1 && detected[0]?.start === 0 && detected[0]?.end === compact.length) {
       const hit = detected[0]
       const isFile = hit.kind === "path" || hit.kind === "path.relative"
@@ -206,7 +213,7 @@ function extractDroppedItemsFromDataTransfer(dt: DataTransfer) {
         kind: isFile ? "file" : "ref",
         ref_or_path: compact,
         label: compact,
-        sub: registry.get(hit.kind)?.label ?? hit.kind,
+        sub: hit.label,
         citeKind: hit.kind,
       })
       return out
@@ -251,7 +258,7 @@ function ItemKindIcon({ item }: { item: ServerDropPadItem }) {
   }
   // Resolve the cite kind for a reference so it uses the same icon as its cite chip.
   const detectedKind =
-    metaKind || detectRefs(item.ref_or_path, registry)[0]?.kind || detectRefs(item.label, registry)[0]?.kind || ""
+    metaKind || detectCiteRefs(item.ref_or_path)[0]?.kind || detectCiteRefs(item.label)[0]?.kind || ""
   if (detectedKind) {
     const LucideCmp = iconFor(detectedKind)
     return <LucideCmp size={14} className="shrink-0 text-chart-2" />
@@ -294,6 +301,7 @@ export function DropPadBarButton({ status }: { status: DropPadStatus }) {
       window.removeEventListener("dragstart", onStart)
       window.removeEventListener("dragend", onEnd)
       window.removeEventListener("drop", onEnd)
+      if (hoverTimer.current) clearTimeout(hoverTimer.current)
     }
   }, [])
 
@@ -309,10 +317,10 @@ export function DropPadBarButton({ status }: { status: DropPadStatus }) {
 
   return (
     <BarButton
-      icon="folder-down"
+      icon={<Icon name="folder-down" size={14} />}
       label={status.showing ? "Hide Drop Pad" : showCount ? `Show Drop Pad (${status.count} items)` : "Show Drop Pad"}
-      tip="Drop Pad"
-      keys="⌃⌥D"
+      title="Drop Pad"
+      shortcut="⌃⌥D"
       on={status.showing || hotTarget}
       pressed={status.showing}
       data-slot="droppad-bar-button"
@@ -369,13 +377,30 @@ export function DropPadBarButton({ status }: { status: DropPadStatus }) {
 
 export function DropPadOverlay({
   narrow = false,
+  api,
+  desk,
+  canvas,
   onDockStripChange,
   onStatusChange,
 }: {
   narrow?: boolean
+  api: ModuleAPI
+  desk: Desk
+  canvas: HTMLElement
   onDockStripChange?: (dock: DropPadDock) => void
   onStatusChange?: (status: DropPadStatus) => void
 }) {
+  // A fresh token per committed mount/API binding; StrictMode replay never revives
+  // work started by a departed instance. Already-issued HTTP writes may finish.
+  const lifetime = useRef({ active: false, api })
+  useLayoutEffect(() => {
+    const scope = { active: true, api }
+    lifetime.current = scope
+    return () => {
+      scope.active = false
+    }
+  }, [api])
+  const pendingAdds = useRef<Promise<void>>(Promise.resolve())
   const [place, setPlaceState] = useState<DropPadPlace>(loadDropPadPlace)
   const updatePlace = useCallback((updater: (prev: DropPadPlace) => DropPadPlace) => {
     setPlaceState((prev) => {
@@ -386,6 +411,10 @@ export function DropPadOverlay({
   }, [])
 
   const [pads, setPads] = useState<ServerDropPad[]>([FALLBACK_PAD])
+  const padsRef = useRef(pads)
+  useLayoutEffect(() => {
+    padsRef.current = pads
+  }, [pads])
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
   const [pageDragging, setPageDragging] = useState(false)
   const [dragOver, setDragOver] = useState(false)
@@ -401,6 +430,14 @@ export function DropPadOverlay({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const padRef = useRef<HTMLDivElement>(null)
   const hoverOpenTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancelMove = useRef<(() => void) | null>(null)
+  useEffect(
+    () => () => {
+      if (hoverOpenTimer.current) clearTimeout(hoverOpenTimer.current)
+      cancelMove.current?.()
+    },
+    [],
+  )
 
   // Measured bounds of the desk container and the rendered pad/puck so we can clamp the drawn
   // coordinates inside the desk without altering the saved anchor `place.pos`.
@@ -417,25 +454,30 @@ export function DropPadOverlay({
   })
 
   const refreshPads = useCallback(async () => {
+    const scope = lifetime.current
+    if (!scope.active) return
     try {
-      const res = await call<ServerDropPad[]>("GET", "/api/m/align/droppads")
+      const res = await api.get<ServerDropPad[]>("droppads")
+      if (!scope.active) return
       if (Array.isArray(res) && res.length > 0) {
         setPads(res)
       } else {
-        const created = await call<ServerDropPad>("POST", "/api/m/align/droppads", {
-          id: "dp_scratch",
-          title: "Scratch",
-          summary: "Shared drag-and-drop pad for files, references, links, and notes.",
-          mode: "collection",
-          operation: "reference",
-          items: [],
-        }).catch(() => FALLBACK_PAD)
-        setPads([created])
+        const created = await api
+          .post<ServerDropPad>("droppads", {
+            id: "dp_scratch",
+            title: "Scratch",
+            summary: "Shared drag-and-drop pad for files, references, links, and notes.",
+            mode: "collection",
+            operation: "reference",
+            items: [],
+          })
+          .catch(() => FALLBACK_PAD)
+        if (scope.active) setPads([created])
       }
     } catch {
-      // keep current pads if align module is not mounted
+      // Keep the current pad on a transient route failure.
     }
-  }, [])
+  }, [api])
 
   useEffect(() => {
     void refreshPads()
@@ -449,17 +491,21 @@ export function DropPadOverlay({
     () => pads.find((p) => p.id === place.activePadId) ?? pads[0] ?? FALLBACK_PAD,
     [pads, place.activePadId],
   )
+  const activePadRef = useRef(activePad)
+  useLayoutEffect(() => {
+    activePadRef.current = activePad
+  }, [activePad])
   const items = activePad.items ?? []
   const showing = !place.hidden
 
-  // Notify Desktop so a docked, open pad takes its own strip (Contract Rule 14).
+  // Let the contribution reserve its strip for a docked, open pad.
   // Hidden or minimised pads reserve no strip.
   useEffect(() => {
     const activeDock = !narrow && !place.hidden && place.open ? place.dock : null
     onDockStripChange?.(activeDock)
   }, [narrow, place.hidden, place.open, place.dock, onDockStripChange])
 
-  // Report live status to Desktop so the top bar button reflects showing state and item count.
+  // Report live status to the contribution's toolbar button.
   useEffect(() => {
     onStatusChange?.({
       hidden: place.hidden,
@@ -469,6 +515,8 @@ export function DropPadOverlay({
       title: activePad.title,
     })
   }, [place.hidden, place.open, items.length, activePad.title, onStatusChange])
+
+  useEvent<{ open?: boolean }>("align.droppad.toggle", ({ data }) => toggleDropPad(data?.open))
 
   // Listen to toggle command (`droppad.toggle` / Ctrl+Alt+D / top bar button).
   // If anything of the pad is showing (open or minimised), hide it all.
@@ -505,19 +553,28 @@ export function DropPadOverlay({
     })
   }, [pendingFocus, place.hidden, place.open])
 
-  const persistPadItems = useCallback(async (pad: ServerDropPad, nextItems: ServerDropPadItem[]) => {
-    try {
-      await call("PUT", `/api/m/align/droppads/${encodeURIComponent(pad.id)}`, { items: nextItems })
-      setPads((prev) => prev.map((p) => (p.id === pad.id ? { ...p, items: nextItems } : p)))
-      return true
-    } catch (error) {
-      showObjectActionToast(error instanceof Error ? error.message : "Could not save Drop Pad changes.")
-      return false
-    }
-  }, [])
+  const persistPadItems = useCallback(
+    async (pad: ServerDropPad, nextItems: ServerDropPadItem[]) => {
+      const scope = lifetime.current
+      if (!scope.active) return false
+      try {
+        await api.put(`droppads/${encodeURIComponent(pad.id)}`, { items: nextItems })
+        if (!scope.active) return false
+        if (activePadRef.current.id === pad.id) activePadRef.current = { ...pad, items: nextItems }
+        padsRef.current = padsRef.current.map((p) => (p.id === pad.id ? { ...p, items: nextItems } : p))
+        setPads((prev) => prev.map((p) => (p.id === pad.id ? { ...p, items: nextItems } : p)))
+        return true
+      } catch (error) {
+        if (!scope.active) return false
+        showObjectActionToast(error instanceof Error ? error.message : "Could not save Drop Pad changes.")
+        return false
+      }
+    },
+    [api],
+  )
 
   const addItemsToActivePad = useCallback(
-    async (
+    (
       incoming: {
         kind: "file" | "ref" | "link" | "note"
         ref_or_path: string
@@ -526,41 +583,109 @@ export function DropPadOverlay({
         by?: string
         citeKind?: string
       }[],
+      success?: (added: ServerDropPadItem[]) => string,
     ) => {
-      if (incoming.length === 0) return
-      const current = activePad.items ?? []
-      const added: ServerDropPadItem[] = []
-      for (const inc of incoming) {
-        if (current.some((i) => i.ref_or_path === inc.ref_or_path || i.label === inc.label)) {
-          showObjectActionToast(`Already in ${activePad.title}: ${inc.label}`)
-          continue
+      const scope = lifetime.current
+      const padId = activePadRef.current.id
+      const add = pendingAdds.current.then(async () => {
+        if (!scope.active || incoming.length === 0) return
+        const activePad = padsRef.current.find((pad) => pad.id === padId)
+        if (!activePad) return
+        const current = activePad.items ?? []
+        const added: ServerDropPadItem[] = []
+        for (const inc of incoming) {
+          if ([...current, ...added].some((i) => i.ref_or_path === inc.ref_or_path || i.label === inc.label)) {
+            showObjectActionToast(`Already in ${activePad.title}: ${inc.label}`)
+            continue
+          }
+          added.push({
+            id: `dpi_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            kind: inc.kind,
+            ref_or_path: inc.ref_or_path,
+            label: inc.label,
+            status: "staged",
+            metadata: {
+              ...(inc.sub ? { sub: inc.sub } : {}),
+              ...(inc.by ? { by: inc.by } : {}),
+              ...(inc.citeKind ? { citeKind: inc.citeKind } : {}),
+            },
+          })
         }
-        added.push({
-          id: `dpi_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          kind: inc.kind,
-          ref_or_path: inc.ref_or_path,
-          label: inc.label,
-          status: "staged",
-          metadata: {
-            ...(inc.sub ? { sub: inc.sub } : {}),
-            ...(inc.by ? { by: inc.by } : {}),
-            ...(inc.citeKind ? { citeKind: inc.citeKind } : {}),
-          },
-        })
-      }
-      if (added.length === 0) return
-      const nextItems = [...added, ...current]
-      if (!(await persistPadItems(activePad, nextItems))) return
-      showObjectActionToast(
-        added.length === 1
-          ? `Added ${added[0]?.label} to ${activePad.title}`
-          : `Added ${added.length} items to ${activePad.title}`,
-      )
+        if (added.length === 0) return
+        const nextItems = [...added, ...current]
+        const saved = await persistPadItems(activePad, nextItems)
+        if (!scope.active || !saved) return
+        showObjectActionToast(
+          success
+            ? success(added)
+            : added.length === 1
+              ? `Added ${added[0]?.label} to ${activePad.title}`
+              : `Added ${added.length} items to ${activePad.title}`,
+        )
+      })
+      pendingAdds.current = add.catch(() => {})
+      return add
     },
-    [activePad, persistPadItems],
+    [persistPadItems],
   )
 
-  // Listen to `surface:droppad-add` CustomEvent from Reference trays, ObjectActionsMenu, or the top bar drop target.
+  // Actions exist only while this implementation is mounted. Core placements know
+  // ObjectRefs and the action registry, never Align payloads or private events.
+  useEffect(() => {
+    const single = registerObjectAction({
+      id: "builtin.send-droppad", // Retain the existing public action ID.
+      label: "Send to Drop Pad",
+      icon: "folder-input",
+      group: "share",
+      order: 15,
+      quick: true,
+      when: (obj) => obj.kind !== "surface.reference-tray",
+      run: async (obj) => {
+        const ref = formatObjectRef(obj)
+        const path = obj.path || ref
+        const label = obj.title || obj.id
+        const rawKind = obj.kind === "files.file" || obj.kind === "path" ? "file" : "ref"
+        await addItemsToActivePad(
+          [
+            {
+              kind: rawKind === "file" ? "file" : /^https?:\/\//i.test(path) ? "link" : "ref",
+              ref_or_path: path,
+              label,
+              sub: label !== path ? path : rawKind,
+              citeKind: rawKind,
+            },
+          ],
+          () => `Added ${obj.title || ref} to Drop Pad`,
+        )
+      },
+    })
+    const tray = registerObjectAction({
+      id: "align.droppad.add-references",
+      label: "Add all to Drop Pad",
+      icon: "folder-plus",
+      when: (obj) => obj.kind === "surface.reference-tray" && Array.isArray(obj.meta?.refs),
+      run: async (obj) => {
+        const refs = (Array.isArray(obj.meta?.refs) ? obj.meta.refs : []).filter(
+          (ref): ref is string => typeof ref === "string",
+        )
+        await addItemsToActivePad(
+          refs.map((ref) => ({
+            kind: /^https?:\/\//i.test(ref) ? "link" : "ref",
+            ref_or_path: ref,
+            label: ref,
+            sub: "reference",
+          })),
+          (added) => `Added ${added.length} references to Drop Pad`,
+        )
+      },
+    })
+    return () => {
+      single()
+      tray()
+    }
+  }, [addItemsToActivePad])
+
+  // Private to Align: the toolbar drop target can forward extracted items here.
   useEffect(() => {
     const onAdd = (e: Event) => {
       const detail = (
@@ -647,7 +772,7 @@ export function DropPadOverlay({
     if (place.hidden || narrow) return
     const el = padRef.current
     if (!el) return
-    const parent = (el.offsetParent as HTMLElement | null) ?? document.documentElement
+    const parent = canvas
     const measure = () => {
       const pRect = parent.getBoundingClientRect()
       const eRect = el.getBoundingClientRect()
@@ -670,7 +795,7 @@ export function DropPadOverlay({
       ro.disconnect()
       window.removeEventListener("resize", measure)
     }
-  }, [place.hidden, place.open, narrow])
+  }, [place.hidden, place.open, narrow, canvas])
 
   const handleDrop = (e: DragEvent) => {
     if (e.dataTransfer.types.includes("application/x-surface-droppad-internal")) return
@@ -726,7 +851,7 @@ export function DropPadOverlay({
       .replace(/^_|_$/g, "")
       .slice(0, 24)}_${Date.now().toString(36).slice(-4)}`
     try {
-      const created = await call<ServerDropPad>("POST", "/api/m/align/droppads", {
+      const created = await api.post<ServerDropPad>("droppads", {
         id,
         title,
         summary: "Shared Drop Pad",
@@ -749,7 +874,7 @@ export function DropPadOverlay({
     const title = renamePadTitle.trim()
     if (!title) return
     try {
-      await call("PUT", `/api/m/align/droppads/${encodeURIComponent(activePad.id)}`, { title })
+      await api.put(`droppads/${encodeURIComponent(activePad.id)}`, { title })
       setPads((prev) => prev.map((p) => (p.id === activePad.id ? { ...p, title } : p)))
     } catch (error) {
       showObjectActionToast(error instanceof Error ? error.message : "Could not rename pad.")
@@ -768,7 +893,7 @@ export function DropPadOverlay({
     const stagedList = fileItems.length > 0 ? fileItems : items
     const propTitle = `${operation === "move" ? "Move" : "Copy"} ${stagedList.length} item(s) to ${targetDir}`
     try {
-      const created = await call<{ id: string }>("POST", "/api/m/align/proposals", {
+      const created = await api.post<{ id: string }>("proposals", {
         title: propTitle,
         summary: `Staged from Drop Pad "${activePad.title}": ${operation} ${stagedList.length} item(s) into ${targetDir}. Nothing runs until you approve.`,
         subtype: "triage",
@@ -814,7 +939,7 @@ export function DropPadOverlay({
     e.stopPropagation()
     const el = padRef.current
     if (!el) return
-    const parent = (el.offsetParent as HTMLElement | null) ?? document.documentElement
+    const parent = canvas
     const rect = el.getBoundingClientRect()
     const startX = e.clientX
     const startY = e.clientY
@@ -861,9 +986,14 @@ export function DropPadOverlay({
       }))
     }
 
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove)
       window.removeEventListener("pointerup", onUp)
+      window.removeEventListener("pointercancel", cleanup)
+      cancelMove.current = null
+    }
+    const onUp = () => {
+      cleanup()
       setSnapPreview(null)
       if (!moved) {
         if (isPuck) {
@@ -880,6 +1010,9 @@ export function DropPadOverlay({
       }
     }
 
+    cancelMove.current?.()
+    cancelMove.current = cleanup
+    window.addEventListener("pointercancel", cleanup)
     window.addEventListener("pointermove", onMove)
     window.addEventListener("pointerup", onUp)
   }

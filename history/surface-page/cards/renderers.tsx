@@ -22,7 +22,6 @@ import { CardNotice } from "@/components/ui/card-notice"
 import { CardPlan, type CardPlanStep } from "@/components/ui/card-plan"
 import { CardProgress } from "@/components/ui/card-progress"
 import { CardPrompt } from "@/components/ui/card-prompt"
-import { AlignProposalCardRenderer } from "../desk/AlignWorkbench"
 import { GenuiCard } from "../genui/card"
 import { EntityCardRenderer } from "./EntityCard"
 import { isLive, isStale, lateOpen, loadDraft, respond, type ServerCard, saveDraft } from "./store"
@@ -227,10 +226,6 @@ for (const kind of [
 ]) {
   registerCard(kind, "1", EntityCardRenderer)
 }
-
-// Visual strategy & alignment proposal cards (Architecture flow, Bucket triage, Phased timeline).
-registerCard("align", "1", AlignProposalCardRenderer)
-registerCard("proposal", "1", AlignProposalCardRenderer)
 
 /** A renderer that throws takes down its own card, not what is around it. */
 class Boundary extends Component<{ card: ServerCard; children: ReactNode }, { error: Error | null }> {

@@ -1,5 +1,5 @@
 /**
- * Native Trackers Workbench (`web/src/desk/TrackersWorkbench.tsx`).
+ * Native Trackers Workbench (`modules/trackers/web/TrackersWorkbench.tsx`).
  *
  * Categorized native tracker for related groups of tasks, topics, initiatives, and checklists
  * that the user and agent work through together:
@@ -9,6 +9,8 @@
  * - Supports arbitrary `metadata` and `extras` JSON objects for the agent to attach and read
  *   structured context on any tracker or item, tucked behind a clean inspector toggle.
  */
+
+import { CiteText, ObjectActionsMenu, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
 import {
   BracesIcon,
   CheckCircle2Icon,
@@ -40,9 +42,6 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ViewHeader } from "@/components/ui/view-header"
-import { CiteText } from "../cite/ui"
-import { ObjectActionsMenu, useEvent, type ViewProps } from "../sdk"
-import { call } from "../sdk/runtime"
 
 export type TrackerLifecycle = "active" | "paused" | "completed" | "archived"
 export type TrackerItemStatus = "todo" | "in_progress" | "blocked" | "review" | "done" | "parked"
@@ -294,7 +293,7 @@ function statusMeta(s: TrackerItemStatus) {
 }
 
 export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
-  const isLive = Boolean(props.win || props.api)
+  const isLive = Boolean(props.api)
   const [lists, setLists] = useState<TrackerList[]>(() => (isLive ? [] : SEED_TRACKERS))
   const [items, setItems] = useState<TrackerItem[]>(() => (isLive ? [] : SEED_ITEMS))
   const [loading, setLoading] = useState<boolean>(isLive)
@@ -328,12 +327,12 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
   }, [])
 
   const loadData = useCallback(async () => {
-    if (!isLive) return
+    if (!props.api) return
     setError("")
     try {
       const [fetchedLists, fetchedItems] = await Promise.all([
-        props.api ? props.api.get<TrackerList[]>("lists") : call<TrackerList[]>("GET", "/api/m/trackers/lists"),
-        props.api ? props.api.get<TrackerItem[]>("items") : call<TrackerItem[]>("GET", "/api/m/trackers/items"),
+        props.api.get<TrackerList[]>("lists"),
+        props.api.get<TrackerItem[]>("items"),
       ])
       const nextLists = Array.isArray(fetchedLists) ? fetchedLists : []
       const nextItems = Array.isArray(fetchedItems) ? fetchedItems : []
@@ -350,14 +349,14 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
     } finally {
       setLoading(false)
     }
-  }, [isLive, props.api])
+  }, [props.api])
 
   useEffect(() => {
     void loadData()
   }, [loadData])
 
   useEvent("trackers.changed", () => {
-    if (isLive) void loadData()
+    if (props.api) void loadData()
   })
 
   // Honour window args (tracker/id and item/item_id) when opened or updated.
@@ -447,7 +446,7 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
     if (inspectedItem?.id === id && patched) {
       setInspectedItem(patched)
     }
-    if (isLive && patched) {
+    if (props.api && patched) {
       const body = {
         tracker_id: patched.tracker_id,
         title: patched.title,
@@ -460,11 +459,9 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
         metadata: patched.metadata,
         extras: patched.extras,
       }
-      void (
-        props.api
-          ? props.api.put<TrackerItem>(`items/${encodeURIComponent(id)}`, body)
-          : call<TrackerItem>("PUT", `/api/m/trackers/items/${encodeURIComponent(id)}`, body)
-      ).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to update tracker item."))
+      void props.api
+        .put<TrackerItem>(`items/${encodeURIComponent(id)}`, body)
+        .catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to update tracker item."))
     }
   }
 
@@ -474,7 +471,7 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
     const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-")
     const category = newTrackerCat.trim() || "General"
     setNewTrackerTitle("")
-    if (!isLive) {
+    if (!props.api) {
       const trk: TrackerList = {
         id: `trk-${Date.now()}`,
         slug,
@@ -500,9 +497,7 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
         tags: [slug],
         lifecycle: "active",
       }
-      const created = props.api
-        ? await props.api.post<TrackerList>("lists", payload)
-        : await call<TrackerList>("POST", "/api/m/trackers/lists", payload)
+      const created = await props.api.post<TrackerList>("lists", payload)
       setLists((prev) => [created, ...prev.filter((l) => l.id !== created.id)])
       setSelectedTrackerId(created.id)
     } catch (err) {
@@ -521,7 +516,7 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
     const category = newItemCat.trim() || "General"
     setNewItemTitle("")
     setNewItemTags("")
-    if (!isLive) {
+    if (!props.api) {
       const it: TrackerItem = {
         id: `ti-${Date.now()}`,
         tracker_id: activeTracker.id,
@@ -547,9 +542,7 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
         tags,
         position: trackerItems.length + 1,
       }
-      const created = props.api
-        ? await props.api.post<TrackerItem>("items", payload)
-        : await call<TrackerItem>("POST", "/api/m/trackers/items", payload)
+      const created = await props.api.post<TrackerItem>("items", payload)
       setItems((prev) => [...prev.filter((x) => x.id !== created.id), created])
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add tracker item.")
@@ -568,12 +561,10 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
       if (!yes) return
       setItems((prev) => prev.filter((x) => x.id !== item.id))
       if (inspectedItem?.id === item.id) setInspectedItem(null)
-      if (isLive) {
-        void (
-          props.api
-            ? props.api.del(`items/${encodeURIComponent(item.id)}`)
-            : call("DELETE", `/api/m/trackers/items/${encodeURIComponent(item.id)}`)
-        ).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to delete tracker item."))
+      if (props.api) {
+        void props.api
+          .del(`items/${encodeURIComponent(item.id)}`)
+          .catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to delete tracker item."))
       }
     })
   }

@@ -310,10 +310,23 @@ export async function submitObjectMark(ref: string, body: string): Promise<void>
  * Returns an unregister callback.
  */
 export function registerObjectAction(action: ObjectActionDef): () => void {
-  customActions.set(action.id, action)
+  // Each registration has its own identity, including re-registering the same def.
+  // Retained callbacks and old disposers must not act on a replacement registration.
+  const current = () => customActions.get(action.id) === registered
+  const registered: ObjectActionDef = {
+    ...action,
+    run: action.run ? (obj, ctx) => (current() ? action.run?.(obj, ctx) : undefined) : undefined,
+    children: action.children?.map((child) => ({
+      ...child,
+      run: (obj, ctx) => (current() ? child.run(obj, ctx) : undefined),
+    })),
+  }
+  customActions.set(action.id, registered)
   emit()
   return () => {
-    if (customActions.delete(action.id)) emit()
+    if (!current()) return
+    customActions.delete(action.id)
+    emit()
   }
 }
 
@@ -464,28 +477,6 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
       run: async (_, ctx) => {
         await attachAgentContext([{ ref, title: obj.title || obj.id }])
         ctx.notify(`Added ${ref} to agent context`)
-      },
-    },
-    {
-      id: "builtin.send-droppad",
-      label: "Send to Drop Pad",
-      icon: "folder-input",
-      group: "share",
-      order: 15,
-      quick: true,
-      run: async (_, ctx) => {
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(
-            new CustomEvent("surface:droppad-add", {
-              detail: {
-                kind: obj.kind === "files.file" || obj.kind === "path" ? "file" : "ref",
-                ref_or_path: obj.path || ref,
-                label: obj.title || obj.id,
-              },
-            }),
-          )
-        }
-        ctx.notify(`Added ${obj.title || ref} to Drop Pad`)
       },
     },
     {
@@ -703,15 +694,15 @@ export async function planPublish(obj: ObjectRef, run: boolean): Promise<Publish
 }
 
 /** Resolve all applicable actions (built-in + module-registered) for `obj`, sorted by group and order. */
-export function getObjectActions(obj: ObjectRef): ObjectActionDef[] {
-  const all = [...builtinActions(obj), ...customActions.values()]
+export function getObjectActions(obj: ObjectRef, options: { excludeBuiltins?: boolean } = {}): ObjectActionDef[] {
+  const all = [...(options.excludeBuiltins ? [] : builtinActions(obj)), ...customActions.values()]
   return all.filter((a) => (a.when ? a.when(obj) : true)).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
 }
 
 /** Reactive hook returning the actions for `obj`, updating whenever actions or pin/bookmark states change. */
-export function useObjectActions(obj: ObjectRef): ObjectActionDef[] {
+export function useObjectActions(obj: ObjectRef, options: { excludeBuiltins?: boolean } = {}): ObjectActionDef[] {
   useSyncExternalStore(subscribe, () => version)
-  return getObjectActions(obj)
+  return getObjectActions(obj, options)
 }
 
 export function createObjectActionContext(notify: (msg: string) => void = () => {}): ObjectActionContext {

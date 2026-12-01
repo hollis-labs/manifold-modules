@@ -10,7 +10,6 @@ import { CardPlan } from "@/components/ui/card-plan"
 import { CardProgress } from "@/components/ui/card-progress"
 import { CardPrompt } from "@/components/ui/card-prompt"
 import { ModuleEntityCardBody } from "../cards/EntityCard"
-import { AlignProposalCardRenderer } from "../desk/AlignWorkbench"
 import { Approval } from "./approval"
 import { Section, Specimen } from "./Specimen"
 
@@ -69,7 +68,7 @@ export function Cards() {
   return (
     <>
       <Section
-        title="Module Entity Cards & Visual Alignment Proposal Cards"
+        title="Module Entity Cards"
         about="Agents can embed live domain cards from Ops (Kanban workstreams, Agent sessions, Fleet hosts), Registry records, Native Trackers, and Visual Alignment Proposals directly in chat or the Cards drawer."
       >
         <Specimen id="cards/entity-workstream" label="Ops Kanban Workstream Card (ops.workstream)">
@@ -144,34 +143,6 @@ export function Cards() {
                 summary: "Co-editable architecture lanes, drag-and-drop triage buckets, and phased timeline itinerary.",
                 tags: ["alignment", "drop-pad", "ux"],
               }}
-            />
-          </div>
-        </Specimen>
-        <Specimen id="cards/align-proposal" label="Visual Alignment Proposal Card in Chat (kind='align')" wide>
-          <div className="w-full">
-            <AlignProposalCardRenderer
-              card={{
-                id: "card-align-demo-1",
-                kind: "align",
-                version: "1",
-                title: "Proposal: Surface Visual Alignment & Drop Pad Architecture",
-                status: "pending",
-                payload: {
-                  proposal_id: "prop-arch-01",
-                  mode: "architecture",
-                  question:
-                    "Review or adjust the 3-lane architecture flow in the Alignment Workbench, then approve to save as a citeable reference.",
-                  summary:
-                    "Adds Visual Alignment Proposals, Drop Pad file/ref collections, and Native Trackers with arbitrary agent metadata/extras JSON.",
-                  nodes: [
-                    { id: "n1", label: "Entity Card Renderer", lane: "Frontend", delta: "added" },
-                    { id: "n2", label: "Align & Drop Pad Workbench", lane: "Frontend", delta: "added" },
-                    { id: "n3", label: "Cite & Card Store", lane: "Backend", delta: "modified" },
-                    { id: "n4", label: "Trackers SQLite Store", lane: "Data & Storage", delta: "added" },
-                  ],
-                },
-              }}
-              respond={async () => {}}
             />
           </div>
         </Specimen>

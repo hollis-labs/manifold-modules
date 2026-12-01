@@ -1,5 +1,77 @@
 {
   "files": {
+    "modules/align/web/AlignWorkbench.tsx": {
+      "arbitrary-style": {
+        "shadow-[0_0_6px_var(--color-primary)]": 1,
+        "shadow-[inset_2px_0_0_var(--color-primary)]": 2,
+        "shadow-[inset_2px_0_0_var(--color-success)]": 1
+      },
+      "component-restyle": {
+        "Badge:bg-primary/10": 1,
+        "Badge:bg-primary/15": 1,
+        "Badge:bg-success/10": 1,
+        "Badge:bg-success/15": 1,
+        "Badge:border-primary/40": 2,
+        "Badge:border-success/40": 2,
+        "Badge:text-muted-foreground": 1,
+        "Badge:text-primary": 2,
+        "Badge:text-success": 2,
+        "Button:bg-background/40": 1,
+        "Button:bg-primary/10": 1,
+        "Button:border-border/60": 1,
+        "Button:border-primary/50": 1,
+        "Button:h-auto": 1,
+        "Button:hover:border-border": 1,
+        "Button:shadow-[inset_2px_0_0_var(--color-primary)]": 1,
+        "Button:text-left": 1,
+        "Button:text-primary": 1,
+        "CardBody:text-foreground": 1
+      }
+    },
+    "modules/align/web/DropPadOverlay.tsx": {
+      "arbitrary-style": {
+        "rounded-[4px]": 1,
+        "rounded-[6px]": 2,
+        "rounded-b-[8px]": 1,
+        "rounded-r-[8px]": 1,
+        "rounded-t-[8px]": 1,
+        "shadow-[var(--glow)]": 2
+      },
+      "browser-storage": {
+        "localStorage": 2
+      },
+      "component-restyle": {
+        "Badge:bg-transparent": 1,
+        "Badge:border-border": 1,
+        "Badge:text-muted-foreground": 1,
+        "BarButton:bg-accent": 1,
+        "BarButton:border-primary/70": 1,
+        "BarButton:shadow-[var(--glow)]": 1,
+        "BarButton:text-primary": 1,
+        "Button:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_9%)]": 1,
+        "Button:border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))]": 1,
+        "Button:border-primary": 1,
+        "Button:hover:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_12%)]": 1,
+        "Button:hover:bg-accent": 3,
+        "Button:hover:text-foreground": 2,
+        "Button:shadow-[var(--glow)]": 1,
+        "Button:text-foreground": 2,
+        "Button:text-muted-foreground": 2,
+        "Button:text-primary": 1
+      },
+      "icon-name": {
+        "Button:icon": 1
+      },
+      "raw-variable": {
+        "bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_4%)]": 1,
+        "bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_7%)]": 1,
+        "bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_9%)]": 1,
+        "border-[color-mix(in_oklab,var(--p-accent)_70%,transparent)]": 1,
+        "border-[color-mix(in_oklab,var(--p-cyan)_30%,color-mix(in_oklab,var(--p-fg)_16%,var(--p-bg)))]": 1,
+        "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))]": 2,
+        "hover:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_12%)]": 1
+      }
+    },
     "modules/approvals/web/index.tsx": {
       "module-font": {
         "font-mono": 2
@@ -423,6 +495,19 @@
         "Button:icon": 2
       }
     },
+    "modules/trackers/web/TrackersWorkbench.tsx": {
+      "arbitrary-style": {
+        "shadow-[0_0_6px_var(--color-primary)]": 1
+      },
+      "component-restyle": {
+        "Badge:text-primary": 1,
+        "Button:size-5": 1,
+        "Input:pl-7": 1
+      },
+      "icon-name": {
+        "Button:icon": 1
+      }
+    },
     "modules/usage/web/intelligence.tsx": {
       "component-restyle": {
         "Badge:bg-chart-2/10": 2,
@@ -537,6 +622,62 @@
       },
       "module-font": {
         "font-mono": 10
+      }
+    },
+    "modules/workflows/web/samples.tsx": {
+      "arbitrary-type": {
+        "text-[10.5px]": 14,
+        "text-[10px]": 8,
+        "text-[11.5px]": 2,
+        "text-[11px]": 12
+      },
+      "component-restyle": {
+        "Badge:bg-chart-2/10": 4,
+        "Badge:bg-primary/15": 3,
+        "Badge:bg-success/10": 1,
+        "Badge:bg-success/15": 8,
+        "Badge:bg-warning/15": 4,
+        "Badge:border-chart-2/40": 4,
+        "Badge:border-primary/40": 3,
+        "Badge:border-success/40": 9,
+        "Badge:border-warning/40": 4,
+        "Badge:font-mono": 28,
+        "Badge:text-[10px]": 5,
+        "Badge:text-chart-2": 4,
+        "Badge:text-muted-foreground": 3,
+        "Badge:text-primary": 4,
+        "Badge:text-success": 9,
+        "Badge:text-warning": 4,
+        "Button:bg-background/60": 1,
+        "Button:bg-card": 3,
+        "Button:bg-card/50": 1,
+        "Button:bg-success/5": 1,
+        "Button:bg-warning/5": 1,
+        "Button:border-border/60": 1,
+        "Button:border-border/70": 1,
+        "Button:border-primary": 3,
+        "Button:border-success/35": 1,
+        "Button:border-warning/35": 1,
+        "Button:font-normal": 3,
+        "Button:h-6.5": 4,
+        "Button:h-auto": 3,
+        "Button:hover:border-border": 2,
+        "Button:hover:border-success/60": 1,
+        "Button:hover:border-warning/60": 1,
+        "Button:p-2": 1,
+        "Button:p-2.5": 2,
+        "Button:px-2.5": 4,
+        "Button:rounded-sm": 3,
+        "Button:text-left": 3,
+        "Button:text-xs": 4,
+        "Input:h-6.5": 1,
+        "Input:text-xs": 1
+      },
+      "module-font": {
+        "font-mono": 67
+      },
+      "raw-variable": {
+        "calc(var(--radius)": 1
       }
     }
   },
