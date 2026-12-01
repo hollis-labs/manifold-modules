@@ -81,7 +81,7 @@ func TestSurfaceCardReview(t *testing.T) {
 	nested := reviewItemsFixture()
 	nested[1]["fields"] = map[string]any{"deep": map[string]any{"x": 1}}
 	for name, items := range map[string][]map[string]any{"none": nil, "repeated": dup, "nested field": nested} {
-		if _, err := surfaceCard(reviewGateCard(t, "elevated", items)); err == nil {
+		if _, serr := surfaceCard(reviewGateCard(t, "elevated", items)); serr == nil {
 			t.Errorf("%s: shown", name)
 		}
 	}
@@ -152,7 +152,7 @@ func TestReviewDecisions(t *testing.T) {
 		t.Fatalf("canceled: %+v %v %v", d, ok, err)
 	}
 	// Expired: nothing.
-	if _, ok, err := decision(module.Card{Kind: kindReview, Status: "expired"}, sh); ok || err != nil {
+	if _, eok, eerr := decision(module.Card{Kind: kindReview, Status: "expired"}, sh); eok || eerr != nil {
 		t.Fatal("an expired review decided something")
 	}
 
@@ -172,12 +172,12 @@ func TestReviewDecisions(t *testing.T) {
 		"no items":         {Kind: kindReview, Status: "submitted", Outcome: &module.CardOutcome{Status: "submitted", Decisions: []module.CardDecision{{ItemID: "approval", Action: "approve"}}}},
 	}
 	for name, c := range invalid {
-		if d, ok, err := decision(c, sh); err == nil || ok {
-			t.Errorf("%s: accepted %+v", name, d)
+		if bad, bok, berr := decision(c, sh); berr == nil || bok {
+			t.Errorf("%s: accepted %+v", name, bad)
 		}
 	}
 	// Nothing kept for the approval: nothing is checked against the card's payload.
-	if _, _, err := decision(answer(item(a, "approved", nil), item(b, "approved", nil)), shownRow{}); err == nil {
+	if _, _, nerr := decision(answer(item(a, "approved", nil), item(b, "approved", nil)), shownRow{}); nerr == nil {
 		t.Fatal("a review with nothing kept was decided")
 	}
 }
