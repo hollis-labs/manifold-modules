@@ -34,6 +34,9 @@ var coreSettings = []module.Setting{
 	{Key: "this_machine", Title: "This machine", About: "The name (or an alias) of the machine this app runs on, from the Cite config file's machines. Its files are read here; other machines' files through a Files remote place on that machine.", Type: module.SettingString, Default: ""},
 	{Key: "artifacts_token_file", Title: "Artifacts seat token file", About: "Path to a file holding this app's seat token for the artifacts service (art1_<seat>_<secret>). With it, a file can be published to the service from its actions menu. Empty: publishing is not offered.", Type: module.SettingString, Default: ""},
 	{Key: "objects_pinned", Title: "Pinned objects", About: "JSON list of pinned object references saved across the desk.", Type: module.SettingString, Default: "[]"},
+	// The person's own arrangement of the desk menu (Settings → Navigation), over the app's: groups
+	// and where each item goes. Stored here, not in the browser, so it follows them to another one.
+	{Key: "nav_config", Title: "Menu arrangement", About: "Your arrangement of the desk menu over the app's own: groups, and the group, order, title and visibility of each item. Set from Settings → Navigation & Menu; reset it there to go back to the app's menu.", Type: module.SettingObject, Default: map[string]any{}, Owner: true},
 	{Key: "objects_bookmarks", Title: "Bookmarked objects", About: "JSON list of bookmarked object references saved across the desk.", Type: module.SettingString, Default: "[]"},
 }
 
@@ -48,7 +51,6 @@ var coreViews = []module.View{
 	{ID: "surface.workflows", Title: "Workflows", Icon: "sparkles", Width: 980, Height: 740, Menu: true, Render: module.Component("surface/workflows")},
 	// Why the agent gets the context it gets: now, and turn by turn (the context trace).
 	{ID: "surface.context", Title: "Context", Icon: "scan-eye", Width: 1000, Height: 720, Menu: true, Render: module.Component("surface/context")},
-	// Every registry component in its variants and states, for design work and screenshots.
 	// A cited record (a Torque task, a Tesseract item, a fragment) read whole, for a reference
 	// whose module has no window of its own to show it in. Args: {kind, id}.
 	{ID: "surface.cite", Title: "Record", Icon: "quote", Width: 720, Height: 680, Multi: true, Bare: true, Render: module.Component("surface/cite"),
@@ -57,7 +59,10 @@ var coreViews = []module.View{
 			id, _ := w.Args["id"].(string)
 			return module.WindowContext{Kind: "record", Ref: "cite:" + kind + ":" + id, Extra: map[string]any{"kind": kind, "id": id}}, nil
 		}},
-	{ID: "surface.gallery", Title: "Components", Icon: "swatch-book", Width: 960, Height: 760, Menu: true, Render: module.Component("surface/gallery")},
+	// Every registry component in its variants and states, for design work and screenshots.
+	// Developer-only: in the menu and the palette only with surface.developer_mode on; it still opens by
+	// command and link.
+	{ID: "surface.gallery", Title: "Components", Icon: "swatch-book", Width: 960, Height: 760, Menu: true, DevOnly: true, Render: module.Component("surface/gallery")},
 }
 
 func schema(s string) json.RawMessage { return json.RawMessage(s) }
@@ -762,6 +767,14 @@ func (a *App) Catalog() Catalog {
 func (a *App) ownerSetting(full string) bool {
 	scope, key, ok := strings.Cut(full, ".")
 	if !ok {
+		return false
+	}
+	if scope == CoreScope {
+		for _, s := range coreSettings {
+			if s.Key == key {
+				return s.Owner
+			}
+		}
 		return false
 	}
 	for _, h := range a.mods {
