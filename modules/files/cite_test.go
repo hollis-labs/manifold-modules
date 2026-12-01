@@ -186,9 +186,18 @@ func TestAMachinePathIsReadOnItsMachineOnly(t *testing.T) {
 
 // fakeArtifacts answers like the artifacts service for paths under /data/shared.
 type fakeArtifacts struct {
-	machine string
-	down    bool
-	asked   []string
+	machine   string
+	down      bool
+	asked     []string
+	seat      string
+	published []module.Publish
+}
+
+func (f *fakeArtifacts) Seat() string { return f.seat }
+func (f *fakeArtifacts) Publish(_ context.Context, p module.Publish) (module.Published, error) {
+	f.published = append(f.published, p)
+	id := "seat/" + f.seat + "/2026-11-30-" + p.Slug
+	return module.Published{ID: id, Version: 1, URL: "https://artifacts.example/a/" + id + "/v1/", Size: int64(len(p.Body))}, nil
 }
 
 func (f *fakeArtifacts) URL() string     { return "https://artifacts.example" }

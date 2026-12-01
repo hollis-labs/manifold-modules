@@ -484,6 +484,7 @@ func fileEntity(name string, p Place, rel string, dir bool, size int64, mod time
 	}
 	e.Fields = append(e.Fields, module.RefField{Label: "Place", Value: p.Name}, module.RefField{Label: "Path", Value: rel, Mono: true})
 	if !dir {
+		e.Download = "/api/m/files/raw?" + url.Values{"place": {p.ID}, "path": {rel}, "download": {"1"}}.Encode()
 		e.Fields = append(e.Fields, module.RefField{Label: "Size", Value: humanSize(size)})
 	}
 	if !mod.IsZero() {

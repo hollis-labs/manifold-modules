@@ -26,8 +26,10 @@ export interface ObjectRef {
   subtitle?: string
   /** Optional external or raw download URL. */
   url?: string
-  /** Optional text/markdown body for download or forwarding. */
+  /** Optional text/markdown body for export or forwarding. */
   body?: string
+  /** Where the original bytes are, for a file: what Download gets. Absent: no Download. */
+  download?: string
   /** Optional file place & path when backed by Files. */
   place?: string
   path?: string
@@ -330,19 +332,27 @@ export function registerObjectAction(action: ObjectActionDef): () => void {
   }
 }
 
-/** Trigger a browser download for a referenceable object. */
+/** Where an object's original bytes are, if it has any: a file in Files, or a file's own link. */
+export function originalBytes(obj: ObjectRef): string | undefined {
+  if (obj.download) return obj.download
+  if (obj.place && obj.path)
+    return `/api/m/files/raw?place=${encodeURIComponent(obj.place)}&path=${encodeURIComponent(obj.path)}&download=1`
+  return undefined
+}
+
+/** Download: the original bytes, never a rendering of them. */
 function downloadObject(obj: ObjectRef) {
-  if (obj.place && obj.path) {
-    const a = document.createElement("a")
-    a.href = `/api/m/files/raw?place=${encodeURIComponent(obj.place)}&path=${encodeURIComponent(obj.path)}&download=1`
-    a.download = obj.path.split("/").pop() || obj.id
-    a.click()
-    return
-  }
-  if (obj.url && /^https?:\/\//i.test(obj.url)) {
-    window.open(obj.url, "_blank", "noopener")
-    return
-  }
+  const href = originalBytes(obj)
+  if (!href) return
+  const a = document.createElement("a")
+  a.href = href
+  a.download = (obj.path ?? obj.title ?? obj.id).split("/").pop() || obj.id
+  a.rel = "noopener"
+  a.click()
+}
+
+/** Export: what is shown of the object, as a Markdown file. Not the original bytes. */
+function exportObject(obj: ObjectRef) {
   const content =
     obj.body ||
     `# ${obj.title || obj.id}\n\nReference: ${formatObjectRef(obj)}\nKind: ${obj.kind}\nID: ${obj.id}\n${obj.subtitle ? `Summary: ${obj.subtitle}\n` : ""}`
@@ -359,6 +369,9 @@ function downloadObject(obj: ObjectRef) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+/** A reference to a file (a path, or an artifact): its id is a reference, not its contents. */
+const isFileRef = (obj: ObjectRef) => obj.kind === "path" || obj.kind === "artifact" || obj.kind === "files.file"
 
 /** Built-in default actions available on every referenceable object. */
 function builtinActions(obj: ObjectRef): ObjectActionDef[] {
@@ -392,7 +405,7 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
     // ---- Group 2: Copy (4 fixed meanings: Copy, Copy raw, Copy link, Copy id) ----
     {
       id: "builtin.copy-content",
-      label: "Copy",
+      label: isFileRef(obj) ? "Copy text" : "Copy",
       icon: "file-text",
       group: "copy",
       order: 10,
@@ -448,7 +461,8 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
     },
     {
       id: "builtin.copy-ref",
-      label: "Copy id",
+      // For a file the id is its reference (machine, path and cited lines), not the file.
+      label: isFileRef(obj) ? "Copy reference" : "Copy id",
       icon: "copy",
       group: "copy",
       order: 40,
@@ -629,12 +643,83 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
       icon: "download",
       group: "save",
       order: 20,
+      // Only what has original bytes: a file. Anything else is exported, not downloaded.
+      when: (o) => Boolean(originalBytes(o)),
       run: (_, ctx) => {
         downloadObject(obj)
-        ctx.notify("Downloaded")
+        ctx.notify("Downloading the file")
       },
     },
+    {
+      id: "builtin.export",
+      label: "Export as Markdown",
+      icon: "file-down",
+      group: "save",
+      order: 25,
+      run: (_, ctx) => {
+        exportObject(obj)
+        ctx.notify("Exported as Markdown")
+      },
+    },
+    {
+      id: "builtin.publish",
+      label: "Publish to artifacts…",
+      icon: "upload",
+      group: "save",
+      order: 30,
+      // A file Files reads (here or on a remote place), when the app can publish.
+      when: (o) =>
+        Boolean(o.place && o.path) &&
+        Boolean(getSetting("surface.artifacts_url")) &&
+        Boolean(getSetting("surface.artifacts_token_file")),
+      run: () => requestPublish({ obj }),
+    },
   ]
+}
+
+// ---- Publish to artifacts: the dialog that says exactly what is sent where, then sends it ----
+
+export interface PublishRequest {
+  obj: ObjectRef
+}
+
+let publishReq: PublishRequest | null = null
+const publishListeners = new Set<() => void>()
+
+export function requestPublish(req: PublishRequest | null) {
+  publishReq = req
+  for (const fn of publishListeners) fn()
+}
+
+export function usePublishRequest(): PublishRequest | null {
+  return useSyncExternalStore(
+    (fn) => {
+      publishListeners.add(fn)
+      return () => publishListeners.delete(fn)
+    },
+    () => publishReq,
+  )
+}
+
+/** What a publish would send and where (files.publish's dry run), and where it went. */
+export interface PublishPlan {
+  source: string
+  machine?: string
+  path: string
+  filename: string
+  size: number
+  service: string
+  seat: string
+  slug: string
+  artifact: string
+  published?: { id: string; version: number; url: string; latest_url?: string; size?: number }
+}
+
+export async function planPublish(obj: ObjectRef, run: boolean): Promise<PublishPlan> {
+  const out = await call<{ result: PublishPlan }>("POST", "/api/commands/files.publish", {
+    args: { place: obj.place, path: obj.path, dry_run: !run },
+  })
+  return out.result
 }
 
 /** Resolve all applicable actions (built-in + module-registered) for `obj`, sorted by group and order. */
