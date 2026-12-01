@@ -91,3 +91,21 @@ Run `go test -race ./modules/browser`. For the opt-in real-Chrome isolation/netw
 `SURFACE_TEST_CHROME=/path/to/chrome go test ./modules/browser -run TestSnapshotBrowserIsolation -v`.
 It uses a temporary profile and local fixture only, verifies the opaque frame and checks the
 network log for zero upstream requests even when hostile content is added after sanitization.
+
+## Desktop helpers
+
+The [version 1 shell bridge](../../docs/shell-bridge-v1.md) is detected in the
+app's top frame. Open a Browser window and choose **Open in browser helper**
+to start a native tab. The helper owns its tab data and logins. Native tab
+navigation stays in the helper after entry instead of reading tab URLs from
+desk state. Agent-opened Browser windows still use the public fetch policy.
+
+Use the Browser settings to pick an installed helper, prefer Chromium for
+specific origins or features, choose whether Linux uses the helper, and set
+the web fallback. If both helpers are available and the current host supports
+handoff, the Browser can open the preferred helper. The Linux window host has
+a tab strip in Surface that can focus and close its content windows.
+
+The bridge mock exercises tab lifecycle and events with
+`node --test modules/browser/web/*.test.ts`. Helper runtimes independently
+authorize and audit any request from a registered agent for a personal tab.

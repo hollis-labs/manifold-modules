@@ -24,6 +24,8 @@ import { Markdown } from "@/components/ui/markdown"
 import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { HelperView } from "./helper-view.tsx"
+import { detectShell, type HelperKind, helperPreference, type ShellHost, shellRequest } from "./shell-bridge.ts"
 import "./browser.css"
 
 interface Snapshot {
@@ -100,7 +102,103 @@ function Tip({ label, children }: { label: string; children: ReactElement }) {
   )
 }
 
-function BrowserView({ win, desk, api }: ViewProps) {
+function BrowserView(props: ViewProps) {
+  const preferred = useSetting<"auto" | HelperKind | "web">("browser.helper") ?? "auto"
+  const chromiumOrigins = useSetting<string>("browser.chromium_origins") ?? ""
+  const chromiumFeatures = useSetting<boolean>("browser.chromium_features") ?? false
+  const linux = useSetting<string>("browser.linux_browser") ?? "helper"
+  const fallback = useSetting<"frame" | "snapshot" | "reader">("browser.helper_fallback") ?? "frame"
+  const [host, setHost] = useState<ShellHost | null>(null)
+  const [selection, setSelection] = useState<{ host: ShellHost; url: string } | null>(null)
+  const url = typeof props.win.args.url === "string" ? props.win.args.url : ""
+  const preference = helperPreference(url, preferred, chromiumOrigins, chromiumFeatures)
+  const handoffChoices = host?.description.operations.includes("handoff") ? host.description.handoff : []
+  const handoff =
+    preference === "auto"
+      ? handoffChoices.includes("chromium")
+        ? "chromium"
+        : undefined
+      : preference === "web"
+        ? undefined
+        : preference
+  const eligible =
+    host &&
+    !props.win.args.public_only &&
+    preference !== "web" &&
+    (host.description.platform !== "linux" || linux !== "web")
+  const useHost = eligible && (!handoff || handoff === host.description.kind)
+  const canHandoff = eligible && handoff && handoff !== host.description.kind && handoffChoices.includes(handoff)
+  const [helperError, setHelperError] = useState("")
+
+  useEffect(() => {
+    let live = true
+    void detectShell(window)
+      .then((value) => {
+        if (live) setHost(value)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
+
+  if (selection) {
+    return (
+      <HelperView
+        host={selection.host}
+        initialUrl={selection.url}
+        chromiumOrigins={chromiumOrigins}
+        api={props.api}
+        leave={() => setSelection(null)}
+      />
+    )
+  }
+
+  return (
+    <WebBrowserView
+      {...props}
+      fallback={fallback}
+      helperError={helperError}
+      openHelper={
+        useHost
+          ? () => {
+              setHelperError("")
+              setSelection({ host, url })
+            }
+          : canHandoff
+            ? () => {
+                setHelperError("")
+                void shellRequest(host, "handoff", undefined, { kind: handoff, url }).catch((error: Error) => {
+                  setHelperError(error.message)
+                })
+              }
+            : undefined
+      }
+      helperLabel={
+        canHandoff
+          ? handoff === "chromium"
+            ? "Open in Chromium helper"
+            : "Open in OS helper"
+          : "Open in browser helper"
+      }
+    />
+  )
+}
+
+function WebBrowserView({
+  win,
+  desk,
+  api,
+  fallback,
+  openHelper,
+  helperLabel,
+  helperError,
+}: ViewProps & {
+  fallback: "frame" | "snapshot" | "reader"
+  openHelper?: () => void
+  helperLabel: string
+  helperError: string
+}) {
   const home = useSetting<string>("browser.home") ?? "https://duckduckgo.com/"
   const readerDefault = useSetting<boolean>("browser.reader") ?? false
   const url = typeof win.args.url === "string" ? win.args.url : ""
@@ -113,8 +211,10 @@ function BrowserView({ win, desk, api }: ViewProps) {
   const [page, setPage] = useState<Page | null>(null)
   const [err, setErr] = useState("")
   const [loading, setLoading] = useState(false)
-  const [reader, setReader] = useState<boolean>(readerDefault)
-  const [snapshotMode, setSnapshotMode] = useState(false)
+  const [readerChoice, setReader] = useState<boolean>()
+  const reader = readerChoice ?? (readerDefault || fallback === "reader")
+  const [snapshotChoice, setSnapshotMode] = useState<boolean>()
+  const snapshotMode = snapshotChoice ?? fallback === "snapshot"
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [snapshotError, setSnapshotError] = useState("")
   const [snapshotLoading, setSnapshotLoading] = useState(false)
@@ -337,6 +437,11 @@ function BrowserView({ win, desk, api }: ViewProps) {
             <Globe />
           </Toggle>
         </Tip>
+        {openHelper && (
+          <Button variant="ghost" size="sm" onClick={openHelper}>
+            {helperLabel}
+          </Button>
+        )}
         {url && (
           <Tip label="Open in the system browser">
             <Button
@@ -357,7 +462,11 @@ function BrowserView({ win, desk, api }: ViewProps) {
           {snapshotError}
         </p>
       )}
-      {err && <div className="bg-destructive/10 px-3 py-1.5 text-xs text-destructive">{err}</div>}
+      {(err || helperError) && (
+        <div role="alert" className="bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+          {err || helperError}
+        </div>
+      )}
       <div ref={pageAnchor} className="min-h-0 flex-1">
         {!url && (
           <Empty>

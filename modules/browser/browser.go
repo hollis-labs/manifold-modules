@@ -66,6 +66,11 @@ func (m *mod) Manifest() module.Manifest {
 		Settings: []module.Setting{
 			{Key: "home", Title: "Home page", Type: module.SettingString, Default: "https://duckduckgo.com/"},
 			{Key: "reader", Title: "Open pages in reader mode", About: "Show pages as text and links, not in a frame.", Type: module.SettingBool, Default: false},
+			{Key: "helper", Title: "Default browser helper", Type: module.SettingEnum, Default: "auto", Options: []string{"auto", "os", "chromium", "web"}, Owner: true},
+			{Key: "chromium_origins", Title: "Sites to open in Chromium", About: "Comma-separated site origins.", Type: module.SettingString, Default: "", Owner: true},
+			{Key: "chromium_features", Title: "Prefer Chromium browser features", Type: module.SettingBool, Default: false, Owner: true},
+			{Key: "linux_browser", Title: "Browser presentation on Linux", Type: module.SettingEnum, Default: "helper", Options: []string{"helper", "web"}, Owner: true},
+			{Key: "helper_fallback", Title: "Fallback when a helper is unavailable", Type: module.SettingEnum, Default: "frame", Options: []string{"frame", "snapshot", "reader"}, Owner: true},
 		},
 		Slots: []module.Slot{{
 			Name: "browser", About: "reading and researching on the web: the page in front, searches, and keeping what matters",
