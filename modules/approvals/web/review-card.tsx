@@ -7,7 +7,7 @@
  * only the edits that differ from the proposed values. The module checks it against what it
  * kept from Gatecrasher before anything is sent (cards.go).
  */
-import type { CardProps } from "@hollis-labs/surface-page/sdk"
+import { type CardProps, Icon } from "@hollis-labs/surface-page/sdk"
 import { useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -146,63 +146,78 @@ function ItemRow({
   onNote: (note: string) => void
 }) {
   const [editing, setEditing] = useState(false)
+  const [details, setDetails] = useState(false)
   const edited = Object.keys(itemEdits(item, state).edits).length > 0
   const hasFields = Object.keys(item.fields).length > 0
+  const hasDetails = item.summary !== "" || item.facts.length > 0
   return (
-    <li className="flex flex-col gap-1.5 border-b border-border/50 py-2 last:border-b-0" data-item={item.id}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex flex-wrap items-center gap-1.5">
-            <span className="min-w-0 wrap-break-word type-chrome text-foreground">{item.title}</span>
-            {item.flags.map((f) => (
-              <Badge key={f} size="xs" tone="warning">
-                {f}
-              </Badge>
-            ))}
-            {open && state?.outcome && (
-              <Badge size="xs" tone={state.outcome === "approved" ? "success" : "destructive"}>
-                {state.outcome === "approved" ? "approve" : "reject"}
-              </Badge>
-            )}
-            {open && edited && state?.outcome === "approved" && (
-              <Badge size="xs" tone="info">
-                edited
-              </Badge>
-            )}
-          </span>
-          {item.summary && <span className="type-meta text-muted-foreground">{item.summary}</span>}
-        </div>
-        {open ? (
-          <div className="flex items-center gap-1.5">
-            {hasFields && (
-              <Button variant="ghost" size="xs" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
-                {editing ? "Done" : "Edit"}
-              </Button>
-            )}
-            <ToggleGroup
-              size="sm"
-              variant="outline"
-              spacing={0}
-              value={state?.outcome ? [state.outcome] : []}
-              disabled={disabled}
-              onValueChange={(v: string[]) => onOutcome((v[v.length - 1] as ItemOutcome | undefined) ?? undefined)}
-              aria-label={`Decision on ${item.title}`}
+    <li className="flex flex-col gap-1 border-b border-border/50 py-1.5 last:border-b-0" data-item={item.id}>
+      <div className="flex items-center gap-1.5">
+        <span className="flex min-w-0 flex-1 items-center gap-1">
+          {hasDetails ? (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-expanded={details}
+              aria-label={details ? `Hide the details of ${item.title}` : `Show the details of ${item.title}`}
+              onClick={() => setDetails((v) => !v)}
             >
-              <ToggleGroupItem value="approved">Approve</ToggleGroupItem>
-              <ToggleGroupItem value="denied">Reject</ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-        ) : decided?.outcome ? (
-          <Badge size="xs" tone={decided.outcome === "approved" ? "success" : "destructive"}>
-            {decided.outcome === "approved" ? (decided.edited ? "approved, edited" : "approved") : "rejected"}
-          </Badge>
-        ) : null}
+              <Icon name={details ? "chevron-down" : "chevron-right"} />
+            </Button>
+          ) : null}
+          <span className="min-w-0 truncate type-chrome text-foreground" title={item.title}>
+            {item.title}
+          </span>
+        </span>
+        {open && hasFields && (
+          <Button variant="ghost" size="xs" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
+            {editing ? "Done" : "Edit"}
+          </Button>
+        )}
+        {open && (
+          <ToggleGroup
+            size="sm"
+            variant="outline"
+            spacing={0}
+            value={state?.outcome ? [state.outcome] : []}
+            disabled={disabled}
+            onValueChange={(v: string[]) => onOutcome((v[v.length - 1] as ItemOutcome | undefined) ?? undefined)}
+            aria-label={`Decision on ${item.title}`}
+          >
+            <ToggleGroupItem value="approved">Approve</ToggleGroupItem>
+            <ToggleGroupItem value="denied">Reject</ToggleGroupItem>
+          </ToggleGroup>
+        )}
       </div>
-      {item.facts.length > 0 && (
-        <KeyValueStrip
-          density="compact"
-          items={item.facts.map((f, i) => ({ id: `${i}`, label: f.label, value: f.value }))}
-        />
+      {(item.flags.length > 0 || (open ? state?.outcome : decided?.outcome)) && (
+        <span className={`flex flex-wrap items-center gap-1 ${hasDetails ? "pl-7" : ""}`}>
+          {open && state?.outcome && (
+            <Badge size="xs" tone={state.outcome === "approved" ? "success" : "destructive"}>
+              {state.outcome === "approved" ? (edited ? "approve, edited" : "approve") : "reject"}
+            </Badge>
+          )}
+          {!open && decided?.outcome && (
+            <Badge size="xs" tone={decided.outcome === "approved" ? "success" : "destructive"}>
+              {decided.outcome === "approved" ? (decided.edited ? "approved, edited" : "approved") : "rejected"}
+            </Badge>
+          )}
+          {item.flags.map((f) => (
+            <Badge key={f} size="xs" tone="warning">
+              {f}
+            </Badge>
+          ))}
+        </span>
+      )}
+      {details && (
+        <div className="flex flex-col gap-1 pl-7">
+          {item.summary && <span className="type-meta text-muted-foreground">{item.summary}</span>}
+          {item.facts.length > 0 && (
+            <KeyValueStrip
+              density="compact"
+              items={item.facts.map((f, i) => ({ id: `${i}`, label: f.label, value: f.value }))}
+            />
+          )}
+        </div>
       )}
       {open && editing && hasFields && (
         <FieldEditor item={item} state={state} disabled={disabled} onRaw={onRaw} onNote={onNote} />
@@ -218,6 +233,8 @@ export function ReviewCard({ card, respond }: CardProps) {
   const [states, setStates] = useState<Record<string, ItemState>>({})
   const [flag, setFlag] = useState("")
   const [decidedFilter, setDecidedFilter] = useState<DecisionFilter>("all")
+  // The filters fold away by default, so a batch opens on its items.
+  const [filtering, setFiltering] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [typed, setTyped] = useState("")
   const state = cardState(card.status)
@@ -256,29 +273,16 @@ export function ReviewCard({ card, respond }: CardProps) {
     if (!assembled.ok) return
     void send({ status: "submitted", data: { items: assembled.items } })
   }
-  const notReady = !assembled.ok
-    ? assembled.undecided.length > 0
-      ? `${assembled.undecided.length} not decided yet`
-      : `Fix ${assembled.invalid.length === 1 ? "an edit" : `${assembled.invalid.length} edits`} that ${assembled.invalid.length === 1 ? "is" : "are"} not of the field's type`
+  const invalidCount = assembled.ok ? 0 : assembled.invalid.length
+  const invalidNote = invalidCount
+    ? ` · fix ${invalidCount === 1 ? "an edit" : `${invalidCount} edits`} not of the field's type`
     : ""
 
   return (
     <CardFrame
       title={card.title || "Review"}
       tone={open ? (level === "high" ? "danger" : level === "medium" ? "warning" : "default") : "default"}
-      meta={
-        <>
-          <RiskBadge size="xs" level={level} />
-          {tier && (
-            <Badge size="xs" variant="outline">
-              {tier}
-            </Badge>
-          )}
-          <Badge size="xs" variant="secondary">
-            {items.length} {items.length === 1 ? "item" : "items"}
-          </Badge>
-        </>
-      }
+      meta={<RiskBadge size="xs" level={level} />}
       data-slot="card-approvals-review"
       footer={
         <CardFoot
@@ -331,7 +335,25 @@ export function ReviewCard({ card, respond }: CardProps) {
             </div>
           ) : (
             <>
-              {notReady && <span className="type-meta text-muted-foreground">{notReady}</span>}
+              <span className="mr-auto type-meta text-muted-foreground">
+                {decidedCount} of {items.length} decided{invalidNote}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={() => setStates((s) => setAll(items, s, "approved"))}
+              >
+                Approve all
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={() => setStates((s) => setAll(items, s, "denied"))}
+              >
+                Reject all
+              </Button>
               <Button
                 size="sm"
                 variant={level === "high" && anyApproved ? "destructive" : "default"}
@@ -351,37 +373,25 @@ export function ReviewCard({ card, respond }: CardProps) {
         <KeyValueStrip
           density="compact"
           items={[
+            { id: "items", label: "Items", value: String(items.length) },
+            ...(tier ? [{ id: "tier", label: "Tier", value: tier }] : []),
             { id: "source", label: "Source", value: str(p.source) || "?" },
             { id: "kind", label: "Kind", value: str(p.kind) || "?" },
             { id: "by", label: "Requested by", value: str(p.requested_by) || "?" },
           ]}
         />
-        {open && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        {open && items.length >= FILTER_FROM && (
+          <div className="flex items-center justify-between gap-2">
             <span className="type-meta text-muted-foreground">
-              {decidedCount} of {items.length} decided
+              {shown.length === items.length ? `${items.length} items` : `${shown.length} of ${items.length} shown`}
             </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={disabled}
-                onClick={() => setStates((s) => setAll(items, s, "approved"))}
-              >
-                Approve all
-              </Button>
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={disabled}
-                onClick={() => setStates((s) => setAll(items, s, "denied"))}
-              >
-                Reject all
-              </Button>
-            </div>
+            <Button variant="ghost" size="xs" aria-expanded={filtering} onClick={() => setFiltering((v) => !v)}>
+              <Icon name="list-filter" />
+              {filtering ? "Hide filters" : "Filter"}
+            </Button>
           </div>
         )}
-        {open && items.length >= FILTER_FROM && (
+        {open && filtering && items.length >= FILTER_FROM && (
           <div className="flex flex-col gap-1.5" data-slot="review-filters">
             <ToggleGroup
               size="sm"
