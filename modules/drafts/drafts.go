@@ -47,6 +47,15 @@ func (m *mod) Manifest() module.Manifest {
 			Render:   module.Component("drafts/main"),
 			Describe: m.describe,
 		}},
+		// A link to one draft (/o/drafts.draft/<id>) opens its own window, as drafts.open does.
+		Kinds: []module.Kind{{Kind: "drafts.draft", View: "drafts", Key: func(id string) string { return id },
+			Title: func(ctx context.Context, _ module.Host, id string) (string, error) {
+				if m.st == nil {
+					return "", errors.New("drafts: not started")
+				}
+				d, err := m.st.get(ctx, id)
+				return d.Title, err
+			}}},
 		Commands: []module.Command{
 			{ID: "drafts.open", Title: "Drafts: open a draft", Section: "Drafts", Hidden: true,
 				Run: func(ctx context.Context, _ module.Host, args map[string]any) (any, error) {

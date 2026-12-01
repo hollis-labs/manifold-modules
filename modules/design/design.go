@@ -158,6 +158,18 @@ func (m *mod) Manifest() module.Manifest {
 				},
 			},
 		},
+		// A link to one job (/o/design.job/<id>) opens its own window, as opening a job does.
+		Kinds: []module.Kind{{Kind: "design.job", View: "design.job", Key: func(id string) string { return id },
+			Title: func(ctx context.Context, _ module.Host, id string) (string, error) {
+				if m.st == nil {
+					return "", errors.New("design: not started")
+				}
+				j, err := m.st.get(ctx, id)
+				if err != nil {
+					return "", err
+				}
+				return "Design: " + j.Title, nil
+			}}},
 		Tools: m.tools(),
 		Store: &module.Store{Migrations: migrations, Dir: "migrations"},
 		Settings: []module.Setting{

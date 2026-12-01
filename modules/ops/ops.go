@@ -98,6 +98,9 @@ func (m *mod) Manifest() module.Manifest {
 			{ID: viewSeed, Title: "Seed Operations", Icon: "sprout", Width: 1100, Height: 760, Multi: true, Bare: true,
 				Render: module.Component("ops/seed")},
 		},
+		// A link to one workstream (/o/ops.workstream/<id>) opens its own window, as ops.open does.
+		Kinds: []module.Kind{{Kind: citeKind, View: viewWS, Key: func(id string) string { return id },
+			Title: func(_ context.Context, _ module.Host, id string) (string, error) { return Ref(id), nil }}},
 		Commands: []module.Command{
 			{ID: "ops.open", Title: "Operations: open", Section: "Operations",
 				Keywords: "operations ops workstreams board queue in flight launch order concepts",

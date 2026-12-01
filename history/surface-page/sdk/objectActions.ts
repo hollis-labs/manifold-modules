@@ -12,6 +12,7 @@
 import { useSyncExternalStore } from "react"
 import { agentSession } from "../agent"
 import { citeConfig } from "../cite/store"
+import { copyLinkFor, REF_PREFIXES } from "../desk/links"
 import { desk } from "../desk/store"
 import { addMark } from "./marks"
 import { call, getSetting, onEvent, setSetting } from "./runtime"
@@ -157,24 +158,7 @@ function ensureEvents() {
 export function formatObjectRef(obj: ObjectRef): string {
   if (obj.kind === "url") return obj.url || obj.id
   if (obj.id.includes("://") || obj.id.startsWith(`${obj.kind}:`)) return obj.id
-  const prefixMap: Record<string, string> = {
-    "ops.workstream": "ops:",
-    "torque.task": "",
-    "torque.epic": "",
-    "torque.plan": "",
-    "torque.project": "",
-    "torque.sprint": "",
-    "registry.record": "registry:",
-    "work.item": "work:",
-    "notes.note": "notes:",
-    "drafts.draft": "drafts:",
-    "design.job": "design:",
-    "align.proposal": "align:",
-    "align.droppad": "droppad:",
-    "tracker.list": "tracker:",
-    "tracker.item": "tracker.item:",
-  }
-  const prefix = prefixMap[obj.kind] ?? `${obj.kind}:`
+  const prefix = REF_PREFIXES[obj.kind] ?? `${obj.kind}:`
   return `${prefix}${obj.id}`
 }
 
@@ -450,13 +434,8 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
       group: "copy",
       order: 30,
       run: async (_, ctx) => {
-        const link =
-          obj.url && /^https?:\/\//i.test(obj.url)
-            ? obj.url
-            : typeof window !== "undefined"
-              ? `${window.location.origin}/?cite=${encodeURIComponent(ref)}`
-              : `tach:${obj.kind}/${obj.id}`
-        await copyText(link)
+        // The link to the object in this app (/o/<kind>/<id>); a web address is its own link.
+        await copyText(copyLinkFor(obj, typeof window !== "undefined" ? window.location.origin : undefined))
         ctx.notify("Copied link")
       },
     },
