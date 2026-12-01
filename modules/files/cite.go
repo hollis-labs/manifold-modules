@@ -15,15 +15,18 @@ import (
 	"github.com/hollis-labs/surface/module"
 )
 
-// Cite: a path in some text ("~/dev/app/main.go", "/srv/notes/plan.md", "remote:box/src/a.go")
-// as a reference (kind "path"). It is looked up through the same checks as every other access:
+// Cite: a path in some text ("~/dev/app/main.go", "/srv/notes/plan.md", "remote:box/src/a.go",
+// "worker-2:/srv/notes/plan.md") as a reference (kind "path"). A path that names its machine is
+// read on this machine only when the machine settings say it is this one, through a remote place
+// on that machine otherwise, and never when the machine is unknown. It is looked up through the same checks as every other access:
 // a path outside every place is not read (the card says so), a file that looks like a
 // credential is refused, and nothing is written. Opening one shows it in Files.
 
 const pathKind = "path"
 
-// citePath is what a path reference may look like: absolute, from home, or on a remote place.
-var citePath = regexp.MustCompile(`^(/|~/|remote:[a-z0-9][a-z0-9-]{0,39}/)[^\x00\n]*$`)
+// citePath is what a path reference may look like: absolute, from home, on a remote place, or
+// absolute on a named machine.
+var citePath = regexp.MustCompile(`^(/|~/|remote:[a-z0-9][a-z0-9-]{0,39}/|[A-Za-z0-9][A-Za-z0-9._-]{0,62}:/)[^\x00\n]*$`)
 
 // citeText bounds the text a path's record shows.
 const citeText = 64 << 10
@@ -74,10 +77,115 @@ func (m *mod) placeOf(ctx context.Context, abs string) (Place, string, bool) {
 }
 
 func (m *mod) citePath(ctx context.Context, id string, full bool) (module.RefEntity, error) {
-	if strings.HasPrefix(id, remotePrefix) {
+	if strings.HasPrefix(id, remotePrefix) && !strings.HasPrefix(id, remotePrefix+"/") {
 		return m.citeRemote(ctx, id, full)
 	}
-	abs := id
+	if machine, abs, ok := splitMachine(id); ok {
+		return m.citeOnMachine(ctx, id, machine, abs, full)
+	}
+	e, err := m.citeLocal(ctx, id, id, full)
+	if err == nil {
+		citeFields(&e, module.MachinesOf(m.h).This(), id)
+	}
+	return e, err
+}
+
+// splitMachine reads "<machine>:/absolute/path".
+func splitMachine(id string) (machine, abs string, ok bool) {
+	i := strings.Index(id, ":/")
+	if i <= 0 || !module.MachineName.MatchString(id[:i]) {
+		return "", "", false
+	}
+	return id[:i], id[i+1:], true
+}
+
+// citeOnMachine reads a path on a named machine: here when it is this machine, through the
+// deepest remote place on that machine that holds it otherwise.
+func (m *mod) citeOnMachine(ctx context.Context, id, machine, abs string, full bool) (module.RefEntity, error) {
+	ms := module.MachinesOf(m.h)
+	abs = path.Clean(abs)
+	name := path.Base(abs)
+	where := module.RefField{Label: "Path", Value: id, Mono: true}
+	canon, known := ms.Lookup(machine)
+	if !known {
+		return module.Unavailable(machine+":"+name, module.RefUnsupported,
+			"Cite does not know the machine "+machine+", so it is not looked for here or anywhere else. The surface.machines setting lists the machines.", where), nil
+	}
+	var e module.RefEntity
+	var err error
+	if canon == ms.This() {
+		e, err = m.citeLocal(ctx, id, abs, full)
+	} else {
+		rid, rel, ok := m.remoteOn(ms, canon, abs)
+		if !ok {
+			return module.Unavailable(canon+":"+name, module.RefOutside,
+				"No Files place on "+canon+" holds this path. Add a remote folder there (the files.remotes setting) to preview and open it.",
+				module.RefField{Label: "Machine", Value: canon}, module.RefField{Label: "Path", Value: abs, Mono: true}), nil
+		}
+		e, err = m.citeRemote(ctx, remotePrefix+rid+"/"+rel, full)
+	}
+	if err != nil {
+		return e, err
+	}
+	citeFields(&e, canon, abs)
+	e.ChipLabel = canon + ":" + e.ChipLabel
+	return e, nil
+}
+
+// remoteOn finds the deepest remote place on a machine whose folder holds abs. A remote's host
+// is its machine when the machine settings know the host (or its user@host's host) by that name.
+func (m *mod) remoteOn(ms module.Machines, machine, abs string) (id, rel string, ok bool) {
+	rs, err := parseRemotes(m.h.Config().String("remotes"))
+	if err != nil {
+		return "", "", false
+	}
+	best := -1
+	for _, r := range rs {
+		host := r.Host
+		if i := strings.LastIndex(host, "@"); i >= 0 {
+			host = host[i+1:]
+		}
+		if c, known := ms.Lookup(host); !known || c != machine || !strings.HasPrefix(r.Path, "/") {
+			continue
+		}
+		root := path.Clean(r.Path)
+		var within string
+		switch {
+		case abs == root:
+			within = ""
+		case strings.HasPrefix(abs, strings.TrimSuffix(root, "/")+"/"):
+			within = strings.TrimPrefix(abs, strings.TrimSuffix(root, "/")+"/")
+		default:
+			continue
+		}
+		if len(root) > best {
+			best, id, rel, ok = len(root), r.ID, within, true
+		}
+	}
+	return id, rel, ok
+}
+
+// citeFields says which machine and full path a reference is, ahead of the rest of what is
+// known: the chip's label is short, the card keeps the whole identity.
+func citeFields(e *module.RefEntity, machine, shown string) {
+	if e.Unavailable != nil {
+		return
+	}
+	var out []module.RefField
+	if machine != "" {
+		out = append(out, module.RefField{Label: "Machine", Value: machine})
+	}
+	out = append(out, module.RefField{Label: "Path", Value: shown, Mono: true})
+	for _, f := range e.Fields {
+		if f.Label != "Path" && f.Label != "Place" {
+			out = append(out, f)
+		}
+	}
+	e.Fields = out
+}
+
+// citeLocal reads a path on this machine (id is the reference as cited, for the card).
+func (m *mod) citeLocal(ctx context.Context, id, abs string, full bool) (module.RefEntity, error) {
 	if strings.HasPrefix(abs, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {

@@ -113,3 +113,72 @@ func TestARemotePathResolvesOverTheHost(t *testing.T) {
 		}
 	}
 }
+
+// A path that names its machine is read here only when the machine settings say it is this
+// machine; on another machine through a remote place there; never when the machine is unknown.
+func TestAMachinePathIsReadOnItsMachineOnly(t *testing.T) {
+	f := &fakeRunner{reply: func(op string, args []string, _ []byte) runResult {
+		if op == "stat" {
+			return runResult{out: []byte("f\t5\t0\t/data/shared/" + args[0])}
+		}
+		return runResult{code: 2}
+	}}
+	home := tree(t, map[string]string{"work/plan.md": "# Plan", "work/My Plan ü.md": "# Ü"})
+	t.Setenv("HOME", home.Path)
+	h := moduletest.Start(t, &mod{runner: f})
+	h.MachineList = "store=st, worker-2, laptop=lt"
+	h.ThisMachine = "lt"
+	ctx := context.Background()
+	if err := h.Settings.Set(ctx, "remotes", `[{"id":"shared","label":"shared","host":"me@st","path":"/data/shared"},{"id":"deep","label":"deep","host":"st","path":"/data/shared/deep"}]`); err != nil {
+		t.Fatal(err)
+	}
+	r := pathRef(t, h)
+	local := "LT:" + filepath.Join(home.Path, "work", "plan.md")
+	spaced := "laptop:" + filepath.Join(home.Path, "work", "My Plan ü.md")
+	onStore, deeper := "st:/data/shared/a/report.md", "store:/data/shared/deep/x.md"
+	noPlace, unknown := "worker-2:/data/shared/a/report.md", "worker-9:/data/x.md"
+	samePathHere := filepath.Join(home.Path, "work", "plan.md")
+	ids := []string{local, spaced, onStore, deeper, noPlace, unknown, samePathHere}
+	for _, id := range ids {
+		if !r.ID.MatchString(id) {
+			t.Fatalf("%s does not match the kind", id)
+		}
+	}
+	got, err := r.Resolve(ctx, h, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	field := func(e module.RefEntity, label string) string {
+		for _, f := range e.Fields {
+			if f.Label == label {
+				return f.Value
+			}
+		}
+		return ""
+	}
+	if e := got[local]; e.Unavailable != nil || e.Open == nil || field(e, "Machine") != "laptop" || e.ChipLabel != "laptop:plan.md" {
+		t.Fatalf("this machine, by alias: %+v", e)
+	}
+	if e := got[spaced]; e.Unavailable != nil || e.Title != "My Plan ü.md" {
+		t.Fatalf("spaces and Unicode: %+v", e)
+	}
+	if e := got[onStore]; e.Unavailable != nil || e.Open.Args["place"] != "remote:shared" || e.Open.Args["path"] != "a/report.md" || field(e, "Machine") != "store" || field(e, "Path") != "/data/shared/a/report.md" {
+		t.Fatalf("another machine, through its remote place: %+v", e)
+	}
+	if e := got[deeper]; e.Open == nil || e.Open.Args["place"] != "remote:deep" {
+		t.Fatalf("the deepest place wins: %+v", e)
+	}
+	if e := got[noPlace]; e.Unavailable == nil || e.Unavailable.Reason != module.RefOutside || field(e, "Machine") != "worker-2" {
+		t.Fatalf("a known machine with no place, never read here: %+v", e)
+	}
+	if e := got[unknown]; e.Unavailable == nil || e.Unavailable.Reason != module.RefUnsupported {
+		t.Fatalf("an unknown machine is never taken for this one: %+v", e)
+	}
+	if e := got[samePathHere]; e.Unavailable != nil || field(e, "Machine") != "laptop" {
+		t.Fatalf("a bare path is this machine's, and says so: %+v", e)
+	}
+	// The same path on two machines is two answers.
+	if got[noPlace].Title == got[onStore].Title && got[noPlace].Unavailable == got[onStore].Unavailable {
+		t.Fatal("two machines, one answer")
+	}
+}
