@@ -97,6 +97,7 @@ export function HelperView({
         const state = detail.data as TabState
         if (state?.id === detail.id) saveTab(state)
       }
+      if (detail.type === "focus" && !isOverlay) setActive(detail.id)
       if (detail.type === "close") discard(detail.id)
       if (detail.type === "error" || detail.type === "crashed") {
         setError((detail.data as { message?: string })?.message ?? "The helper could not load the page")
@@ -114,7 +115,7 @@ export function HelperView({
       for (const id of owned) void shellRequest(host, "close", id).catch(() => {})
       owned.clear()
     }
-  }, [host, openTab, saveTab, discard])
+  }, [host, openTab, saveTab, discard, isOverlay])
 
   useEffect(() => {
     if (initialUrl) void openTab(initialUrl)
