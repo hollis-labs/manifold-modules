@@ -94,6 +94,7 @@ import {
   UsageMeter,
 } from "./manage"
 import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
+import { seatApprovalRequests } from "./requests"
 import { movePin, orderRoster, parsePins } from "./roster"
 import { RosterSplit, rosterStartWidth } from "./roster-split"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
@@ -1763,4 +1764,8 @@ function Composer({
   )
 }
 
-export default { views: { "chat/main": ChatView }, overlay: ChatOverlay } satisfies ModuleWeb
+export default {
+  requestSources: [seatApprovalRequests],
+  views: { "chat/main": ChatView },
+  overlay: ChatOverlay,
+} satisfies ModuleWeb
