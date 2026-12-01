@@ -157,16 +157,28 @@ func (m *mod) citeOnMachine(ctx context.Context, id, machine, abs string, ask ci
 		return module.Unavailable(machine+":"+name, module.RefUnsupported,
 			"Cite does not know the machine "+machine+", so it is not looked for here or anywhere else. The Cite config file lists the machines.", where), nil
 	}
-	if a := module.ArtifactsOf(m.h); a != nil && a.Machine() != "" && canon == a.Machine() {
-		if e, ok, err := citeStored(ctx, a, canon, abs, ask); ok {
-			return e, err
+	stored := func() (module.RefEntity, bool, error) {
+		if a := module.ArtifactsOf(m.h); a != nil && a.Machine() != "" && canon == a.Machine() {
+			return citeStored(ctx, a, canon, abs, ask)
 		}
+		return module.RefEntity{}, false, nil
 	}
 	var e module.RefEntity
 	var err error
 	if canon == ms.This() {
+		// This machine's path is read as a bare one is: Files' places first, and the artifacts
+		// service only for a path no place holds. Asking the service first lost a file in a
+		// place when the service answered "not found" for it.
 		e, err = m.citeLocal(ctx, id, abs, ask)
+		if err == nil && e.Unavailable != nil && e.Unavailable.Reason == module.RefOutside {
+			if se, ok, serr := stored(); ok {
+				return se, serr
+			}
+		}
 	} else {
+		if se, ok, serr := stored(); ok {
+			return se, serr
+		}
 		rid, rel, ok := m.remoteOn(ms, canon, abs)
 		if !ok {
 			return module.Unavailable(canon+":"+name, module.RefOutside,

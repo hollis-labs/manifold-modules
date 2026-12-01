@@ -186,11 +186,14 @@ func TestAMachinePathIsReadOnItsMachineOnly(t *testing.T) {
 
 // fakeArtifacts answers like the artifacts service for paths under /data/shared.
 type fakeArtifacts struct {
-	machine   string
-	down      bool
-	asked     []string
-	seat      string
-	published []module.Publish
+	machine string
+	down    bool
+	// notFoundOutside answers "not found" rather than "not served" for paths it does not
+	// serve, as a service that reads its whole machine does for a file it cannot see.
+	notFoundOutside bool
+	asked           []string
+	seat            string
+	published       []module.Publish
 }
 
 func (f *fakeArtifacts) Seat() string { return f.seat }
@@ -207,6 +210,8 @@ func (f *fakeArtifacts) Resolve(_ context.Context, ref, _ string) (module.Resolv
 	switch {
 	case f.down:
 		return module.Resolved{}, errors.New("the artifacts service did not answer")
+	case !strings.HasPrefix(ref, "/data/shared/") && f.notFoundOutside:
+		return module.Resolved{}, module.ErrRefNotFound
 	case !strings.HasPrefix(ref, "/data/shared/"):
 		return module.Resolved{}, module.ErrNotServed
 	case strings.HasSuffix(ref, "gone.md"):
@@ -304,5 +309,43 @@ func TestACitedRangeIsPreviewedAndMarked(t *testing.T) {
 	// The range is not part of the file: an out-of-range id is the same file.
 	if _, _, end := module.LineRange("~/a.md#L5-3"); end != 0 {
 		t.Fatal("a backwards range was read")
+	}
+}
+
+// On the storage machine, a path written with this machine's name and held by a Files place is
+// read from the place, as the bare path is, even when the service says it has no such file
+// (Studio Lead, 1 Dec: the machine-qualified path came back null while the bare one resolved).
+func TestThisMachinePathInAPlaceIsReadFromThePlace(t *testing.T) {
+	home := tree(t, map[string]string{"work/plan.md": "# Plan\nline two", "work/sub/": ""})
+	t.Setenv("HOME", home.Path)
+	h := moduletest.Start(t, &mod{runner: &fakeRunner{reply: func(string, []string, []byte) runResult { return runResult{code: 2} }}})
+	h.MachineList = "store=st, laptop"
+	h.ThisMachine = "store"
+	art := &fakeArtifacts{machine: "store", notFoundOutside: true}
+	h.ArtifactService = art
+	r := pathRef(t, h)
+	ctx := context.Background()
+	file := "store:" + home.Path + "/work/plan.md"
+	ranged := file + "#L1-1"
+	folder := "store:" + home.Path + "/work/sub"
+	stored := "st:/data/shared/work/report.md"
+	got, err := r.Resolve(ctx, h, []string{file, ranged, folder, stored})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{file, ranged, folder} {
+		e, ok := got[id]
+		if !ok || e.Unavailable != nil {
+			t.Fatalf("%s: a this-machine path in a place: %+v (resolved %v)", id, e, ok)
+		}
+		if !strings.HasPrefix(e.ChipLabel, "store:") {
+			t.Errorf("%s: chip %q lacks the machine", id, e.ChipLabel)
+		}
+	}
+	if len(art.asked) != 1 || art.asked[0] != "/data/shared/work/report.md" {
+		t.Errorf("only the path no place holds goes to the service; asked %v", art.asked)
+	}
+	if e := got[stored]; e.Unavailable != nil || e.URL == "" {
+		t.Fatalf("a stored file on this machine: %+v", e)
 	}
 }
