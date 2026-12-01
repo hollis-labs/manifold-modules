@@ -87,12 +87,32 @@ func fail(w http.ResponseWriter, status int, message string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
+// allowUnauthenticatedOwner is the per-app opt-in for an app with auth off: its one implicit
+// owner may use Live Browser. Off by default ("loopback is not trusted").
+const allowUnauthenticatedOwner = "SURFACE_BROWSERLIVE_ALLOW_UNAUTHENTICATED_OWNER"
+
+// implicitOwner is the viewer id of an auth-off app's implicit owner.
+const implicitOwner = "implicit-owner"
+
+// ownerOf returns the viewer a request may act as: the signed-in owner, or, when the app has
+// auth off and its deployer opted in, the app's implicit owner. An app with sign-in puts a user
+// on every request to this route (it is not Public), so a request without one comes from an app
+// with auth off, where whoever reaches the app already holds the terminal and Files, and so the
+// operator credential on disk; the opt-in only stops Live Browser being the one thing refused.
+// A signed-in caller who is not the owner is refused either way.
+func ownerOf(r *http.Request) (string, bool) {
+	user, signedIn := module.UserOf(r.Context())
+	if signedIn {
+		return user.ID, user.Person() && user.Role == "owner" && user.ID != ""
+	}
+	return implicitOwner, os.Getenv(allowUnauthenticatedOwner) == "1"
+}
+
 func (p *proxy) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	user, signedIn := module.UserOf(r.Context())
-	if !signedIn || !user.Person() || user.Role != "owner" || user.ID == "" ||
-		r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+	viewer, ok := ownerOf(r)
+	if !ok || r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
 		fail(w, http.StatusForbidden, "Open Live Browser from the signed-in owner desk.")
 		return
 	}
@@ -116,10 +136,10 @@ func (p *proxy) serve(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusMethodNotAllowed, "Use GET to connect the live viewer.")
 			return
 		}
-		p.stream(w, r, origin, path, user.ID)
+		p.stream(w, r, origin, path, viewer)
 		return
 	}
-	p.control(w, r, origin, path, operation, user.ID)
+	p.control(w, r, origin, path, operation, viewer)
 }
 
 func upstream(ctx context.Context, method, target string, body io.Reader) (*http.Response, error) {
