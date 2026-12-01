@@ -288,6 +288,22 @@ export function Cards() {
           </div>
         </Specimen>
       </Section>
+      <Section
+        title="card-frame bounded"
+        about="Where a container sets --card-max-h (a modal, a pop-up, a pane), a long card stops there: its header and actions stay in view and its body scrolls."
+      >
+        <Specimen id="cards/card-frame-bounded" label="form, bounded to 16rem" wide>
+          <div className="w-full [--card-max-h:16rem]">
+            <CardForm
+              state="open"
+              onRespond={() => {}}
+              title="A long form in a short space"
+              body="Every field, then the actions; the fields scroll."
+              fields={[...FIELDS, ...FIELDS.map((f) => ({ ...f, key: `${f.key}_2`, title: `${f.title} (again)` }))]}
+            />
+          </div>
+        </Specimen>
+      </Section>
       <Section title="card-miss" about="What draws when no renderer can.">
         {(["unknown-kind", "version-skew", "failed"] as const).map((r) => (
           <Specimen key={r} id={`cards/card-miss-${r}`} label={r}>
