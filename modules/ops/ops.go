@@ -88,7 +88,8 @@ type mod struct {
 
 func (m *mod) Manifest() module.Manifest {
 	return module.Manifest{
-		ID: "ops", Title: "Operations", Version: "0.1.0",
+		EntityCards: []string{"ops.workstream", "ops.agent", "ops.host", "ops.followup"},
+		ID:          "ops", Title: "Operations", Version: "0.1.0",
 		About: "The owner's workstream board: what is planned, queued in launch order, in flight and landing, kept in Caster (ops/v1), with activity read from Torque.",
 		Views: []module.View{
 			{ID: viewBoard, Title: "Operations", Icon: "radar", Width: 1280, Height: 760, Menu: true, Bare: true,

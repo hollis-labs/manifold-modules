@@ -16,7 +16,8 @@ const citeKind = "ops.workstream"
 
 func (m *mod) refs() []module.RefKind {
 	return []module.RefKind{{
-		Kind: citeKind, Label: "Workstream", ID: idRe,
+		Parse: module.RefPrefixes("ops"),
+		Kind:  citeKind, Label: "Workstream", ID: idRe,
 		Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 			out := map[string]module.RefEntity{}
 			b, err := m.st.All(ctx)

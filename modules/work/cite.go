@@ -23,7 +23,8 @@ var appCommands = map[string]string{"planner": "work.open", "content": "work.con
 
 func (m *mod) refs() []module.RefKind {
 	return []module.RefKind{{
-		Kind: itemKind, Label: "Work item", ID: itemRef,
+		Parse: module.RefPrefixes("work"),
+		Kind:  itemKind, Label: "Work item", ID: itemRef,
 		Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 			out := map[string]module.RefEntity{}
 			for _, id := range ids {
