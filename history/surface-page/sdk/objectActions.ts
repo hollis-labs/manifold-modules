@@ -11,6 +11,7 @@
  */
 import { useSyncExternalStore } from "react"
 import { agentSession } from "../agent"
+import { citeConfig } from "../cite/store"
 import { desk } from "../desk/store"
 import { addMark } from "./marks"
 import { call, getSetting, onEvent, setSetting } from "./runtime"
@@ -670,7 +671,7 @@ function builtinActions(obj: ObjectRef): ObjectActionDef[] {
       // A file Files reads (here or on a remote place), when the app can publish.
       when: (o) =>
         Boolean(o.place && o.path) &&
-        Boolean(getSetting("surface.artifacts_url")) &&
+        Boolean(citeConfig().artifacts_url) &&
         Boolean(getSetting("surface.artifacts_token_file")),
       run: () => requestPublish({ obj }),
     },
