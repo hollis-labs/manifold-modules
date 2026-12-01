@@ -1,9 +1,10 @@
 import type { ViewProps } from "@hollis-labs/surface-page/sdk"
-import { ArrowLeft, ArrowRight, ExternalLink, Plus, RotateCw, X } from "lucide-react"
+import { ArrowLeft, ArrowRight, CornerDownLeft, ExternalLink, Plus, RotateCw, X } from "lucide-react"
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
+  helperPreference,
   type ShellEvent,
   type ShellFrame,
   type ShellHost,
@@ -29,11 +30,13 @@ export function HelperView({
   host,
   api,
   initialUrl,
+  chromiumOrigins,
   leave,
 }: {
   host: ShellHost
   api: ViewProps["api"]
   initialUrl: string
+  chromiumOrigins: string
   leave: () => void
 }) {
   const [tabs, setTabs] = useState<TabState[]>([])
@@ -198,8 +201,17 @@ export function HelperView({
       if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) {
         throw new Error("Enter an HTTP or HTTPS address without credentials")
       }
-      if (!active || newTab) await openTab(parsed.href)
-      else await shellRequest(host, "navigate", active, { url: parsed.href })
+      const preferred = helperPreference(parsed.href, "auto", chromiumOrigins, false)
+      if (preferred === "chromium" && host.description.kind !== preferred) {
+        if (!host.description.handoff.includes(preferred)) {
+          throw new Error("This site is set to use Chromium. Open it in the Chromium helper.")
+        }
+        await shellRequest(host, "handoff", undefined, { kind: preferred, url: parsed.href })
+      } else if (!active || newTab) {
+        await openTab(parsed.href)
+      } else {
+        await shellRequest(host, "navigate", active, { url: parsed.href })
+      }
     } catch (cause) {
       fail(cause)
     }
@@ -254,6 +266,7 @@ export function HelperView({
           size="icon-sm"
           variant="ghost"
           aria-label="Back"
+          type="button"
           disabled={!current?.back || !operations.includes("back")}
           onClick={() => void run("back")}
         >
@@ -263,6 +276,7 @@ export function HelperView({
           size="icon-sm"
           variant="ghost"
           aria-label="Forward"
+          type="button"
           disabled={!current?.forward || !operations.includes("forward")}
           onClick={() => void run("forward")}
         >
@@ -272,6 +286,7 @@ export function HelperView({
           size="icon-sm"
           variant="ghost"
           aria-label="Reload"
+          type="button"
           disabled={!current || !operations.includes("reload")}
           onClick={() => void run("reload")}
         >
@@ -285,9 +300,13 @@ export function HelperView({
           onChange={(event) => setAddress(event.target.value)}
           onFocus={() => operations.includes("blur") && void run("blur")}
         />
+        <Button size="icon-sm" variant="ghost" type="submit" aria-label="Open address" disabled={!address.trim()}>
+          <CornerDownLeft />
+        </Button>
         <Button
           size="icon-sm"
           variant="ghost"
+          type="button"
           aria-label="Open in the system browser"
           disabled={!current || !operations.includes("external")}
           onClick={() => void run("external")}

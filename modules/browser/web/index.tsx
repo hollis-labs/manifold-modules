@@ -112,19 +112,22 @@ function BrowserView(props: ViewProps) {
   const [selection, setSelection] = useState<{ host: ShellHost; url: string } | null>(null)
   const url = typeof props.win.args.url === "string" ? props.win.args.url : ""
   const preference = helperPreference(url, preferred, chromiumOrigins, chromiumFeatures)
-  const handoff = preference === "auto" || preference === "web" ? undefined : preference
+  const handoffChoices = host?.description.operations.includes("handoff") ? host.description.handoff : []
+  const handoff =
+    preference === "auto"
+      ? handoffChoices.includes("chromium")
+        ? "chromium"
+        : undefined
+      : preference === "web"
+        ? undefined
+        : preference
   const eligible =
     host &&
     !props.win.args.public_only &&
     preference !== "web" &&
     (host.description.platform !== "linux" || linux !== "web")
   const useHost = eligible && (!handoff || handoff === host.description.kind)
-  const canHandoff =
-    eligible &&
-    handoff &&
-    handoff !== host.description.kind &&
-    host.description.handoff.includes(handoff) &&
-    host.description.operations.includes("handoff")
+  const canHandoff = eligible && handoff && handoff !== host.description.kind && handoffChoices.includes(handoff)
   const [helperError, setHelperError] = useState("")
 
   useEffect(() => {
@@ -141,7 +144,13 @@ function BrowserView(props: ViewProps) {
 
   if (selection) {
     return (
-      <HelperView host={selection.host} initialUrl={selection.url} api={props.api} leave={() => setSelection(null)} />
+      <HelperView
+        host={selection.host}
+        initialUrl={selection.url}
+        chromiumOrigins={chromiumOrigins}
+        api={props.api}
+        leave={() => setSelection(null)}
+      />
     )
   }
 

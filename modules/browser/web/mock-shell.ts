@@ -77,7 +77,11 @@ export function mockShell(events: EventTarget, description: Partial<HostDescript
         return ok()
       }
       if (op === "state") return ok({ ...tab.state })
-      if (op === "snapshot") return ok({ dataUrl: "data:image/png;base64,iVBORw0KGgo=" })
+      if (op === "snapshot")
+        return ok({
+          dataUrl:
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+        })
       if (op === "frame") tab.state.visible = args?.visible === true
       if (op === "navigate" && typeof args?.url === "string") {
         tab.history = [...tab.history.slice(0, tab.at + 1), args.url]
