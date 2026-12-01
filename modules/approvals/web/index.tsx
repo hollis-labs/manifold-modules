@@ -1,6 +1,7 @@
 /**
- * Approvals: the secret-request card (kind approvals.secret). The other approvals use the
- * core's approval, choice and prompt cards.
+ * Approvals: the secret-request card (kind approvals.secret) and the review card (kind
+ * approvals.review, review-card.tsx). The other approvals use the core's approval, choice and
+ * prompt cards.
  *
  * The value the owner types goes from this component straight to the producer's intake, as
  * the one form field the card names, and nowhere else. It lives only in this component's
@@ -14,6 +15,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { CardActions, CardFrame, CardReceipt } from "@/components/ui/card-frame"
 import { Input } from "@/components/ui/input"
+import { ReviewCard } from "./review-card"
 
 const str = (v: unknown) => (typeof v === "string" ? v : "")
 
@@ -170,4 +172,7 @@ function SecretCard({ card, respond, api }: CardProps) {
   )
 }
 
-export default { views: {}, cards: { "approvals.secret": SecretCard } } satisfies ModuleWeb
+export default {
+  views: {},
+  cards: { "approvals.secret": SecretCard, "approvals.review": ReviewCard },
+} satisfies ModuleWeb

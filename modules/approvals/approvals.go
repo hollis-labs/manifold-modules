@@ -7,6 +7,14 @@
 // is a form the page posts straight to the producer's intake: the value never reaches this
 // server, its database, its log, the event bus or the agent (see cards.go and web/).
 //
+// A review request (gate v1 review batches) is this module's own card, approvals.review: each
+// item approved or denied on its own, an approved one optionally with edited fields. Its answer
+// is checked against the item ids and field keys kept from Gatecrasher's card.
+//
+// An app that embeds Surface and has no settings to give may set SURFACE_APPROVALS_URL and
+// SURFACE_APPROVALS_KEY_FILE instead: each is used only while its setting is empty, read at
+// the moment of use and checked the same way.
+//
 // Contract: gatecrasher docs/integration-guide.md and api/openapi/gate-v1.yaml.
 package approvals
 
@@ -53,7 +61,7 @@ type mod struct {
 func (m *mod) Manifest() module.Manifest {
 	return module.Manifest{
 		ID: "approvals", Title: "Approvals", Version: "0.1.0",
-		About: "Gatecrasher's approvals as cards: what an agent or a service asks the owner to allow, decided where it is shown.",
+		About: "Gatecrasher's approvals as cards: what an agent or a service asks the owner to allow, decided where it is shown. A review batch is one card, each item approved, edited or rejected on its own. An app embedding Surface may set SURFACE_APPROVALS_URL and SURFACE_APPROVALS_KEY_FILE in the environment instead of the two settings (used only while a setting is empty).",
 		Settings: []module.Setting{
 			{Key: "url", Title: "Gatecrasher URL", About: "Gatecrasher's address (https, or http on loopback). Empty: approvals are not followed. Only the owner changes it.", Type: module.SettingString, Default: "", Owner: true},
 			{Key: "key_file", Title: "Owner key file", About: "A file holding the owner's Gatecrasher key (gatecrasher.approval.read and .decide). Read when used; never logged. Only the owner changes it.", Type: module.SettingString, Default: "", Owner: true},
@@ -162,7 +170,7 @@ func (m *mod) reconnect() {
 // gate is the configured Gatecrasher, read from the settings at the moment of use.
 func (m *mod) gate() (*gate, error) {
 	cfg := m.h.Config()
-	return newGate(cfg.String("url"), cfg.String("key_file"))
+	return newGate(orEnv(cfg.String("url"), envURL), orEnv(cfg.String("key_file"), envKeyFile))
 }
 
 func (m *mod) setState(err error) {
@@ -199,17 +207,25 @@ type shownRow struct {
 	id, card, typ, status, title string
 	scopes                       []string
 	post, field                  string
+	items                        []keptItem // a review's items: ids and proposed fields
 }
 
-const shownCols = `approval_id, card_id, type, status, title, scopes, post_url, field`
+// keptItem is what a review item's answer is checked against, from Gatecrasher's card.
+type keptItem struct {
+	ID     string         `json:"id"`
+	Fields map[string]any `json:"fields,omitempty"`
+}
+
+const shownCols = `approval_id, card_id, type, status, title, scopes, post_url, field, items`
 
 func (m *mod) scanShown(row *sql.Row) (shownRow, bool) {
 	var r shownRow
-	var scopes string
-	if err := row.Scan(&r.id, &r.card, &r.typ, &r.status, &r.title, &scopes, &r.post, &r.field); err != nil {
+	var scopes, items string
+	if err := row.Scan(&r.id, &r.card, &r.typ, &r.status, &r.title, &scopes, &r.post, &r.field, &items); err != nil {
 		return r, false
 	}
 	_ = json.Unmarshal([]byte(scopes), &r.scopes)
+	_ = json.Unmarshal([]byte(items), &r.items)
 	return r, true
 }
 
@@ -229,10 +245,14 @@ func (m *mod) remember(ctx context.Context, r shownRow) error {
 	if r.scopes == nil {
 		scopes = []byte("[]")
 	}
-	_, err := m.db.ExecContext(ctx, `INSERT INTO shown(`+shownCols+`, updated_at) VALUES(?,?,?,?,?,?,?,?,?)
+	items, _ := json.Marshal(r.items)
+	if r.items == nil {
+		items = []byte("[]")
+	}
+	_, err := m.db.ExecContext(ctx, `INSERT INTO shown(`+shownCols+`, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(approval_id) DO UPDATE SET card_id=excluded.card_id, type=excluded.type, status=excluded.status, title=excluded.title,
-		scopes=excluded.scopes, post_url=excluded.post_url, field=excluded.field, updated_at=excluded.updated_at`,
-		r.id, r.card, r.typ, r.status, r.title, string(scopes), r.post, r.field, time.Now().UTC().Format(time.RFC3339))
+		scopes=excluded.scopes, post_url=excluded.post_url, field=excluded.field, items=excluded.items, updated_at=excluded.updated_at`,
+		r.id, r.card, r.typ, r.status, r.title, string(scopes), r.post, r.field, string(items), time.Now().UTC().Format(time.RFC3339))
 	return err
 }
 

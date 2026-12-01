@@ -57,6 +57,19 @@ export function describeOutcome(card: ServerCard): string | undefined {
       })
       .join("; ")
   }
+  if (o.data && Array.isArray(o.data.items)) {
+    // A review batch (approvals.review): per-item decisions.
+    let approved = 0
+    let edited = 0
+    let rejected = 0
+    for (const d of o.data.items as { outcome?: unknown; edits?: unknown }[]) {
+      if (d?.outcome === "approved") {
+        approved++
+        if (d.edits && typeof d.edits === "object" && Object.keys(d.edits).length > 0) edited++
+      } else if (d?.outcome === "denied") rejected++
+    }
+    return `${approved} approved${edited ? ` (${edited} edited)` : ""}, ${rejected} rejected`
+  }
   if (o.data) {
     const n = Object.keys(o.data).length
     return `${n} ${n === 1 ? "field" : "fields"}`
