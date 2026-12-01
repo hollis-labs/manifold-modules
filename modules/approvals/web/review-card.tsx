@@ -159,6 +159,11 @@ function ItemRow({
                 {f}
               </Badge>
             ))}
+            {open && state?.outcome && (
+              <Badge size="xs" tone={state.outcome === "approved" ? "success" : "destructive"}>
+                {state.outcome === "approved" ? "approve" : "reject"}
+              </Badge>
+            )}
             {open && edited && state?.outcome === "approved" && (
               <Badge size="xs" tone="info">
                 edited
@@ -253,7 +258,7 @@ export function ReviewCard({ card, respond }: CardProps) {
   }
   const notReady = !assembled.ok
     ? assembled.undecided.length > 0
-      ? `${assembled.undecided.length} of ${items.length} not decided yet`
+      ? `${assembled.undecided.length} not decided yet`
       : `Fix ${assembled.invalid.length === 1 ? "an edit" : `${assembled.invalid.length} edits`} that ${assembled.invalid.length === 1 ? "is" : "are"} not of the field's type`
     : ""
 
