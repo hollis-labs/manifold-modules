@@ -555,12 +555,8 @@ export function AlignWorkbench({
     setError("")
     try {
       const [rawProps, rawPads] = await Promise.all([
-        api
-          ? api.get<Record<string, unknown>[]>("proposals")
-          : call<Record<string, unknown>[]>("GET", "/api/m/align/proposals"),
-        api
-          ? api.get<Record<string, unknown>[]>("droppads")
-          : call<Record<string, unknown>[]>("GET", "/api/m/align/droppads"),
+        call<Record<string, unknown>[]>("GET", "/api/m/align/proposals"),
+        call<Record<string, unknown>[]>("GET", "/api/m/align/droppads"),
       ])
       const nextProps = (Array.isArray(rawProps) ? rawProps : []).map(fromServerProposal)
       const nextPads = (Array.isArray(rawPads) ? rawPads : []).map(fromServerDropPad)
@@ -579,7 +575,7 @@ export function AlignWorkbench({
     } finally {
       setLoading(false)
     }
-  }, [isLive, api])
+  }, [isLive])
 
   useEffect(() => {
     void loadData()
@@ -669,11 +665,9 @@ export function AlignWorkbench({
         status: patched.status,
         payload: toServerProposalPayload(patched),
       }
-      void (
-        api
-          ? api.put(`proposals/${encodeURIComponent(id)}`, body)
-          : call("PUT", `/api/m/align/proposals/${encodeURIComponent(id)}`, body)
-      ).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to save proposal revision."))
+      void call("PUT", `/api/m/align/proposals/${encodeURIComponent(id)}`, body).catch((err: unknown) =>
+        setError(err instanceof Error ? err.message : "Failed to save proposal revision."),
+      )
     }
   }
 
@@ -693,11 +687,9 @@ export function AlignWorkbench({
         target_dir: patched.targetDir,
         items: toServerDropPadItems(patched.items),
       }
-      void (
-        api
-          ? api.put(`droppads/${encodeURIComponent(id)}`, body)
-          : call("PUT", `/api/m/align/droppads/${encodeURIComponent(id)}`, body)
-      ).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to save drop pad."))
+      void call("PUT", `/api/m/align/droppads/${encodeURIComponent(id)}`, body).catch((err: unknown) =>
+        setError(err instanceof Error ? err.message : "Failed to save drop pad."),
+      )
     }
   }
 
@@ -783,11 +775,9 @@ export function AlignWorkbench({
         decision: status,
         payload: toServerProposalPayload(activeProposal),
       }
-      void (
-        api
-          ? api.post(`proposals/${encodeURIComponent(activeProposal.id)}/decide`, body)
-          : call("POST", `/api/m/align/proposals/${encodeURIComponent(activeProposal.id)}/decide`, body)
-      ).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to record decision."))
+      void call("POST", `/api/m/align/proposals/${encodeURIComponent(activeProposal.id)}/decide`, body).catch(
+        (err: unknown) => setError(err instanceof Error ? err.message : "Failed to record decision."),
+      )
     }
     flash(
       status === "approved"
@@ -1762,11 +1752,7 @@ export function AlignWorkbench({
                         mode: "collection",
                         operation: "reference",
                       }
-                      void (
-                        api
-                          ? api.post<Record<string, unknown>>("droppads", body)
-                          : call<Record<string, unknown>>("POST", "/api/m/align/droppads", body)
-                      )
+                      void call<Record<string, unknown>>("POST", "/api/m/align/droppads", body)
                         .then((created) => {
                           const mapped = fromServerDropPad(created)
                           setDropPads((prev) => [mapped, ...prev.filter((d) => d.id !== mapped.id)])
@@ -1843,15 +1829,9 @@ export function AlignWorkbench({
                       className=" gap-1 "
                       onClick={() => {
                         if (isLive) {
-                          void (
-                            api
-                              ? api.post<Record<string, unknown>>(
-                                  `droppads/${encodeURIComponent(activePad.id)}/execute`,
-                                )
-                              : call<Record<string, unknown>>(
-                                  "POST",
-                                  `/api/m/align/droppads/${encodeURIComponent(activePad.id)}/execute`,
-                                )
+                          void call<Record<string, unknown>>(
+                            "POST",
+                            `/api/m/align/droppads/${encodeURIComponent(activePad.id)}/execute`,
                           )
                             .then((res) => {
                               const mapped = fromServerDropPad(res)
