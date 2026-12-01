@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -70,6 +71,9 @@ func TestSensitive(t *testing.T) {
 		".config/gcloud/legacy_credentials/me@example.com/adc.json", ".config/gcloud/configurations/config_default",
 		".config/gh/hosts.yml", "/srv/x/.config/gh", ".git-credentials", "/srv/x/.docker/.credentials.json",
 		"deploy/api_key", "service-key", ".local/share/app/credentials",
+		// Sign-in files (Basalisk Lead, 1 Dec): ~/.codex/auth.json and its kin, and keyrings.
+		"/srv/x/.codex/auth.json", ".codex/auth.json", ".config/tool/auth-cache.json", ".config/tool/auth.yaml",
+		".gemini/oauth_creds.json", ".local/share/keyrings/login.keyring",
 	}
 	for _, p := range refused {
 		if !sensitive(p) {
@@ -85,6 +89,7 @@ func TestSensitive(t *testing.T) {
 		"/srv/x/notes/credentials-howto.md", "docs/credentials.md", "keyboard.md", "turnkey.txt",
 		".claude/settings.json", ".claude/skills/review/SKILL.md", ".config/basalisk/settings.json",
 		"src/key_test.go", "cmd/hotkey.go",
+		"docs/auth.json", "api/auth.json", ".github/AUTHORS", ".config/app/authors.md", "auth/README.md",
 	}
 	for _, p := range allowed {
 		if sensitive(p) {
@@ -640,5 +645,17 @@ func TestCommandsAndContext(t *testing.T) {
 	}
 	if know, _ := man.Slots[0].Knowledge(ctx, h, module.Situation{}); know != "" {
 		t.Errorf("knowledge with nothing in front = %q", know)
+	}
+}
+
+// Every pattern in the guard's lists is a valid path.Match pattern: an invalid one never
+// matches and fails silently.
+func TestGuardPatternsAreValid(t *testing.T) {
+	for _, list := range [][]string{secretNames, dotSecretNames} {
+		for _, pat := range list {
+			if _, err := path.Match(pat, "x"); err != nil {
+				t.Errorf("pattern %q: %v", pat, err)
+			}
+		}
 	}
 }
