@@ -30,8 +30,6 @@ func init() { module.Register(&mod{}) }
 
 const (
 	viewID          = "chat"
-	defaultURL      = "http://127.0.0.1:8790"
-	defaultKeyFile  = "/srv/data/agent-system/secrets/seat-host-token"
 	settingURL      = "url"
 	settingKeyFile  = "key_file"
 	maxSeatsBody    = 4 << 20
@@ -65,10 +63,10 @@ func (m *mod) Manifest() module.Manifest {
 			},
 		}},
 		Settings: []module.Setting{
-			{Key: settingURL, Title: "Seat host URL", About: "The seat host's base URL (http on loopback, or https).",
-				Type: module.SettingString, Default: defaultURL, Owner: true},
-			{Key: settingKeyFile, Title: "Seat host token file", About: "File holding the seat host's bearer token. Never sent to the browser.",
-				Type: module.SettingString, Default: defaultKeyFile, Owner: true},
+			{Key: settingURL, Title: "Seat host URL", About: "The seat host's base URL (http on loopback, or https). Empty: chat is not configured, so a copy of the app never reaches a seat host it was not pointed at.",
+				Type: module.SettingString, Default: "", Owner: true},
+			{Key: settingKeyFile, Title: "Seat host token file", About: "File holding the seat host's bearer token. Never sent to the browser. Empty: no token is sent.",
+				Type: module.SettingString, Default: "", Owner: true},
 			{Key: "surface_mcp_url", Title: "This app's MCP endpoint for new sessions", About: "Set it on a second copy of the app (a dev copy) so the seat host's new sessions send their cards and tool calls here, e.g. http://127.0.0.1:8191/mcp. Empty: the seat host's own default (the main app). Loopback addresses only.",
 				Type: module.SettingString, Default: "", Owner: true},
 			{Key: settingGatewayURL, Title: "Price catalog (llm-gateway) URL", About: "Base URL of the llm-gateway whose catalog prices the agents' tokens at API rates (its /v1/catalog). Empty: no API-equivalent cost.",
