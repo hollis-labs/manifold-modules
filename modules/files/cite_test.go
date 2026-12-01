@@ -182,3 +182,78 @@ func TestAMachinePathIsReadOnItsMachineOnly(t *testing.T) {
 		t.Fatal("two machines, one answer")
 	}
 }
+
+// fakeArtifacts answers like the artifacts service for paths under /data/shared.
+type fakeArtifacts struct {
+	machine string
+	down    bool
+	asked   []string
+}
+
+func (f *fakeArtifacts) URL() string     { return "https://artifacts.example" }
+func (f *fakeArtifacts) Machine() string { return f.machine }
+func (f *fakeArtifacts) Resolve(_ context.Context, ref, _ string) (module.Resolved, error) {
+	f.asked = append(f.asked, ref)
+	switch {
+	case f.down:
+		return module.Resolved{}, errors.New("the artifacts service did not answer")
+	case !strings.HasPrefix(ref, "/data/shared/"):
+		return module.Resolved{}, module.ErrNotServed
+	case strings.HasSuffix(ref, "gone.md"):
+		return module.Resolved{}, module.ErrRefNotFound
+	}
+	return module.Resolved{Kind: "file", Name: filepath.Base(ref), Title: filepath.Base(ref), Path: ref, Size: 12,
+		URL: "https://artifacts.example/fs" + ref, Preview: module.ResolvedPreview{Kind: "text", Lines: []string{"# Report", "", "line"}}}, nil
+}
+
+// Paths on the storage machine are resolved through the artifacts service; what it does not
+// serve falls back to Files' own places.
+func TestStorageMachinePathsResolveThroughArtifacts(t *testing.T) {
+	home := tree(t, map[string]string{"work/plan.md": "# Plan"})
+	t.Setenv("HOME", home.Path)
+	h := moduletest.Start(t, &mod{runner: &fakeRunner{reply: func(string, []string, []byte) runResult { return runResult{code: 2} }}})
+	h.MachineList = "store=st, laptop"
+	h.ThisMachine = "laptop"
+	art := &fakeArtifacts{machine: "store"}
+	h.ArtifactService = art
+	r := pathRef(t, h)
+	ctx := context.Background()
+	ids := []string{"st:/data/shared/work/report.md", "store:/data/shared/gone.md", "store:/etc/hosts"}
+	got, err := r.Resolve(ctx, h, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := got[ids[0]]; e.Unavailable != nil || e.URL == "" || e.ChipLabel != "store:report.md" || e.Description == "" {
+		t.Fatalf("a stored file: %+v", e)
+	}
+	if _, ok := got[ids[1]]; ok {
+		t.Fatal("a missing stored file resolved")
+	}
+	if e := got[ids[2]]; e.Unavailable == nil || e.Unavailable.Reason != module.RefOutside {
+		t.Fatalf("not served, no place: outside: %+v", e)
+	}
+	rec, err := r.Record(ctx, h, ids[0])
+	if err != nil || !strings.HasPrefix(rec.Body, "# Report") {
+		t.Fatalf("record: %v %q", err, rec.Body)
+	}
+	art.down = true
+	got, _ = r.Resolve(ctx, h, []string{"store:/data/shared/work/other.md"})
+	if e := got["store:/data/shared/work/other.md"]; e.Unavailable == nil || e.Unavailable.Reason != module.RefUnreachable {
+		t.Fatalf("service down: %+v", e)
+	}
+
+	// On the storage machine itself, a bare path no place holds goes to the service.
+	h.ThisMachine = "store"
+	art.down = false
+	got, _ = r.Resolve(ctx, h, []string{"/data/shared/work/report.md"})
+	if e := got["/data/shared/work/report.md"]; e.Unavailable != nil || e.URL == "" {
+		t.Fatalf("bare path on the storage machine: %+v", e)
+	}
+	// Elsewhere it is never sent: a bare path is this machine's.
+	h.ThisMachine = "laptop"
+	art.asked = nil
+	got, _ = r.Resolve(ctx, h, []string{"/data/shared/work/x.md"})
+	if len(art.asked) != 0 || got["/data/shared/work/x.md"].Unavailable == nil {
+		t.Fatalf("a bare path on another machine went to the service: %v %+v", art.asked, got)
+	}
+}
