@@ -171,6 +171,35 @@
         "Button:h-auto": 1
       }
     },
+    "modules/ops/web/entity-card.tsx": {
+      "arbitrary-style": {
+        "shadow-[0_0_6px_var(--color-success)]": 2
+      },
+      "arbitrary-type": {
+        "text-[10.5px]": 3,
+        "text-[10px]": 5,
+        "text-[11px]": 1,
+        "text-[9.5px]": 1,
+        "text-[9px]": 5
+      },
+      "component-restyle": {
+        "Badge:bg-primary/10": 1,
+        "Badge:border-primary/40": 1,
+        "Badge:font-mono": 3,
+        "Badge:h-4": 3,
+        "Badge:px-1": 2,
+        "Badge:px-1.5": 1,
+        "Badge:text-[9.5px]": 1,
+        "Badge:text-[9px]": 2,
+        "Badge:text-primary": 1
+      },
+      "icon-name": {
+        "Button:icon": 2
+      },
+      "module-font": {
+        "font-mono": 10
+      }
+    },
     "modules/ops/web/fleet.tsx": {
       "arbitrary-style": {
         "rounded-[1px]": 2
@@ -301,6 +330,26 @@
         "bg-violet-400": 1
       }
     },
+    "modules/registry/web/entity-card.tsx": {
+      "arbitrary-type": {
+        "text-[10.5px]": 1,
+        "text-[10px]": 1,
+        "text-[9px]": 1
+      },
+      "component-restyle": {
+        "Badge:font-mono": 2,
+        "Badge:h-4": 1,
+        "Badge:px-1": 1,
+        "Badge:text-[10px]": 1,
+        "Badge:text-[9px]": 1
+      },
+      "icon-name": {
+        "Button:icon": 1
+      },
+      "module-font": {
+        "font-mono": 3
+      }
+    },
     "modules/registry/web/index.tsx": {
       "component-restyle": {
         "Badge:px-1.5": 2,
@@ -421,6 +470,27 @@
       },
       "icon-name": {
         "Button:icon": 2
+      }
+    },
+    "modules/trackers/web/entity-card.tsx": {
+      "arbitrary-type": {
+        "text-[10px]": 1,
+        "text-[9.5px]": 1,
+        "text-[9px]": 1
+      },
+      "component-restyle": {
+        "Badge:font-mono": 2,
+        "Badge:h-4": 2,
+        "Badge:px-1": 1,
+        "Badge:px-1.5": 1,
+        "Badge:text-[9.5px]": 1,
+        "Badge:text-[9px]": 1
+      },
+      "icon-name": {
+        "Button:icon": 1
+      },
+      "module-font": {
+        "font-mono": 3
       }
     },
     "modules/usage/web/intelligence.tsx": {
