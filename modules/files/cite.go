@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,19 +79,21 @@ func (m *mod) placeOf(ctx context.Context, abs string) (Place, string, bool) {
 }
 
 func (m *mod) citePath(ctx context.Context, id string, full bool) (module.RefEntity, error) {
+	id, from, to := module.LineRange(id)
+	ask := citeAsk{full: full, from: from, to: to}
 	if strings.HasPrefix(id, remotePrefix) && !strings.HasPrefix(id, remotePrefix+"/") {
-		return m.citeRemote(ctx, id, full)
+		return m.citeRemote(ctx, id, ask)
 	}
 	if machine, abs, ok := splitMachine(id); ok {
-		return m.citeOnMachine(ctx, id, machine, abs, full)
+		return m.citeOnMachine(ctx, id, machine, abs, ask)
 	}
 	ms := module.MachinesOf(m.h)
-	e, err := m.citeLocal(ctx, id, id, full)
+	e, err := m.citeLocal(ctx, id, id, ask)
 	// A path on this machine that no place holds, when this is the storage machine: the
 	// artifacts service may serve it.
 	if err == nil && e.Unavailable != nil && e.Unavailable.Reason == module.RefOutside && strings.HasPrefix(id, "/") {
 		if a := module.ArtifactsOf(m.h); a != nil && a.Machine() != "" && a.Machine() == ms.This() {
-			if se, ok, serr := citeStored(ctx, a, "", id, full); ok {
+			if se, ok, serr := citeStored(ctx, a, "", id, ask); ok {
 				return se, serr
 			}
 		}
@@ -102,11 +106,23 @@ func (m *mod) citePath(ctx context.Context, id string, full bool) (module.RefEnt
 
 // citeStored asks the artifacts service about a path on its storage machine. ok is false when
 // the service does not serve the path, so Files' own places are asked instead.
-func citeStored(ctx context.Context, a module.Artifacts, machine, abs string, full bool) (e module.RefEntity, ok bool, err error) {
-	r, rerr := a.Resolve(ctx, abs, "")
+func citeStored(ctx context.Context, a module.Artifacts, machine, abs string, ask citeAsk) (e module.RefEntity, ok bool, err error) {
+	r, rerr := a.Resolve(ctx, abs, ask.lines())
 	switch {
 	case rerr == nil:
-		e = r.Entity(a.Machine(), full)
+		e = r.Entity(a.Machine(), ask.full)
+		if p := e.Preview; p != nil && p.Kind == "text" {
+			if ask.from > 0 {
+				p.MarkStart, p.MarkEnd = ask.from, ask.to
+			}
+			switch {
+			case ask.full && ask.from > 0:
+				// The service sent the cited window only: show it, and where the rest is.
+				e.Body = citedBlock(p) + "\n\n[Open the whole file](" + r.URL + ")"
+			case !ask.full:
+				ask.clip(p)
+			}
+		}
 		if machine != "" {
 			e.ChipLabel = machine + ":" + e.ChipLabel
 		}
@@ -131,7 +147,7 @@ func splitMachine(id string) (machine, abs string, ok bool) {
 
 // citeOnMachine reads a path on a named machine: here when it is this machine, through the
 // deepest remote place on that machine that holds it otherwise.
-func (m *mod) citeOnMachine(ctx context.Context, id, machine, abs string, full bool) (module.RefEntity, error) {
+func (m *mod) citeOnMachine(ctx context.Context, id, machine, abs string, ask citeAsk) (module.RefEntity, error) {
 	ms := module.MachinesOf(m.h)
 	abs = path.Clean(abs)
 	name := path.Base(abs)
@@ -142,14 +158,14 @@ func (m *mod) citeOnMachine(ctx context.Context, id, machine, abs string, full b
 			"Cite does not know the machine "+machine+", so it is not looked for here or anywhere else. The surface.machines setting lists the machines.", where), nil
 	}
 	if a := module.ArtifactsOf(m.h); a != nil && a.Machine() != "" && canon == a.Machine() {
-		if e, ok, err := citeStored(ctx, a, canon, abs, full); ok {
+		if e, ok, err := citeStored(ctx, a, canon, abs, ask); ok {
 			return e, err
 		}
 	}
 	var e module.RefEntity
 	var err error
 	if canon == ms.This() {
-		e, err = m.citeLocal(ctx, id, abs, full)
+		e, err = m.citeLocal(ctx, id, abs, ask)
 	} else {
 		rid, rel, ok := m.remoteOn(ms, canon, abs)
 		if !ok {
@@ -157,7 +173,7 @@ func (m *mod) citeOnMachine(ctx context.Context, id, machine, abs string, full b
 				"No Files place on "+canon+" holds this path. Add a remote folder there (the files.remotes setting) to preview and open it.",
 				module.RefField{Label: "Machine", Value: canon}, module.RefField{Label: "Path", Value: abs, Mono: true}), nil
 		}
-		e, err = m.citeRemote(ctx, remotePrefix+rid+"/"+rel, full)
+		e, err = m.citeRemote(ctx, remotePrefix+rid+"/"+rel, ask)
 	}
 	if err != nil {
 		return e, err
@@ -220,7 +236,7 @@ func citeFields(e *module.RefEntity, machine, shown string) {
 }
 
 // citeLocal reads a path on this machine (id is the reference as cited, for the card).
-func (m *mod) citeLocal(ctx context.Context, id, abs string, full bool) (module.RefEntity, error) {
+func (m *mod) citeLocal(ctx context.Context, id, abs string, ask citeAsk) (module.RefEntity, error) {
 	if strings.HasPrefix(abs, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -245,17 +261,25 @@ func (m *mod) citeLocal(ctx context.Context, id, abs string, full bool) (module.
 		return citeFailure(name, err, where)
 	}
 	e := fileEntity(name, p, l.Rel, fi.IsDir(), fi.Size(), fi.ModTime())
-	if full && !fi.IsDir() {
-		if t, err := readText(l, 0, 0, min(previewLimit(m.h), citeText)); err == nil {
-			e.Body = fence(l.Rel, t.Text, t.Truncated)
-		} else {
-			e.Body = "This file cannot be shown as text here. Open it in Files."
+	if fi.IsDir() {
+		return e, nil
+	}
+	if isImage(l.Rel) {
+		e.Preview = imagePreview(p.ID, l.Rel)
+	} else if off, n := ask.window(); n > 0 || ask.full {
+		if t, err := readText(l, off, n, min(previewLimit(m.h), citeText)); err == nil {
+			e.Preview = ask.text(t)
 		}
+	}
+	if ask.full {
+		e.Body = m.citeBody(e.Preview, l.Rel, func() (Text, error) {
+			return readText(l, 0, 0, min(previewLimit(m.h), citeText))
+		})
 	}
 	return e, nil
 }
 
-func (m *mod) citeRemote(ctx context.Context, id string, full bool) (module.RefEntity, error) {
+func (m *mod) citeRemote(ctx context.Context, id string, ask citeAsk) (module.RefEntity, error) {
 	place, rel, _ := strings.Cut(id, "/")
 	name := path.Base(rel)
 	where := module.RefField{Label: "Path", Value: id, Mono: true}
@@ -271,14 +295,153 @@ func (m *mod) citeRemote(ctx context.Context, id string, full bool) (module.RefE
 		return citeFailure(name, err, where)
 	}
 	e := fileEntity(path.Base(st.Rel), r.cfg.place(), st.Rel, st.Kind == 'd', st.Size, time.Time{})
-	if full && st.Kind == 'f' {
-		if t, err := r.readText(ctx, st.Rel, 0, 0, min(previewLimit(m.h), citeText)); err == nil {
-			e.Body = fence(st.Rel, t.Text, t.Truncated)
-		} else {
-			e.Body = "This file cannot be shown as text here. Open it in Files."
+	if st.Kind != 'f' {
+		return e, nil
+	}
+	if isImage(st.Rel) {
+		e.Preview = imagePreview(r.cfg.place().ID, st.Rel)
+	} else if ask.full {
+		// Text over ssh only when the record is opened: a preview of every chip would be a
+		// connection each.
+		off, n := ask.window()
+		if t, err := r.readText(ctx, st.Rel, off, n, min(previewLimit(m.h), citeText)); err == nil {
+			e.Preview = ask.text(t)
 		}
 	}
+	if ask.full {
+		e.Body = m.citeBody(e.Preview, st.Rel, func() (Text, error) {
+			return r.readText(ctx, st.Rel, 0, 0, min(previewLimit(m.h), citeText))
+		})
+	}
 	return e, nil
+}
+
+// citeAsk is what a lookup wants: the record (full) or the preview, and the cited lines.
+type citeAsk struct {
+	full     bool
+	from, to int
+}
+
+const (
+	// previewLines is how many lines a card shows when no lines were cited.
+	previewLines = 8
+	// citedLines bounds the cited lines a card shows; citedContext is the lines shown before
+	// them on the card (after them too in the record).
+	citedLines   = 12
+	citedContext = 2
+	// recordCited bounds the cited lines the record shows.
+	recordCited = 400
+)
+
+// window is the lines to read: the cited ones with a little before (and in the record after),
+// or the first few. n == 0 reads nothing.
+func (a citeAsk) window() (offset, n int) {
+	if a.from == 0 {
+		if a.full {
+			return 0, 0
+		}
+		return 1, previewLines
+	}
+	off := max(1, a.from-citedContext)
+	cited := min(a.to-a.from+1, citedLines)
+	if a.full {
+		cited = min(a.to-a.from+1, recordCited) + citedContext
+	}
+	return off, a.from - off + cited
+}
+
+// lines is the range for the artifacts service: what window reads, as "a-b".
+func (a citeAsk) lines() string {
+	if a.from == 0 {
+		return ""
+	}
+	off, n := a.window()
+	return fmt.Sprintf("%d-%d", off, off+n-1)
+}
+
+// text is the preview of what was read.
+func (a citeAsk) text(t Text) *module.RefPreview {
+	lines := strings.Split(strings.TrimSuffix(t.Text, "\n"), "\n")
+	if t.Text == "" {
+		lines = nil
+	}
+	p := &module.RefPreview{Kind: "text", Lines: lines, Start: max(1, t.StartLine), Truncated: t.Truncated || t.StartLine > 1,
+		ReadAt: time.Now().UTC().Format(time.RFC3339)}
+	if a.from > 0 {
+		p.MarkStart, p.MarkEnd = a.from, a.to
+		if a.to-a.from+1 > len(lines) {
+			p.Truncated = true
+		}
+	}
+	return p
+}
+
+// clip bounds a preview the service gave to what a card shows.
+func (a citeAsk) clip(p *module.RefPreview) {
+	_, n := a.window()
+	if len(p.Lines) > n {
+		p.Lines, p.Truncated = p.Lines[:n], true
+	}
+}
+
+func isImage(rel string) bool {
+	switch strings.ToLower(path.Ext(rel)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg":
+		return true
+	}
+	return false
+}
+
+// imagePreview loads an image in a place through Files' own raw route.
+func imagePreview(place, rel string) *module.RefPreview {
+	u := "/api/m/files/raw?" + url.Values{"place": {place}, "path": {rel}}.Encode()
+	return &module.RefPreview{Kind: "image", Image: u, Full: u, ReadAt: time.Now().UTC().Format(time.RFC3339)}
+}
+
+// citedBlock is the cited lines, numbered, the cited ones marked: for the record.
+func citedBlock(p *module.RefPreview) string {
+	var b strings.Builder
+	width := len(strconv.Itoa(p.Start + len(p.Lines)))
+	fmt.Fprintf(&b, "**Cited: line %d", p.MarkStart)
+	if p.MarkEnd > p.MarkStart {
+		fmt.Fprintf(&b, " to %d", p.MarkEnd)
+	}
+	b.WriteString("**\n\n")
+	ticks := "```"
+	for _, l := range p.Lines {
+		for strings.Contains(l, ticks) {
+			ticks += "`"
+		}
+	}
+	b.WriteString(ticks + "\n")
+	for i, l := range p.Lines {
+		n := p.Start + i
+		mark := " "
+		if n >= p.MarkStart && n <= p.MarkEnd {
+			mark = "▌"
+		}
+		fmt.Fprintf(&b, "%s %*d  %s\n", mark, width, n, l)
+	}
+	b.WriteString(ticks)
+	return b.String()
+}
+
+// citeBody is a file's record: the cited lines first when there are any, then the file's text
+// (or its image).
+func (m *mod) citeBody(p *module.RefPreview, rel string, whole func() (Text, error)) string {
+	if p != nil && p.Kind == "image" {
+		return fmt.Sprintf("![%s](%s)\n\n[Full size](%s)", path.Base(rel), p.Image, p.Full)
+	}
+	var b strings.Builder
+	if p != nil && p.MarkStart > 0 {
+		b.WriteString(citedBlock(p) + "\n\n**The file**\n\n")
+	}
+	if t, err := whole(); err == nil {
+		b.WriteString(fence(rel, t.Text, t.Truncated))
+	} else {
+		b.WriteString("This file cannot be shown as text here. Open it in Files.")
+	}
+	return b.String()
 }
 
 // unknownRemote answers a path on a remote place Files does not have: an answer about the
