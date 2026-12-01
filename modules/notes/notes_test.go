@@ -156,3 +156,29 @@ func TestFileResolvesImagesInsideTheFolderOnly(t *testing.T) {
 		t.Error("a file through a link out of the folder was accepted")
 	}
 }
+
+// A link to a note (/o/notes.note/<path>) opens the Notes window on that note, with or
+// without its ".md", and is named by the note's title.
+func TestALinkToANoteOpensItInTheNotesWindow(t *testing.T) {
+	m := &mod{}
+	kinds := m.Manifest().Kinds
+	if len(kinds) != 1 || kinds[0].Kind != "notes.note" || kinds[0].View != "notes" {
+		t.Fatalf("kinds: %+v", kinds)
+	}
+	for in, want := range map[string]string{"daily/2026-12-01": "daily/2026-12-01.md", "ideas/a.md": "ideas/a.md", "../x": "../x"} {
+		if got := kinds[0].KindArgs(in)["path"]; got != want {
+			t.Errorf("args for %q: path %v, want %q", in, got, want)
+		}
+	}
+	st, _ := testStore(t)
+	m.st = st
+	if _, err := st.write("ideas/a", "# A title\n\nbody", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if title, err := kinds[0].Title(t.Context(), nil, "ideas/a.md"); err != nil || title == "" {
+		t.Fatalf("title: %q, %v", title, err)
+	}
+	if _, err := kinds[0].Title(t.Context(), nil, "missing"); err == nil {
+		t.Fatal("a missing note has a title")
+	}
+}

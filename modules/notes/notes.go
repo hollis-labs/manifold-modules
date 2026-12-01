@@ -79,6 +79,8 @@ func (m *mod) Manifest() module.Manifest {
 					return m.open(ctx, p)
 				}},
 		},
+		// A link to one note (/o/notes.note/<path>) opens it in the Notes window, as notes.open does.
+		Kinds: []module.Kind{{Kind: "notes.note", View: "notes", Args: noteArgs, Title: m.noteTitle}},
 		Palette: []module.PaletteProvider{{ID: "search", Title: "Notes", Mode: "commands", Search: m.palette}},
 		Tools:   m.tools(),
 		Settings: []module.Setting{
@@ -128,6 +130,26 @@ func (m *mod) open(ctx context.Context, path string) (module.Window, error) {
 		return module.Window{}, err
 	}
 	return m.h.Desk().Open(ctx, "notes", module.OpenOptions{Args: map[string]any{"path": rel}})
+}
+
+// noteArgs are the Notes window's arguments for the note at path p (".md" may be left off).
+func noteArgs(p string) map[string]any {
+	if rel, err := clean(p); err == nil {
+		p = rel
+	}
+	return map[string]any{"path": p}
+}
+
+// noteTitle is a note's title, for a link to it.
+func (m *mod) noteTitle(_ context.Context, _ module.Host, p string) (string, error) {
+	if m.st == nil {
+		return "", errors.New("notes: not started")
+	}
+	n, err := m.st.read(p)
+	if err != nil {
+		return "", err
+	}
+	return n.Title, nil
 }
 
 // current is the note a window shows: what the page reported, or what it was opened with.
