@@ -64,6 +64,12 @@ func TestSensitive(t *testing.T) {
 		"id_rsa", "keys/id_rsa.pub", "id_ed25519", "id_ecdsa.old",
 		".env", "app/.env", ".env.production", ".netrc", ".npmrc", ".pgpass",
 		".config/gh/token.json", ".local/share/app/client_secret", ".config/app/Secrets.yaml",
+		// The Basalisk Lead's report (1 Dec): credentials and keys named for what they are.
+		"/srv/x/.claude/.credentials.json", ".claude/.credentials.json", "/srv/x/.config/basalisk/agent-key",
+		"/srv/x/.config/gcloud/application_default_credentials.json", ".config/gcloud/credentials.db",
+		".config/gcloud/legacy_credentials/me@example.com/adc.json", ".config/gcloud/configurations/config_default",
+		".config/gh/hosts.yml", "/srv/x/.config/gh", ".git-credentials", "/srv/x/.docker/.credentials.json",
+		"deploy/api_key", "service-key", ".local/share/app/credentials",
 	}
 	for _, p := range refused {
 		if !sensitive(p) {
@@ -74,6 +80,11 @@ func TestSensitive(t *testing.T) {
 		"", "notes/todo.md", "src/token.go", "docs/secrets.md", "tokens/readme.txt",
 		".env.example", ".env.sample", "environment.md", "keynote.txt", "monkey.png",
 		".config/app/settings.json", ".github/workflows/ci.yml", "aws/credentials.md", "ssh/notes.txt",
+		// Prose about credentials in an ordinary folder is the owner's writing; Claude's own
+		// settings and skills stay readable.
+		"/srv/x/notes/credentials-howto.md", "docs/credentials.md", "keyboard.md", "turnkey.txt",
+		".claude/settings.json", ".claude/skills/review/SKILL.md", ".config/basalisk/settings.json",
+		"src/key_test.go", "cmd/hotkey.go",
 	}
 	for _, p := range allowed {
 		if sensitive(p) {
@@ -549,6 +560,9 @@ func TestTools(t *testing.T) {
 		t.Errorf("files_read: %v", v)
 	}
 	fails("files_read", `{"place":"home","path":".aws/credentials"}`, errSensitive)
+	fails("files_read", `{"place":"home","path":".claude/.credentials.json"}`, errSensitive)
+	fails("files_read", `{"place":"home","path":".config/basalisk/agent-key"}`, errSensitive)
+	fails("files_read", `{"place":"home","path":".config/gcloud/application_default_credentials.json"}`, errSensitive)
 	fails("files_read", `{"place":"home","path":"../../etc/passwd"}`, errOutside)
 
 	if v := call("files_grep", `{"query":"FIND"}`); len(v["matches"].([]any)) != 1 {
