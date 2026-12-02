@@ -443,13 +443,11 @@ export function KindFilter({
             <DropdownMenuTrigger
               render={
                 <Button
-                  variant="ghost"
-                  size="xs"
-                  className="shrink-0"
+                  variant="chrome-icon"
+                  size="icon-xs"
                   aria-label={off ? `Kinds shown: ${KINDS.length - off} of ${KINDS.length}` : "Kinds shown: all"}
                 >
                   <Icon name={off ? "list-filter-plus" : "list-filter"} size={12} />
-                  <span>Filter</span>
                 </Button>
               }
             />

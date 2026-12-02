@@ -887,7 +887,7 @@ function SeatRow({
               {rowAge}
             </span>
           )}
-          <div className={`${rowActs} ${exceptionState ? "top-1" : ""} ${canAdd ? "!opacity-100" : ""}`}>
+          <div className={`${rowActs} ${exceptionState ? "top-1" : ""}`}>
             {canAdd && (
               <Button
                 variant="ghost"
@@ -902,23 +902,15 @@ function SeatRow({
                 {busy ? <Spinner className="size-3" /> : <Icon name="plus" size={13} />}
               </Button>
             )}
-            <span
-              className={
-                canAdd
-                  ? "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-popup-open]]:opacity-100"
-                  : ""
-              }
-            >
-              <SeatMenu
-                seat={seat}
-                pinned={pinned}
-                hidden={hidden}
-                onPin={() => onPin(seat.seat)}
-                onHide={onHide}
-                onDetails={onDetails}
-                onRename={() => setRenamingSeat(true)}
-              />
-            </span>
+            <SeatMenu
+              seat={seat}
+              pinned={pinned}
+              hidden={hidden}
+              onPin={() => onPin(seat.seat)}
+              onHide={onHide}
+              onDetails={onDetails}
+              onRename={() => setRenamingSeat(true)}
+            />
           </div>
         </div>
       )}
