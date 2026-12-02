@@ -6,7 +6,18 @@ import { MessageNotice } from "@/components/ui/message"
 import { Textarea } from "@/components/ui/textarea"
 import { message, type OpsClient, type Workstream } from "./api"
 
-export function WorkstreamActions({ w, ops, refresh }: { w: Workstream; ops: OpsClient; refresh: () => void }) {
+export function WorkstreamActions({
+  w,
+  ops,
+  refresh,
+  sendLabel,
+}: {
+  w: Workstream
+  ops: OpsClient
+  refresh: () => void
+  /** When set, renders the Send action as a labelled outline button instead of a compact icon button. */
+  sendLabel?: string
+}) {
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState("")
   const [requestID, setRequestID] = useState("")
@@ -61,36 +72,58 @@ export function WorkstreamActions({ w, ops, refresh }: { w: Workstream; ops: Ops
           </Button>
         )
       )}
-      {canSend && (
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          className={`size-6 ${
-            alreadySent
-              ? "text-primary hover:text-primary"
-              : pending
-                ? "text-warning hover:text-warning"
-                : "text-muted-foreground hover:text-foreground"
-          }`}
-          title={
-            alreadySent
-              ? "Sent to orchestration (click to send follow-up instructions)"
-              : pending
-                ? "Orchestration send pending (click to retry)"
-                : `Send ${w.title} to orchestration`
-          }
-          aria-label={`Send ${w.title} to orchestration`}
-          onClick={(e) => {
-            e.stopPropagation()
-            setNote(pending ? (w.orchestration_request?.note ?? "") : "")
-            setRequestID(pending ? (w.orchestration_request?.request_id ?? "") : crypto.randomUUID())
-            setError("")
-            setOpen(true)
-          }}
-        >
-          <Icon name="send" size={11} />
-        </Button>
-      )}
+      {canSend &&
+        (sendLabel ? (
+          <Button
+            size="xs"
+            variant="outline"
+            title={
+              alreadySent
+                ? "Sent to orchestration (click to send follow-up instructions)"
+                : pending
+                  ? "Orchestration send pending (click to retry)"
+                  : `Send ${w.title} to orchestration`
+            }
+            onClick={(e) => {
+              e.stopPropagation()
+              setNote(pending ? (w.orchestration_request?.note ?? "") : "")
+              setRequestID(pending ? (w.orchestration_request?.request_id ?? "") : crypto.randomUUID())
+              setError("")
+              setOpen(true)
+            }}
+          >
+            {alreadySent ? "Sent to orchestration" : pending ? "Retry orchestration" : sendLabel}
+          </Button>
+        ) : (
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            className={`size-6 ${
+              alreadySent
+                ? "text-primary hover:text-primary"
+                : pending
+                  ? "text-warning hover:text-warning"
+                  : "text-muted-foreground hover:text-foreground"
+            }`}
+            title={
+              alreadySent
+                ? "Sent to orchestration (click to send follow-up instructions)"
+                : pending
+                  ? "Orchestration send pending (click to retry)"
+                  : `Send ${w.title} to orchestration`
+            }
+            aria-label={`Send ${w.title} to orchestration`}
+            onClick={(e) => {
+              e.stopPropagation()
+              setNote(pending ? (w.orchestration_request?.note ?? "") : "")
+              setRequestID(pending ? (w.orchestration_request?.request_id ?? "") : crypto.randomUUID())
+              setError("")
+              setOpen(true)
+            }}
+          >
+            <Icon name="send" size={11} />
+          </Button>
+        ))}
       {!open && error && <MessageNotice tone="error">{error}</MessageNotice>}
       <WindowModal
         open={open}

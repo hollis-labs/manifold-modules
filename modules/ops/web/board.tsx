@@ -1,44 +1,67 @@
 /**
- * The Operations board: Planned, Parked, the Queued band, In Flight, Landing and Complete.
- * The Queued band is its own frame in launch order, and is
- * the only place that is ordered: drag a workstream within it, or use its arrows (siblings
- * only). Dragging a card to a lane moves it. The board shows one level at a time: the top
- * concepts by default; "N inside" steps into one. What it shows is in the window's args
- * (parent, layout), so the agent knows the level in front.
+ * The Operations board (06-operations-board design):
+ * Four active lanes (Planned, Queued with ordinal launch order, In flight, Landing) + quiet
+ * "N off the board" summary (Parked / Complete / Dropped), Board | List toggle, Filter menu,
+ * single primary "+ New workstream", resizable right-hand Peek sidebar on desktop (G7) and
+ * narrow LaneTabs + inline card peek below 860px (G16/G17).
+ * Preserves all Ops sub-views (Activity, Fleet, Agents, Usage, Follow-ups, Seed) via the menu.
  */
 import {
   Icon,
   isOwnerTyping,
   useEvent,
+  useSidebarState,
   type ViewProps,
   WindowBreadcrumbs,
   type WindowCrumb,
   WindowPaneHeader,
   WindowStage,
 } from "@hollis-labs/surface-page/sdk"
-import { type DragEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { IconButton } from "@/components/ui/icon-button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { LaneTab, LaneTabs } from "@/components/ui/lane-tabs"
 import { MessageNotice } from "@/components/ui/message"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SidebarLayout } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ViewHeader } from "@/components/ui/view-header"
+import { OverlayRegion } from "@/components/ui/window-scope"
 import { WorkstreamActions } from "./actions"
 import { BoardActivity } from "./activity"
 import { BoardAgents } from "./agents"
 import { type BoardData, type Card, message, opsClient, STAGES, type Stage, stageLabel } from "./api"
+import { BoardCard, isLandingReady } from "./board-card"
+import { WorkstreamPeek } from "./board-peek"
 import { Fleet } from "./fleet"
 import { FollowupsView } from "./followups"
-import { DRAG_TYPE, EventBusHeaderMonitor, WorkstreamCard } from "./parts"
+import { DRAG_TYPE } from "./parts"
 import { SeedView } from "./seed"
 import { Usage } from "./usage"
 import { WorkstreamView } from "./workstream"
 
-const MAIN: Stage[] = ["planned", "parked", "queued", "in_flight", "landing", "complete"]
+type ActiveLane = "planned" | "queued" | "in_flight" | "landing"
+type FilterMode = "all" | "held" | "no_agent" | "unowned"
+
+const ACTIVE_LANES: { id: ActiveLane; label: string }[] = [
+  { id: "planned", label: "Planned" },
+  { id: "queued", label: "Queued" },
+  { id: "in_flight", label: "In flight" },
+  { id: "landing", label: "Landing" },
+]
 
 export function Board({ win, desk, api }: ViewProps) {
   const ops = useMemo(() => opsClient(api), [api])
@@ -61,23 +84,57 @@ export function Board({ win, desk, api }: ViewProps) {
             ? "followups"
             : win.args.layout === "activity" || win.args.layout === "timeline"
               ? "activity"
-              : win.args.layout === "cards"
-                ? "cards"
-                : "kanban"
-  // Contract Rule 8: "Show settled" and "Dropped" unified into one "Show done (n)" toggle.
-  const showDone =
+              : win.args.layout === "cards" || win.args.layout === "list"
+                ? "list"
+                : "board"
+
+  const showOffBoard =
     win.args.show_done === true || win.args.show_settled === true || win.args.dropped === true || layout === "activity"
+
   const [data, setData] = useState<BoardData | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState<string | null>(null)
   const [making, setMaking] = useState(false)
+  const [filter, setFilter] = useState<FilterMode>("all")
+  const [activeLane, setActiveLane] = useState<ActiveLane>("in_flight")
+  const [offBoardExpanded, setOffBoardExpanded] = useState(false)
+
+  const peekSidebar = useSidebarState("ops.peek", { open: true, sizePx: 360 })
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const boardPaneRef = useRef<HTMLDivElement | null>(null)
+  const [windowWidth, setWindowWidth] = useState(1280)
+  const [boardWidth, setBoardWidth] = useState(1280)
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const measure = () => setWindowWidth(el.clientWidth || 1280)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const el = boardPaneRef.current
+    if (!el) return
+    const measure = () => setBoardWidth(el.clientWidth || 1280)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const isNarrowWindow = windowWidth < 860
+  const useLaneTabs = isNarrowWindow || boardWidth < 886
 
   const load = useCallback(
     async (force = false) => {
       try {
         if (force) setBusy(true)
-        const d = await ops.board(force, showDone)
+        // Always include off-board counts when requested or settled toggled.
+        const d = await ops.board(force, showOffBoard || offBoardExpanded)
         setData(d)
         setError(d.error ?? "")
       } catch (e) {
@@ -86,7 +143,7 @@ export function Board({ win, desk, api }: ViewProps) {
         setBusy(false)
       }
     },
-    [ops, showDone],
+    [ops, showOffBoard, offBoardExpanded],
   )
   useEffect(() => {
     void load()
@@ -102,6 +159,7 @@ export function Board({ win, desk, api }: ViewProps) {
     },
     [desk, win.args, win.id],
   )
+
   useEffect(() => {
     desk.report(win.id, {
       kind: "data",
@@ -123,11 +181,49 @@ export function Board({ win, desk, api }: ViewProps) {
     }
     return m
   }, [data])
+
   const level = useMemo(() => (data?.workstreams ?? []).filter((w) => (w.parent ?? "") === parent), [data, parent])
-  const queued = useMemo(
-    () => (data?.queue ?? []).map((id) => byID.get(id)).filter((w): w is Card => !!w && (w.parent ?? "") === parent),
-    [data, byID, parent],
+  const matchesFilter = useCallback(
+    (w: Card) => {
+      if (filter === "held") return Boolean(w.held)
+      if (filter === "no_agent") return (w.no_live_agent?.length ?? 0) > 0
+      if (filter === "unowned") return !w.owner
+      return true
+    },
+    [filter],
   )
+
+  const queued = useMemo(
+    () =>
+      (data?.queue ?? [])
+        .map((id) => byID.get(id))
+        .filter((w): w is Card => !!w && (w.parent ?? "") === parent && matchesFilter(w)),
+    [data, byID, parent, matchesFilter],
+  )
+
+  const inLane = useCallback(
+    (s: Stage) => {
+      if (s === "queued") return queued
+      return level
+        .filter((w) => w.stage === s && matchesFilter(w))
+        .sort((a, b) => {
+          // Held and warning cards surface first in In flight, then alphabetical.
+          const pa = a.held ? 0 : (a.no_live_agent?.length ?? 0) > 0 ? 1 : 2
+          const pb = b.held ? 0 : (b.no_live_agent?.length ?? 0) > 0 ? 1 : 2
+          if (pa !== pb) return pa - pb
+          return a.title.localeCompare(b.title)
+        })
+    },
+    [level, queued, matchesFilter],
+  )
+
+  const offBoard = useMemo(() => {
+    const parked = level.filter((w) => w.stage === "parked")
+    const complete = level.filter((w) => w.stage === "complete")
+    const dropped = level.filter((w) => w.stage === "dropped")
+    return { parked, complete, dropped, total: parked.length + complete.length + dropped.length }
+  }, [level])
+
   const path = useMemo(() => {
     const out: Card[] = []
     for (let p = byID.get(parent); p && out.length < 8; p = p.parent ? byID.get(p.parent) : undefined) out.unshift(p)
@@ -138,6 +234,11 @@ export function Board({ win, desk, api }: ViewProps) {
     (id: string, newWindow = false, asPage = false) => {
       if (newWindow) {
         void desk.run("ops.open", { id })
+        return
+      }
+      // Clicking the already-selected card on narrow toggles its inline peek closed.
+      if (!asPage && isNarrowWindow && activeWorkstream === id && !isWorkstreamPage) {
+        go({ view_workstream: undefined, workstream_page: undefined, workstream_trail: undefined })
         return
       }
       const nextTrail =
@@ -151,8 +252,9 @@ export function Board({ win, desk, api }: ViewProps) {
         seed: undefined,
       })
     },
-    [activeWorkstream, desk, go, isWorkstreamPage, workstreamTrail],
+    [activeWorkstream, desk, go, isNarrowWindow, isWorkstreamPage, workstreamTrail],
   )
+
   const closeWorkstreamPane = useCallback(() => {
     go({
       view_workstream: undefined,
@@ -160,6 +262,7 @@ export function Board({ win, desk, api }: ViewProps) {
       workstream_trail: undefined,
     })
   }, [go])
+
   const stepBackWorkstream = useCallback(() => {
     if (workstreamTrail.length > 0) {
       const prev = workstreamTrail[workstreamTrail.length - 1]
@@ -176,36 +279,13 @@ export function Board({ win, desk, api }: ViewProps) {
     }
     closeWorkstreamPane()
   }, [activeWorkstream, closeWorkstreamPane, go, isWorkstreamPage, workstreamTrail])
-  const enter = useCallback(
-    (id: string) =>
-      go({
-        parent: id,
-        view_workstream: undefined,
-        workstream_page: undefined,
-        workstream_trail: undefined,
-        seed: undefined,
-      }),
-    [go],
-  )
 
-  const lanes: Stage[] = useMemo(() => [...MAIN, ...(showDone ? (["dropped"] as Stage[]) : [])], [showDone])
-  const inLane = useCallback(
-    (s: Stage) => level.filter((w) => w.stage === s).sort((a, b) => a.title.localeCompare(b.title)),
-    [level],
-  )
-  const unknown = useMemo(() => level.filter((w) => !STAGES.some((s) => s === w.stage)), [level])
-  const orderedWorkstreams = useMemo(
-    () => lanes.flatMap((s) => (s === "queued" ? queued : inLane(s))),
-    [lanes, queued, inLane],
-  )
-  const doneCount = useMemo(
-    () => level.filter((w) => w.stage === "complete" || w.stage === "dropped" || Boolean(w.settled_at)).length,
-    [level],
-  )
+  const orderedWorkstreams = useMemo(() => ACTIVE_LANES.flatMap((l) => inLane(l.id)), [inLane])
+
+  const isBoardView = layout === "board" || layout === "list"
 
   useEffect(() => {
-    const isBoard = layout === "kanban" || layout === "cards"
-    if (activeSeed || !isBoard || orderedWorkstreams.length === 0) return
+    if (activeSeed || !isBoardView || orderedWorkstreams.length === 0) return
     const onKey = (e: KeyboardEvent) => {
       if (isOwnerTyping(e)) return
       if (e.key === "j" || e.key === "ArrowDown") {
@@ -218,101 +298,19 @@ export function Board({ win, desk, api }: ViewProps) {
         const idx = activeWorkstream ? orderedWorkstreams.findIndex((w) => w.id === activeWorkstream) : 1
         const prev = orderedWorkstreams[Math.max(idx - 1, 0)]
         if (prev) open(prev.id, false, isWorkstreamPage)
+      } else if (e.key === "Escape" && activeWorkstream) {
+        e.preventDefault()
+        stepBackWorkstream()
+      } else if (e.key === "Enter" && activeWorkstream && !isWorkstreamPage) {
+        const t = e.target instanceof Element ? e.target : null
+        if (t?.closest("input, textarea, select, button, a, [role='menuitem']")) return
+        e.preventDefault()
+        go({ workstream_page: true })
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [activeSeed, activeWorkstream, isWorkstreamPage, layout, open, orderedWorkstreams])
-
-  const layoutLabel =
-    layout === "fleet"
-      ? "Fleet"
-      : layout === "usage"
-        ? "Usage"
-        : layout === "agents"
-          ? "Agents"
-          : layout === "followups"
-            ? "Follow-ups"
-            : layout === "activity"
-              ? "Activity"
-              : layout === "cards"
-                ? "Cards"
-                : "Kanban"
-
-  const isBoardView = layout === "kanban" || layout === "cards"
-  const inFlightCount = (data?.workstreams ?? []).filter((w) => w.stage === "in_flight").length
-
-  const headerCrumbs = useMemo<WindowCrumb[]>(() => {
-    const crumbs: WindowCrumb[] = [
-      {
-        id: "root",
-        label: `Operations · ${layoutLabel}`,
-        onSelect: () => {
-          if (activeWorkstream) closeWorkstreamPane()
-          else if (parent) go({ parent: "" })
-          else if (layout === "fleet" && win.args.host) go({ host: undefined, host_page: undefined })
-          else if (layout === "agents" && win.args.agent) go({ agent: undefined, agent_page: undefined })
-          else if (layout === "usage" && win.args.source) go({ source: undefined, source_page: undefined })
-        },
-      },
-    ]
-    if (isBoardView || activeWorkstream) {
-      for (const p of path) {
-        crumbs.push({
-          id: `parent:${p.id}`,
-          label: p.title,
-          onSelect: () =>
-            go({
-              parent: p.id,
-              view_workstream: undefined,
-              workstream_page: undefined,
-              workstream_trail: undefined,
-            }),
-        })
-      }
-      for (let i = 0; i < workstreamTrail.length; i++) {
-        const tid = workstreamTrail[i]
-        const tw = byID.get(tid)
-        crumbs.push({
-          id: `trail:${tid}`,
-          label: tw?.title || `ops:${tid}`,
-          onSelect: () =>
-            go({
-              view_workstream: tid,
-              workstream_trail: workstreamTrail.slice(0, i),
-            }),
-        })
-      }
-      if (activeWorkstream) {
-        const aw = byID.get(activeWorkstream)
-        crumbs.push({
-          id: `ws:${activeWorkstream}`,
-          label: aw?.title || `ops:${activeWorkstream}`,
-        })
-      }
-    } else if (layout === "fleet" && typeof win.args.host === "string" && win.args.host) {
-      crumbs.push({ id: `host:${win.args.host}`, label: win.args.host })
-    } else if (layout === "agents" && typeof win.args.agent === "string" && win.args.agent) {
-      crumbs.push({ id: `agent:${win.args.agent}`, label: win.args.agent })
-    } else if (layout === "usage" && typeof win.args.source === "string" && win.args.source) {
-      crumbs.push({ id: `source:${win.args.source}`, label: win.args.source })
-    }
-    return crumbs
-  }, [
-    layoutLabel,
-    isBoardView,
-    activeWorkstream,
-    closeWorkstreamPane,
-    go,
-    parent,
-    layout,
-    win.args.host,
-    win.args.agent,
-    win.args.source,
-    path,
-    workstreamTrail,
-    byID,
-  ])
+  }, [activeSeed, activeWorkstream, go, isBoardView, isWorkstreamPage, open, orderedWorkstreams, stepBackWorkstream])
 
   if (activeSeed) {
     return <SeedView win={win} desk={desk} api={api} onBack={() => go({ seed: undefined, plan: undefined })} />
@@ -327,20 +325,21 @@ export function Board({ win, desk, api }: ViewProps) {
     }
     void load()
   }
+
   const move = (id: string, stage: Stage) => {
     const w = byID.get(id)
     if (!w || w.stage === stage) return
     void act(() => ops.move(id, stage, "moved on the board"))
   }
+
   const dropOnLane = (e: DragEvent, stage: Stage) => {
     e.preventDefault()
     setOver(null)
     const id = e.dataTransfer.getData(DRAG_TYPE)
     if (id) move(id, stage)
   }
-  // In the band: onto a queued sibling puts it before that one; anywhere else in the band, or
-  // from another lane, queues it at the end.
-  const dropInBand = (e: DragEvent, before?: string) => {
+
+  const dropInQueue = (e: DragEvent, before?: string) => {
     e.preventDefault()
     e.stopPropagation()
     setOver(null)
@@ -354,8 +353,9 @@ export function Board({ win, desk, api }: ViewProps) {
       if (last && last.id !== id) void act(() => ops.reorder(id, { after: last.id }))
     }
   }
-  const laneProps = (key: string, onDrop: (e: DragEvent) => void) => ({
-    "data-over": over === key,
+
+  const laneDropProps = (key: string, onDrop: (e: DragEvent) => void) => ({
+    "data-over": over === key ? "true" : undefined,
     onDragOver: (e: DragEvent) => {
       e.preventDefault()
       if (over !== key) setOver(key)
@@ -366,218 +366,132 @@ export function Board({ win, desk, api }: ViewProps) {
     onDrop,
   })
 
-  const card = (w: Card) => (
-    <WorkstreamCard
-      key={w.id}
+  // Summary counts (matches 06-operations-board header: "4 in flight · • 1 held · • 1 without an agent · 3 queued")
+  const inFlightList = inLane("in_flight")
+  const heldCount = level.filter((w) => Boolean(w.held) && w.stage !== "complete" && w.stage !== "dropped").length
+  const noAgentCount = level.filter(
+    (w) => (w.no_live_agent?.length ?? 0) > 0 && w.stage !== "complete" && w.stage !== "dropped",
+  ).length
+  const queuedCount = queued.length
+  const landingList = inLane("landing")
+  const landingReadyCount = landingList.filter((w) => isLandingReady(w)).length
+
+  const summaryNode = isBoardView ? (
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 type-label text-muted-foreground tabular-nums">
+      <span>{inFlightList.length} in flight</span>
+      {heldCount > 0 && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1 text-foreground">
+            <Badge bare size="xs" tone="attention" aria-hidden="true" />
+            <span>{heldCount} held</span>
+          </span>
+        </>
+      )}
+      {noAgentCount > 0 && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1 text-foreground">
+            <Badge bare size="xs" tone="warning" aria-hidden="true" />
+            <span>{noAgentCount} without an agent</span>
+          </span>
+        </>
+      )}
+      <span aria-hidden="true">·</span>
+      <span>{queuedCount} queued</span>
+    </span>
+  ) : (
+    stageLabel(layout)
+  )
+
+  const headerCrumbs: WindowCrumb[] = [
+    {
+      id: "root",
+      label: "Operations",
+      onSelect: () => {
+        if (activeWorkstream) closeWorkstreamPane()
+        else if (parent) go({ parent: "" })
+        else if (!isBoardView) go({ layout: "board" })
+      },
+    },
+    ...path.map((p) => ({
+      id: `parent:${p.id}`,
+      label: p.title,
+      onSelect: () => go({ parent: p.id, view_workstream: undefined, workstream_page: undefined }),
+    })),
+  ]
+
+  const activeCard = activeWorkstream ? byID.get(activeWorkstream) : undefined
+
+  const renderPeek = (w: Card, inline: boolean) => (
+    <WorkstreamPeek
       w={w}
       childWorkstreams={childrenByParent.get(w.id) ?? []}
-      open={open}
-      enter={enter}
-      onRequestStatus={(id) => void ops.activity(id, true).then(() => load())}
-      actions={<WorkstreamActions w={w} ops={ops} refresh={() => void load()} />}
+      ops={ops}
+      inline={inline}
+      onOpenFullPage={() => go({ workstream_page: true })}
+      onOpenNewWindow={() => void desk.run("ops.open", { id: w.id })}
+      onClose={closeWorkstreamPane}
+      onMove={move}
+      onRefresh={() => void load()}
+      sendAction={<WorkstreamActions w={w} ops={ops} refresh={() => void load()} sendLabel="Send to orchestration" />}
     />
   )
 
-  const unknownLane = unknown.length > 0 && (
-    <section aria-label="Unknown stage" className="flex min-w-72 flex-col gap-2 p-2">
-      <h3 className="type-title">Unknown stage</h3>
-      {unknown.map(card)}
-    </section>
-  )
-
-  const band = (
-    <section
-      aria-label="Queued, in launch order"
-      data-ops-band
-      className="flex min-w-0 flex-col gap-1.5 rounded-lg border-2 border-primary/40 border-dashed bg-background p-2 data-[over=true]:border-primary"
-      {...laneProps("queued", (e) => dropInBand(e))}
-    >
-      <h3 className="flex items-center gap-1.5 px-1 type-title">
-        <Icon name="list" size={14} />
-        Queued, in launch order
-        <Badge variant="secondary">{queued.length}</Badge>
-      </h3>
-      <p className="px-1 text-muted-foreground type-body">Advisory: the order does not drive dispatch.</p>
-      {queued.length === 0 && (
-        <p className="px-1 text-muted-foreground type-body">Drag a workstream here to queue it.</p>
-      )}
-      <ul className="flex flex-col gap-1.5">
-        {queued.map((w, i) => (
-          <li
-            key={w.id}
-            className="flex min-w-0 items-start gap-1.5"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => dropInBand(e, w.id)}
-          >
-            <div className="min-w-0 flex-1">
-              <WorkstreamCard
-                w={w}
-                childWorkstreams={childrenByParent.get(w.id) ?? []}
-                open={open}
-                enter={enter}
-                onRequestStatus={(id) => void ops.activity(id, true).then(() => load())}
-                actions={
-                  <span className="flex shrink-0">
-                    <WorkstreamActions w={w} ops={ops} refresh={() => void load()} />
-                    <Button
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={`Move ${w.title} up`}
-                      disabled={i === 0}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void act(() => ops.reorder(w.id, { dir: "up" }))
-                      }}
-                    >
-                      <Icon name="arrow-up" />
-                    </Button>
-                    <Button
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={`Move ${w.title} down`}
-                      disabled={i === queued.length - 1}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void act(() => ops.reorder(w.id, { dir: "down" }))
-                      }}
-                    >
-                      <Icon name="arrow-down" />
-                    </Button>
-                  </span>
-                }
-              />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-
-  const lane = (s: Stage, wide = false): ReactNode => {
-    if (s === "queued")
-      return (
-        <div key={s} className={wide ? "" : "w-72 shrink-0"}>
-          {band}
-        </div>
-      )
-    const list = inLane(s)
+  const renderCard = (w: Card, ordinal?: number, listMode = false, idx?: number, totalInQueue?: number) => {
+    const selected = activeWorkstream === w.id
     return (
-      <section
-        key={s}
-        aria-label={stageLabel(s)}
-        className={`flex min-w-0 flex-col gap-1.5 rounded-md bg-muted/40 p-1.5 data-[over=true]:ring-2 data-[over=true]:ring-ring ${wide ? "" : "w-64 shrink-0"}`}
-        {...laneProps(s, (e) => dropOnLane(e, s))}
-      >
-        <h3 className="flex items-center gap-1.5 px-1 type-title">
-          {stageLabel(s)}
-          <Badge variant="secondary">{list.length}</Badge>
-        </h3>
-        <div
-          className={wide ? "grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-1.5" : "flex flex-col gap-1.5"}
-        >
-          {list.map(card)}
-        </div>
-      </section>
+      <BoardCard
+        key={w.id}
+        w={w}
+        childWorkstreams={childrenByParent.get(w.id) ?? []}
+        selected={selected}
+        ordinal={ordinal}
+        listMode={listMode}
+        onSelect={(id, newWin) => open(id, newWin)}
+        onMove={move}
+        onReorder={ordinal !== undefined ? (dir) => void act(() => ops.reorder(w.id, { dir })) : undefined}
+        canMoveUp={idx !== undefined ? idx > 0 : undefined}
+        canMoveDown={idx !== undefined && totalInQueue !== undefined ? idx < totalInQueue - 1 : undefined}
+        onRequestStatus={(id) => void ops.activity(id, true).then(() => load())}
+        sendAction={<WorkstreamActions w={w} ops={ops} refresh={() => void load()} />}
+        inlinePeek={isNarrowWindow && selected && !isWorkstreamPage ? renderPeek(w, true) : undefined}
+        onDragOverItem={ordinal !== undefined ? (e) => e.preventDefault() : undefined}
+        onDropItem={ordinal !== undefined ? (e) => dropInQueue(e, w.id) : undefined}
+      />
     )
   }
 
-  const workstreamsToolbar = (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-md border border-border/80 bg-card/80 px-3.5 py-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-sm border border-primary/30 bg-primary/10 text-primary">
-          <Icon name={layout === "cards" ? "layout-grid" : "columns-3"} size={14} />
-        </span>
-        <nav aria-label="Level" className="flex min-w-0 flex-wrap items-center gap-1 type-chrome">
-          <Button size="xs" variant={parent ? "ghost" : "secondary"} onClick={() => go({ parent: "" })}>
-            All Workstreams
-          </Button>
-          {path.map((p) => (
-            <span key={p.id} className="flex items-center gap-1">
-              <Icon name="chevron-right" size={12} className="text-muted-foreground" />
-              <Button size="xs" variant={p.id === parent ? "secondary" : "ghost"} onClick={() => go({ parent: p.id })}>
-                {p.title}
-              </Button>
-            </span>
-          ))}
-          {parent && (
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              onClick={(e) => open(parent, e.metaKey || e.ctrlKey || e.shiftKey)}
-              onAuxClick={(e) => {
-                if (e.button === 1) {
-                  e.preventDefault()
-                  open(parent, true)
-                }
-              }}
-              title="Inspect this workstream (⌘-click to open in new window)"
-              aria-label="Inspect this workstream"
-            >
-              <Icon name="panel-right-open" size={12} />
-            </Button>
-          )}
-        </nav>
-        <div className="hidden items-center gap-1.5 sm:flex">
-          <Badge variant="outline" size="xs">
-            {inFlightCount} in flight
-          </Badge>
-          <Badge variant="secondary" size="xs">
-            {level.length} shown
-          </Badge>
+  const offBoardSection = offBoard.total > 0 && (
+    <div className="mt-2 flex flex-col gap-1">
+      <Button
+        variant="ghost"
+        size="sm"
+        className="w-full justify-start"
+        aria-expanded={offBoardExpanded}
+        onClick={() => setOffBoardExpanded((v) => !v)}
+      >
+        <span>{offBoard.total} off the board</span>
+        <Icon name={offBoardExpanded ? "chevron-down" : "chevron-right"} size={12} />
+      </Button>
+      <span className="px-2 type-label text-muted-foreground tabular-nums">
+        {offBoard.parked.length} parked · {offBoard.complete.length} complete
+        {offBoard.dropped.length > 0 ? ` · ${offBoard.dropped.length} dropped` : ""}
+      </span>
+      {offBoardExpanded && (
+        <div className="mt-1 flex flex-col gap-2">
+          {[...offBoard.parked, ...offBoard.complete, ...offBoard.dropped].map((w) => renderCard(w))}
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="xs"
-          variant={showDone ? "secondary" : "ghost"}
-          className="gap-1"
-          onClick={() =>
-            go({
-              show_done: !showDone ? true : undefined,
-              show_settled: undefined,
-              dropped: undefined,
-            })
-          }
-          aria-pressed={showDone}
-        >
-          <Icon name={showDone ? "eye-off" : "eye"} size={11} />
-          Show done{doneCount > 0 ? ` (${doneCount})` : ""}
-        </Button>
-        <div className="h-4 w-px bg-border/70" />
-        <Button
-          size="xs"
-          variant={making ? "secondary" : "outline"}
-          className="gap-1"
-          onClick={() => setMaking((v) => !v)}
-        >
-          <Icon name="plus" size={12} />
-          New
-        </Button>
-        <Button
-          size="xs"
-          variant="outline"
-          className="gap-1"
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey) void desk.run("ops.seed")
-            else go({ seed: true })
-          }}
-          title="Seed Operations from the tracker (⌘-click for new window)"
-        >
-          <Icon name="sprout" size={12} />
-          Seed
-        </Button>
-      </div>
+      )}
     </div>
   )
 
-  const workstreamDetailPane = activeWorkstream ? (
+  const fullPageWorkstream = activeWorkstream && isWorkstreamPage && (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <WindowPaneHeader
-        title={byID.get(activeWorkstream)?.title || `ops:${activeWorkstream}`}
+        title={activeCard?.title || `ops:${activeWorkstream}`}
         icon="radar"
-        onBack={isWorkstreamPage || workstreamTrail.length > 0 ? stepBackWorkstream : undefined}
-        onExpand={!isWorkstreamPage ? () => go({ workstream_page: true }) : undefined}
+        onBack={stepBackWorkstream}
         onPopOut={() => void desk.run("ops.open", { id: activeWorkstream })}
         popOutTitle="Pop out workstream into its own window"
         onClose={closeWorkstreamPane}
@@ -592,73 +506,285 @@ export function Board({ win, desk, api }: ViewProps) {
         />
       </div>
     </div>
-  ) : null
+  )
+
+  const filterLabel =
+    filter === "held" ? "Held" : filter === "no_agent" ? "No agent" : filter === "unowned" ? "Unowned" : "Filter"
+
+  const boardContent = (
+    <div ref={boardPaneRef} className="@container flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      {making && (
+        <NewForm
+          parent={parent}
+          done={() => setMaking(false)}
+          create={(w) => act(() => ops.create(w)).then(() => setMaking(false))}
+        />
+      )}
+
+      {/* Narrow lane tabs (when < 886px in Board mode, G17) */}
+      {layout === "board" && useLaneTabs && (
+        <LaneTabs label="Workstream lanes">
+          {ACTIVE_LANES.map((lane) => {
+            const list = inLane(lane.id)
+            const laneTone =
+              lane.id === "in_flight" && list.some((w) => w.held)
+                ? "attention"
+                : lane.id === "in_flight" && list.some((w) => (w.no_live_agent?.length ?? 0) > 0)
+                  ? "warning"
+                  : lane.id === "landing" && list.some((w) => isLandingReady(w))
+                    ? "success"
+                    : undefined
+            return (
+              <LaneTab
+                key={lane.id}
+                active={activeLane === lane.id}
+                count={list.length}
+                tone={laneTone}
+                onClick={() => setActiveLane(lane.id)}
+              >
+                {lane.label}
+              </LaneTab>
+            )
+          })}
+        </LaneTabs>
+      )}
+
+      {level.length === 0 ? (
+        <Empty className="flex-1">
+          <EmptyHeader>
+            <EmptyTitle>{parent ? "Nothing inside yet" : "No workstreams yet"}</EmptyTitle>
+            <EmptyDescription>
+              Create a workstream with New workstream, or seed the board from the tracker.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : layout === "list" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+          {ACTIVE_LANES.map((lane) => {
+            const list = inLane(lane.id)
+            if (list.length === 0 && filter !== "all") return null
+            return (
+              <section key={lane.id} aria-label={lane.label} className="pt-3">
+                <div className="flex items-baseline gap-2 border-b border-border pb-1.5">
+                  <h2 className="type-chrome font-medium text-foreground">{lane.label}</h2>
+                  <span className="type-label text-muted-foreground tabular-nums">{list.length}</span>
+                </div>
+                <div className="flex flex-col">
+                  {list.map((w, idx) =>
+                    renderCard(w, lane.id === "queued" ? idx + 1 : undefined, true, idx, list.length),
+                  )}
+                </div>
+              </section>
+            )
+          })}
+          {offBoardSection}
+        </div>
+      ) : (
+        <div
+          className={
+            useLaneTabs
+              ? "min-h-0 flex-1 overflow-y-auto px-3 pb-4"
+              : "grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.22fr)_minmax(0,1fr)] gap-3 overflow-x-auto px-3"
+          }
+        >
+          {ACTIVE_LANES.filter((l) => !useLaneTabs || l.id === activeLane).map((lane) => {
+            const list = inLane(lane.id)
+            const laneHeld = list.filter((w) => w.held).length
+            const laneNoAgent = list.filter((w) => (w.no_live_agent?.length ?? 0) > 0).length
+            const dropHandlers =
+              lane.id === "queued"
+                ? laneDropProps("queued", (e) => dropInQueue(e))
+                : laneDropProps(lane.id, (e) => dropOnLane(e, lane.id))
+
+            return (
+              <section
+                key={lane.id}
+                aria-label={lane.label}
+                className="flex min-h-0 min-w-0 flex-col data-[over=true]:bg-accent/30"
+                {...dropHandlers}
+              >
+                <div className="flex shrink-0 items-baseline gap-1.5 px-0.5 pt-3 pb-2">
+                  {!useLaneTabs && (
+                    <>
+                      <h2 className="type-chrome font-medium text-foreground">{lane.label}</h2>
+                      <span className="type-label text-muted-foreground tabular-nums">{list.length}</span>
+                    </>
+                  )}
+                  {lane.id === "queued" && (
+                    <span className="ml-auto type-label text-muted-foreground">starts top first</span>
+                  )}
+                  {lane.id === "in_flight" && (laneHeld > 0 || laneNoAgent > 0) && (
+                    <span className="ml-auto inline-flex items-center gap-2 type-label text-muted-foreground tabular-nums">
+                      {laneHeld > 0 && (
+                        <span className="inline-flex items-center gap-1">
+                          <Badge bare size="xs" tone="attention" aria-hidden="true" />
+                          <span>{laneHeld} held</span>
+                        </span>
+                      )}
+                      {laneNoAgent > 0 && (
+                        <span className="inline-flex items-center gap-1">
+                          <Badge bare size="xs" tone="warning" aria-hidden="true" />
+                          <span>{laneNoAgent} no agent</span>
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  {lane.id === "landing" && landingReadyCount > 0 && (
+                    <span className="ml-auto inline-flex items-center gap-1 type-label text-muted-foreground tabular-nums">
+                      <Badge bare size="xs" tone="success" aria-hidden="true" />
+                      <span>{landingReadyCount} ready</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pb-4">
+                  {list.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-border p-3 type-label text-muted-foreground">
+                      {lane.id === "queued"
+                        ? "Drag a workstream here to queue it."
+                        : `No ${lane.label.toLowerCase()} workstreams.`}
+                    </div>
+                  ) : (
+                    list.map((w, idx) =>
+                      renderCard(w, lane.id === "queued" ? idx + 1 : undefined, false, idx, list.length),
+                    )
+                  )}
+                  {lane.id === "landing" && !useLaneTabs && offBoardSection}
+                  {useLaneTabs && lane.id === "in_flight" && queued[0] && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="mt-1 w-full justify-between"
+                      onClick={() => setActiveLane("queued")}
+                    >
+                      <span className="truncate type-label text-muted-foreground">
+                        Starts next: <span className="text-foreground">{queued[0].title}</span>
+                      </span>
+                      <Icon name="chevron-right" size={12} />
+                    </Button>
+                  )}
+                  {useLaneTabs && offBoardSection}
+                </div>
+              </section>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <ViewHeader
-        title="Operations"
-        description={layoutLabel}
-        icon={<Icon name="radar" size={16} />}
-        breadcrumbs={headerCrumbs.length > 1 ? <WindowBreadcrumbs crumbs={headerCrumbs} /> : undefined}
-        actions={[
-          {
-            id: "refresh",
-            label: "Refresh operations",
-            icon: <Icon name="refresh-cw" size={14} />,
-            onSelect: () => void load(true),
-            disabled: busy,
-            pending: busy,
-          },
-        ]}
-      >
-        <EventBusHeaderMonitor activeCount={inFlightCount} />
-        <ToggleGroup
-          size="sm"
-          spacing={0}
-          value={[layout]}
-          onValueChange={(v: string[]) =>
-            v[0] &&
-            go({
-              layout: v[0],
-              view_workstream: undefined,
-              workstream_page: undefined,
-              workstream_trail: undefined,
-            })
+    <div ref={containerRef} className="flex h-full min-h-0 flex-col bg-background">
+      {!fullPageWorkstream && (
+        <ViewHeader
+          compact
+          title={isBoardView ? "Operations" : `Operations · ${stageLabel(layout)}`}
+          breadcrumbs={headerCrumbs.length > 1 ? <WindowBreadcrumbs crumbs={headerCrumbs} /> : undefined}
+          summary={summaryNode}
+          viewSwitch={
+            isBoardView ? (
+              <ToggleGroup
+                size="sm"
+                spacing={0}
+                value={[layout]}
+                onValueChange={(v: string[]) => v[0] && go({ layout: v[0] })}
+                aria-label="Board display"
+              >
+                <ToggleGroupItem value="board">
+                  <Icon name="columns-3" size={13} />
+                  Board
+                </ToggleGroupItem>
+                <ToggleGroupItem value="list">
+                  <Icon name="list" size={13} />
+                  List
+                </ToggleGroupItem>
+              </ToggleGroup>
+            ) : (
+              <Button size="xs" variant="outline" onClick={() => go({ layout: "board" })}>
+                <Icon name="columns-3" size={13} />
+                Back to Board
+              </Button>
+            )
           }
-          aria-label="Layout"
+          primaryAction={
+            isBoardView
+              ? {
+                  id: "new-workstream",
+                  label: "New workstream",
+                  icon: <Icon name="plus" size={13} />,
+                  onSelect: () => setMaking((v) => !v),
+                }
+              : undefined
+          }
+          trailing={
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <IconButton
+                    variant="chrome-icon"
+                    size="icon-sm"
+                    label="Operations menu"
+                    icon={<Icon name="ellipsis" size={14} />}
+                  />
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem disabled={busy} onClick={() => void load(true)}>
+                  <Icon name="refresh-cw" size={13} />
+                  Refresh operations
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => go({ seed: true })}>
+                  <Icon name="sprout" size={13} />
+                  Seed from tracker
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Operations views</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => go({ layout: "board", view_workstream: undefined })}>
+                  Board
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => go({ layout: "activity", view_workstream: undefined })}>
+                  Activity stream
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => go({ layout: "fleet", view_workstream: undefined })}>
+                  Fleet telemetry
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => go({ layout: "agents", view_workstream: undefined })}>
+                  Agents & sessions
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => go({ layout: "usage", view_workstream: undefined })}>
+                  Provider usage
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => go({ layout: "followups", view_workstream: undefined })}>
+                  Follow-ups{(data?.followups.length ?? 0) > 0 ? ` (${data?.followups.length})` : ""}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
         >
-          <ToggleGroupItem value="kanban" aria-label="Kanban" title="Kanban Board">
-            <Icon name="columns-3" size={14} />
-          </ToggleGroupItem>
-          <ToggleGroupItem value="cards" aria-label="Cards" title="Cards Grid">
-            <Icon name="layout-grid" size={14} />
-          </ToggleGroupItem>
-          <ToggleGroupItem value="activity" aria-label="Activity" title="Activity Stream">
-            <Icon name="activity" size={14} />
-          </ToggleGroupItem>
-          <ToggleGroupItem value="fleet" aria-label="Fleet" title="Fleet Telemetry">
-            <Icon name="server" size={14} />
-          </ToggleGroupItem>
-          <ToggleGroupItem value="agents" aria-label="Agents" title="Agents & Sessions">
-            <Icon name="bot" size={14} />
-          </ToggleGroupItem>
-          <ToggleGroupItem value="usage" aria-label="Usage" title="Provider Usage & Quotas">
-            <Icon name="gauge" size={14} />
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="followups"
-            aria-label="Follow-ups"
-            title={`Follow-ups${(data?.followups.length ?? 0) > 0 ? ` (${data?.followups.length})` : ""}`}
-            className="relative"
-          >
-            <Icon name="bookmark-check" size={14} />
-            {(data?.followups.length ?? 0) > 0 && (
-              <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
-            )}
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </ViewHeader>
+          {isBoardView && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button size="sm" variant={filter === "all" ? "outline" : "secondary"}>
+                    <Icon name="list-filter" size={13} />
+                    {filterLabel}
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>Filter workstreams</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => setFilter("all")}>All workstreams</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setFilter("held")}>Held ({heldCount})</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setFilter("no_agent")}>
+                  Without an agent ({noAgentCount})
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setFilter("unowned")}>Unowned</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </ViewHeader>
+      )}
+
       {error && layout !== "agents" && (
         <div className="flex shrink-0 items-center justify-between border-b bg-destructive/10 px-3 py-1.5">
           <MessageNotice tone="error">{error}</MessageNotice>
@@ -667,112 +793,64 @@ export function Board({ win, desk, api }: ViewProps) {
           </Button>
         </div>
       )}
-      {making && isBoardView && (
-        <NewForm
-          parent={parent}
-          done={() => setMaking(false)}
-          create={(w) => act(() => ops.create(w)).then(() => setMaking(false))}
-        />
-      )}
-      {layout === "fleet" ? (
-        <Fleet win={win} desk={desk} api={api} />
-      ) : layout === "usage" ? (
-        <Usage win={win} desk={desk} api={api} />
-      ) : layout === "agents" ? (
-        <BoardAgents win={win} desk={desk} api={api} />
-      ) : !data ? (
-        <div className="flex flex-1 items-center justify-center">
-          <Spinner />
-        </div>
-      ) : layout === "followups" ? (
-        <FollowupsView
-          followups={data.followups}
-          workstreams={data.workstreams}
-          ops={ops}
-          onOpenWorkstream={(wsId, newWin) => open(wsId, newWin)}
-          onRefresh={() => void load()}
-        />
-      ) : layout === "activity" ? (
-        <WindowStage
-          list={
-            <BoardActivity
-              win={win}
-              desk={desk}
-              api={api}
-              workstreams={data.workstreams}
-              onOpenWorkstream={(wsId, newWin) => open(wsId, newWin)}
-            />
-          }
-          listWidthClass="md:w-[48%] lg:w-[50%]"
-          aside={!isWorkstreamPage ? workstreamDetailPane : undefined}
-          page={isWorkstreamPage ? workstreamDetailPane : undefined}
-          onEscape={() => {
-            if (activeWorkstream) {
-              stepBackWorkstream()
-              return true
+
+      <OverlayRegion className="flex min-h-0 flex-1 flex-col">
+        {fullPageWorkstream ? (
+          fullPageWorkstream
+        ) : layout === "fleet" ? (
+          <Fleet win={win} desk={desk} api={api} />
+        ) : layout === "usage" ? (
+          <Usage win={win} desk={desk} api={api} />
+        ) : layout === "agents" ? (
+          <BoardAgents win={win} desk={desk} api={api} />
+        ) : !data ? (
+          <div className="flex flex-1 items-center justify-center">
+            <Spinner />
+          </div>
+        ) : layout === "followups" ? (
+          <FollowupsView
+            followups={data.followups}
+            workstreams={data.workstreams}
+            ops={ops}
+            onOpenWorkstream={(wsId, newWin) => open(wsId, newWin)}
+            onRefresh={() => void load()}
+          />
+        ) : layout === "activity" ? (
+          <WindowStage
+            list={
+              <BoardActivity
+                win={win}
+                desk={desk}
+                api={api}
+                workstreams={data.workstreams}
+                onOpenWorkstream={(wsId, newWin) => open(wsId, newWin)}
+              />
             }
-            return false
-          }}
-          onEnter={() => {
-            if (activeWorkstream && !isWorkstreamPage) {
-              go({ workstream_page: true })
-              return true
-            }
-            return false
-          }}
-        />
-      ) : (
-        <WindowStage
-          list={
-            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3">
-              {workstreamsToolbar}
-              {level.length === 0 ? (
-                <Empty className="flex-1">
-                  <EmptyHeader>
-                    <EmptyTitle>{parent ? "Nothing inside yet" : "No workstreams yet"}</EmptyTitle>
-                    <EmptyDescription>
-                      Add one with New, ask the agent, or seed the board from the tracker (a preview first; nothing is
-                      written until you apply it).
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : layout === "kanban" ? (
-                <div className="flex min-h-0 flex-1 items-start gap-2 overflow-auto">
-                  {lanes.map((s) => lane(s))}
-                  {unknownLane}
-                </div>
-              ) : (
-                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-                  {lanes.map((s) => lane(s, true))}
-                  {unknownLane}
-                </div>
-              )}
-            </div>
-          }
-          listWidthClass="md:w-[50%] lg:w-[54%]"
-          aside={!isWorkstreamPage ? workstreamDetailPane : undefined}
-          page={isWorkstreamPage ? workstreamDetailPane : undefined}
-          onEscape={() => {
-            if (activeWorkstream) {
-              stepBackWorkstream()
-              return true
-            }
-            if (parent) {
-              const parentCard = byID.get(parent)
-              go({ parent: parentCard?.parent ?? "" })
-              return true
-            }
-            return false
-          }}
-          onEnter={() => {
-            if (activeWorkstream && !isWorkstreamPage) {
-              go({ workstream_page: true })
-              return true
-            }
-            return false
-          }}
-        />
-      )}
+            listWidthClass="md:w-[48%] lg:w-[50%]"
+            aside={activeCard ? renderPeek(activeCard, false) : undefined}
+          />
+        ) : activeCard && !isNarrowWindow ? (
+          <SidebarLayout
+            side="right"
+            width="peek"
+            open={true}
+            onOpenChange={(next) => {
+              if (!next) closeWorkstreamPane()
+            }}
+            sizePx={peekSidebar.sizePx}
+            onSizeChange={peekSidebar.setSizePx}
+            narrow="overlay"
+            narrowBelow={640}
+            sidebarTitle={activeCard.title}
+            collapsedHandle={false}
+            sidebar={renderPeek(activeCard, false)}
+          >
+            {boardContent}
+          </SidebarLayout>
+        ) : (
+          boardContent
+        )}
+      </OverlayRegion>
     </div>
   )
 }
@@ -799,7 +877,7 @@ function NewForm({
       .slice(0, 48)
   return (
     <form
-      className="flex shrink-0 flex-wrap items-end gap-2 border-b px-3 py-2"
+      className="flex shrink-0 flex-wrap items-end gap-2 border-b border-border bg-card/40 px-3 py-2.5"
       onSubmit={(e) => {
         e.preventDefault()
         if (title.trim())
@@ -812,15 +890,15 @@ function NewForm({
           })
       }}
     >
-      <Label className="flex flex-col items-start gap-1 ">
+      <Label className="flex flex-col items-start gap-1">
         Title
         <Input value={title} onChange={(e) => setTitle(e.target.value)} className="w-72" autoFocus />
       </Label>
-      <Label className="flex flex-col items-start gap-1 ">
-        Id (never changes)
-        <Input value={slug} onChange={(e) => setID(e.target.value)} className="w-56" />
+      <Label className="flex flex-col items-start gap-1">
+        Slug
+        <Input value={slug} onChange={(e) => setID(e.target.value)} className="w-52" />
       </Label>
-      <Label className="flex flex-col items-start gap-1 ">
+      <Label className="flex flex-col items-start gap-1">
         Owner
         <Input value={owner} onChange={(e) => setOwner(e.target.value)} className="w-40" />
       </Label>
@@ -829,7 +907,7 @@ function NewForm({
           <SelectValue>{(v: string) => stageLabel(v)}</SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {MAIN.map((s) => (
+          {STAGES.map((s) => (
             <SelectItem key={s} value={s}>
               {stageLabel(s)}
             </SelectItem>
