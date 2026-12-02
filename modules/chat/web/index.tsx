@@ -76,7 +76,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { MessageNotice } from "@/components/ui/message"
 import { MetaLine } from "@/components/ui/meta-line"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { PromptInput, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
+import { PromptInput, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
 import { SectionLabel } from "@/components/ui/section-label"
 import {
   Sidebar,
@@ -229,13 +229,23 @@ function StateDot({ state }: { state: State }) {
   )
 }
 
+const stateTextTone: Record<State, string> = {
+  stopped: "text-muted-foreground",
+  starting: "text-warning",
+  idle: "text-muted-foreground",
+  running: "text-info",
+  stalled: "text-warning",
+  waiting: "text-attention",
+  crashed: "text-destructive",
+}
+
 /** The state said once inline as a quiet dot + word (01-agent-chat header, G10). */
 function StateBadge({ state }: { state: State }) {
   const tone = stateBadgeTone[state]
   return (
     <span
       title={stateSays[state] ?? state}
-      className="inline-flex shrink-0 items-center gap-1.5 type-label text-muted-foreground"
+      className={`inline-flex shrink-0 items-center gap-1.5 type-label ${stateTextTone[state] ?? "text-muted-foreground"}`}
     >
       <Badge bare size="xs" tone={tone} aria-hidden="true" />
       <span>{stateLabel[state] ?? state}</span>
@@ -1661,8 +1671,9 @@ function Composer({
 
   return (
     // A reference dragged from anywhere on the desk drops into the message as its reference.
+    // Dock sits in the same column as the stream with no separate frame (01-agent-chat).
     <div
-      className="border-t border-border px-6 py-2.5"
+      className="shrink-0 px-6 pt-1.5 pb-3"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("application/x-surface-cite")) {
           e.preventDefault()
@@ -1722,47 +1733,102 @@ function Composer({
           </div>
         )}
         {queue.length > 0 && (
-          <div data-slot="composer-queue" className="flex flex-wrap items-center gap-1">
-            <ul ref={chips} aria-label="Queued messages" className="contents">
+          <div data-slot="composer-queue" className="flex flex-col gap-1 py-0.5">
+            <ul ref={chips} aria-label="Queued messages" className="flex flex-col gap-1">
               {queue.map((q, index) => (
-                <li key={q.id} className="contents">
-                  <QueuedChip
-                    text={q.text}
-                    onEdit={() => edit(q.id)}
-                    onRemove={() => removeChip(q.id, index)}
-                    onSendNow={steer ? () => void sessionQueue.sendNow(q.id) : undefined}
-                  />
+                <li key={q.id} data-slot="queued-message" className="flex min-w-0 items-start gap-2">
+                  <span className="grid size-4 shrink-0 place-items-center pt-0.5 text-muted-foreground">
+                    <Icon name="clock" size={13} />
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`Queued message: ${q.text}`}
+                            aria-keyshortcuts="Enter Delete Backspace"
+                            className="line-clamp-2 max-w-[72ch] cursor-pointer type-body text-foreground wrap-anywhere"
+                            onClick={() => edit(q.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault()
+                                edit(q.id)
+                              } else if (e.key === "Delete" || e.key === "Backspace") {
+                                e.preventDefault()
+                                removeChip(q.id, index)
+                              }
+                            }}
+                          >
+                            {q.text}
+                          </span>
+                        }
+                      />
+                      <TooltipContent className="whitespace-pre-wrap wrap-break-word">{q.text}</TooltipContent>
+                    </Tooltip>
+                    {index === queue.length - 1 && (
+                      <span
+                        data-slot="composer-queue-reason"
+                        role="status"
+                        className="type-label text-muted-foreground"
+                      >
+                        {queueReason(refusal, seatName)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {steer && (
+                      <Button type="button" size="xs" variant="ghost" onClick={() => void sessionQueue.sendNow(q.id)}>
+                        Send now
+                      </Button>
+                    )}
+                    <Button type="button" size="xs" variant="ghost" onClick={() => edit(q.id)}>
+                      Edit
+                    </Button>
+                    <Button type="button" size="xs" variant="ghost" onClick={() => removeChip(q.id, index)}>
+                      Remove
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
-            <span data-slot="composer-queue-reason" role="status" className="type-chrome text-muted-foreground">
-              {queueReason(refusal, seatName)}
-            </span>
             {refusal?.reason === "elsewhere" ? (
-              // Retry cannot succeed while another window holds the input: take it, then the queue sends.
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={async () => {
-                  if (await store.takeover()) await sessionQueue.flush()
-                }}
-              >
-                Take over
-              </Button>
+              <div className="pl-6">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={async () => {
+                    if (await store.takeover()) await sessionQueue.flush()
+                  }}
+                >
+                  Take over
+                </Button>
+              </div>
             ) : (
-              // A message the agent could not take now goes by itself when it finishes: a retry
-              // could only be refused again.
               refusal &&
               refusal.reason !== "unsupported" && (
-                <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
-                  Retry
-                </Button>
+                <div className="pl-6">
+                  <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
+                    Retry
+                  </Button>
+                </div>
               )
             )}
           </div>
         )}
-        <PromptInput onSubmit={submit}>
+        <PromptInput
+          onSubmit={submit}
+          submitAction={
+            <PromptInputSubmit
+              status={busy && !draft.trim() ? "streaming" : "ready"}
+              label={busy && draft.trim() ? "Queue" : "Send"}
+              onStop={store.stop}
+              disabled={!busy && !draft.trim()}
+            />
+          }
+        >
           <PromptInputTextarea
             ref={textarea}
             value={draft}
@@ -1771,7 +1837,7 @@ function Composer({
               !busy
                 ? `Message ${seatName}…`
                 : steer
-                  ? `${seatName} is working. Enter queues; ${sendNowWords()} sends now.`
+                  ? `Steer ${seatName}…`
                   : `${seatName} is working. Enter queues your message.`
             }
             onChange={(e) => setDraft(e.target.value)}
@@ -1784,22 +1850,27 @@ function Composer({
               handleComposerSmallPieceShortcut(e)
             }}
           />
-          {offerNow && draft.trim() && (
-            <IconButton
-              type="button"
-              size="icon-xs"
-              label="Send now"
-              shortcut={sendNowKey()}
-              icon={<Icon name="send-horizontal" size={12} />}
-              onClick={sendNow}
-            />
-          )}
-          <PromptInputSubmit
-            status={busy && !draft.trim() ? "streaming" : "ready"}
-            label={busy && draft.trim() ? "Queue" : "Send"}
-            onStop={store.stop}
-            disabled={!busy && !draft.trim()}
-          />
+          <PromptInputFooter>
+            <div className="flex items-center gap-0.5">
+              {offerNow && draft.trim() && (
+                <Button type="button" size="xs" variant="ghost" onClick={sendNow}>
+                  <Icon name="send-horizontal" size={12} />
+                  Send now
+                  <Kbd size="xs">{sendNowKey()}</Kbd>
+                </Button>
+              )}
+            </div>
+            <span className="ml-auto inline-flex items-center gap-1.5 pr-1 type-label text-muted-foreground">
+              <span className="hidden @sm/composer:inline">
+                {busy
+                  ? queue.length > 0
+                    ? `queues behind ${queue.length}`
+                    : "queues while working"
+                  : "Enter to send"}
+              </span>
+              <Kbd size="xs">↵</Kbd>
+            </span>
+          </PromptInputFooter>
         </PromptInput>
       </div>
     </div>

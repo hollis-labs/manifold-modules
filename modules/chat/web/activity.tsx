@@ -70,7 +70,7 @@ export const ActivityLine = memo(function ActivityLine({ store }: { store: Conve
   const busy = running === "1"
   return (
     <>
-      <div className="flex shrink-0 items-center border-t border-border px-5 py-1">
+      <div className="flex shrink-0 items-center px-6 pt-1">
         <Button
           type="button"
           variant="ghost"
