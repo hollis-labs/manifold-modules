@@ -68,6 +68,7 @@ import {
   ConversationViewport,
 } from "@/components/ui/conversation"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { FootLine, FootLineActions, FootLineCounts } from "@/components/ui/foot-line"
 import { IconButton } from "@/components/ui/icon-button"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Item } from "@/components/ui/item"
@@ -77,6 +78,16 @@ import { MetaLine } from "@/components/ui/meta-line"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { PromptInput, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
 import { SectionLabel } from "@/components/ui/section-label"
+import {
+  Sidebar,
+  SidebarBody,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarLayout,
+  SidebarToggle,
+} from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ViewHeader } from "@/components/ui/view-header"
@@ -97,7 +108,7 @@ import {
 import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
 import { seatApprovalRequests } from "./requests"
 import { movePin, orderRoster, parsePins } from "./roster"
-import { RosterSplit, rosterStartWidth } from "./roster-split"
+import { rosterStartWidth } from "./roster-split"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
 
 type State = "stopped" | "starting" | "idle" | "running" | "stalled" | "waiting" | "crashed"
@@ -166,30 +177,37 @@ interface SeatsReply {
 
 const WIRE_BASE = "/api/m/chat/h/chat/v1"
 const POLL_MS = 4000
-/** Narrower than this (CSS pixels of the window, not the screen), the chat shows one pane. */
-const SLIM_PX = 560
+/** Narrower than this (CSS pixels of the window), the roster opens as an OverlayPanel drawer (G7/G17). */
+const SLIM_PX = 640
 
-// A state's colour comes from the theme, and means the same here as everywhere else: green is
-// ready, cyan is the agent working, magenta is the agent waiting on the owner, yellow needs a
-// look, red is broken.
+// Routine healthy states stay neutral (G10); state colours mark active work, waiting, or trouble.
 const stateTone: Record<State, string> = {
-  stopped: "bg-muted-foreground/50",
+  stopped: "border border-muted-foreground/60 bg-transparent",
   starting: "bg-warning animate-pulse motion-reduce:animate-none",
-  idle: "bg-success",
-  running: "bg-chart-2 animate-pulse motion-reduce:animate-none",
+  idle: "bg-muted-foreground/55",
+  running: "bg-info animate-pulse motion-reduce:animate-none",
   stalled: "bg-warning",
-  waiting: "bg-chart-3",
+  waiting: "bg-attention",
   crashed: "bg-destructive",
 }
 const stateBadgeTone = {
   stopped: "neutral",
   starting: "warning",
-  idle: "success",
+  idle: "neutral",
   running: "info",
   stalled: "warning",
   waiting: "attention",
   crashed: "destructive",
 } as const
+const stateLabel: Record<State, string> = {
+  stopped: "Stopped",
+  starting: "Starting",
+  idle: "Idle",
+  running: "Running",
+  stalled: "Stalled",
+  waiting: "Waiting",
+  crashed: "Crashed",
+}
 const stateSays: Record<State, string> = {
   stopped: "Stopped",
   starting: "Starting",
@@ -211,12 +229,17 @@ function StateDot({ state }: { state: State }) {
   )
 }
 
-/** The state said once, as a word with its dot (the session header). */
+/** The state said once inline as a quiet dot + word (01-agent-chat header, G10). */
 function StateBadge({ state }: { state: State }) {
+  const tone = stateBadgeTone[state]
   return (
-    <Badge size="xs" tone={stateBadgeTone[state]} dot title={stateSays[state] ?? state}>
-      {state}
-    </Badge>
+    <span
+      title={stateSays[state] ?? state}
+      className="inline-flex shrink-0 items-center gap-1.5 type-label text-muted-foreground"
+    >
+      <Badge bare size="xs" tone={tone} aria-hidden="true" />
+      <span>{stateLabel[state] ?? state}</span>
+    </span>
   )
 }
 
@@ -517,12 +540,21 @@ function ChatView({ win, desk, api }: ViewProps) {
     void desk.setTitle(win.id, seat && session ? `Chat · ${seat.name}` : "Agent chat")
   }, [desk, win.id, selected, seat, session])
 
+  // The owner can fold the roster away on desktop, or open it as an overlay drawer when narrow.
+  const [rosterOpen, setRosterOpen] = useState(true)
+  const runningCount = useMemo(
+    () => every.filter((s) => s.sessions.some((sess) => sess.state === "running")).length,
+    [every],
+  )
+  const waitingCount = useMemo(
+    () => every.filter((s) => s.sessions.some((sess) => sess.state === "waiting")).length,
+    [every],
+  )
+
   const rosterEl = (
-    <aside className="flex size-full min-h-0 flex-col">
-      {/* The same height and rule as the session header beside it, so one line runs across the window. */}
-      <div
-        className={`flex h-10 shrink-0 items-center border-b border-border pr-1.5 ${org.supported ? "gap-1 pl-1.5" : "gap-2 pl-3"}`}
-      >
+    <Sidebar label="Agent seats">
+      {/* Same 44px height and hairline as ViewHeader compact beside it so one line runs across. */}
+      <SidebarHeader>
         {org.supported ? (
           <RosterScopeControls org={org} host={reply?.host ?? ""} onManage={openManager} />
         ) : (
@@ -530,6 +562,11 @@ function ChatView({ win, desk, api }: ViewProps) {
             <SectionLabel>Seats</SectionLabel>
             <span className="min-w-0 flex-1 truncate type-label text-muted-foreground">{reply ? reply.host : ""}</span>
           </>
+        )}
+        {waitingCount > 0 && (
+          <Badge size="xs" tone="attention" dot>
+            {waitingCount} need you
+          </Badge>
         )}
         <IconButton
           type="button"
@@ -540,8 +577,8 @@ function ChatView({ win, desk, api }: ViewProps) {
           label="Refresh the roster"
           icon={<Icon name="refresh-cw" size={12} />}
         />
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-1.5">
+      </SidebarHeader>
+      <SidebarBody>
         {error && (
           <MessageNotice tone="error" className="px-2 py-1">
             {error}
@@ -549,12 +586,11 @@ function ChatView({ win, desk, api }: ViewProps) {
         )}
         {roster.lead && <SeatRow {...rowProps(roster.lead)} recent={roster.recent.has(roster.lead.seat)} />}
         {roster.pinned.length > 0 && (
-          <div
-            className="flex flex-col gap-px"
+          <SidebarGroup
             onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
             onDrop={() => dropOn(null)}
           >
-            <RosterLabel>Pinned</RosterLabel>
+            <SidebarGroupLabel>Pinned</SidebarGroupLabel>
             {roster.pinned.map((s) => (
               <div
                 key={s.seat}
@@ -571,30 +607,41 @@ function ChatView({ win, desk, api }: ViewProps) {
                 <SeatRow {...rowProps(s)} />
               </div>
             ))}
-            {roster.rest.length > 0 && <RosterLabel>All seats</RosterLabel>}
-          </div>
+          </SidebarGroup>
         )}
-        {roster.rest.map((s) => (
-          <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
-        ))}
+        {roster.rest.length > 0 && (
+          <SidebarGroup>
+            {roster.pinned.length > 0 && <SidebarGroupLabel>All seats</SidebarGroupLabel>}
+            {roster.rest.map((s) => (
+              <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+            ))}
+          </SidebarGroup>
+        )}
         {reply && every.length === 0 && (
           <p className="px-2 py-1 type-chrome text-muted-foreground">No seats on this host.</p>
         )}
         <RosterOrgNotes org={org} hasSeats={!!reply && every.length > 0} onManage={openManager} />
-        {hidden.length > 0 && (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="mt-1  justify-start gap-2  text-muted-foreground"
-            onClick={() => setShowHidden((v) => !v)}
-          >
-            <span className="grid size-4 place-items-center">
-              <Icon name={showHidden ? "eye-off" : "eye"} size={12} />
+      </SidebarBody>
+      <SidebarFooter>
+        <FootLine variant="pane">
+          <FootLineCounts>
+            <span>
+              {hidden.length > 0
+                ? `${hidden.length} hidden${runningCount > 0 ? ` · ${runningCount} running` : ""}`
+                : runningCount > 0
+                  ? `${every.length} seats · ${runningCount} running`
+                  : `${every.length} ${every.length === 1 ? "seat" : "seats"}`}
             </span>
-            {showHidden ? "Hide hidden seats" : `${hidden.length} hidden ${hidden.length === 1 ? "seat" : "seats"}`}
-          </Button>
-        )}
-      </div>
+          </FootLineCounts>
+          {hidden.length > 0 && (
+            <FootLineActions>
+              <Button variant="ghost" size="xs" onClick={() => setShowHidden((v) => !v)}>
+                {showHidden ? "Hide" : "Show"}
+              </Button>
+            </FootLineActions>
+          )}
+        </FootLine>
+      </SidebarFooter>
       <SeatDetails
         api={api}
         seat={details}
@@ -603,12 +650,11 @@ function ChatView({ win, desk, api }: ViewProps) {
         onChanged={reload}
         onSelect={select}
       />
-    </aside>
+    </Sidebar>
   )
-  // The owner can fold the roster away to give the conversation the whole window.
-  const [rosterCollapsed, setRosterCollapsed] = useState(false)
+
   const threadEl = (
-    <main className="flex size-full min-w-0 flex-col">
+    <main className="flex size-full min-w-0 flex-col bg-background">
       {org.managing ? (
         <OrgManager
           api={api}
@@ -635,52 +681,45 @@ function ChatView({ win, desk, api }: ViewProps) {
           desk={desk}
           seat={seat}
           session={session}
-          rosterCollapsed={rosterCollapsed}
-          onToggleRoster={() => setRosterCollapsed((v) => !v)}
           onChanged={reload}
           onSelect={select}
-          onBack={slim ? () => setShowRoster(true) : undefined}
           scopeNote={org.outside(seat.seat)}
         />
       ) : (
-        <ConversationEmptyState
-          icon={<Icon name="messages-square" size={28} />}
-          title="Pick a seat"
-          description="A continuity seat keeps one long-running session; a concurrent seat can run several."
-        />
+        <div className="flex h-full min-h-0 flex-col">
+          <ViewHeader compact leading={<SidebarToggle />} title="Agent chat" />
+          <ConversationEmptyState
+            icon={<Icon name="messages-square" size={28} />}
+            title="Pick a seat"
+            description="A continuity seat keeps one long-running session; a concurrent seat can run several."
+          />
+        </div>
       )}
     </main>
   )
 
-  // A slim window (a phone, a narrow tile) has room for one of them: the roster, or the chat
-  // with a way back to the roster.
-  if (slim) {
-    return (
-      <div ref={rootRef} className="h-full min-h-0 type-body">
-        {(org.managing || (session && seat)) && !showRoster ? threadEl : rosterEl}
-      </div>
-    )
-  }
   return (
     <div ref={rootRef} className="h-full min-h-0 type-body">
-      {/* The roster's width is the owner's: only their drag (or arrow keys) on the divider is
-          kept, as the live setting chat.roster_width; a resize of the window never is. */}
-      <RosterSplit
-        roster={rosterEl}
-        thread={threadEl}
-        collapsed={rosterCollapsed}
-        width={rosterWidth}
-        onKeep={(px) => void setSetting("chat.roster_width", px).catch(() => {})}
-      />
-    </div>
-  )
-}
-
-/** A group's label in the roster. */
-function RosterLabel({ children }: { children: string }) {
-  return (
-    <div className="px-2 pt-2 pb-1 first:pt-1">
-      <SectionLabel>{children}</SectionLabel>
+      <SidebarLayout
+        side="left"
+        width="md"
+        open={slim ? showRoster : rosterOpen}
+        onOpenChange={(next) => {
+          if (slim) setShowRoster(next)
+          else setRosterOpen(next)
+        }}
+        sizePx={rosterWidth}
+        onSizeChange={(px) => void setSetting("chat.roster_width", px).catch(() => {})}
+        narrow="overlay"
+        narrowBelow={SLIM_PX}
+        sidebarTitle="Agent seats"
+        shortcut
+        collapsedHandle={false}
+        sidebar={rosterEl}
+        className="h-full"
+      >
+        {threadEl}
+      </SidebarLayout>
     </div>
   )
 }
@@ -798,7 +837,7 @@ function SeatRow({
             {tag && <Badge variant="outline">{tag}</Badge>}
           </Item>
           {only && (
-            <span className={`${rowTime} ${recent ? "text-chart-2" : "text-muted-foreground"}`}>
+            <span className={`${rowTime} ${recent ? "text-foreground" : "text-muted-foreground"}`}>
               {since(only.last_event_at, now)}
             </span>
           )}
@@ -896,11 +935,8 @@ function SessionPane({
   desk,
   seat,
   session,
-  rosterCollapsed,
-  onToggleRoster,
   onChanged,
   onSelect,
-  onBack,
   scopeNote,
 }: {
   store: ConversationStore
@@ -909,12 +945,8 @@ function SessionPane({
   desk: Desk
   seat: Seat
   session: Session
-  rosterCollapsed: boolean
-  onToggleRoster: () => void
   onChanged: () => Promise<void>
   onSelect: (id: string) => void
-  /** Set in a slim window: back to the roster. */
-  onBack?: () => void
   /** "Outside Build cell": the roster's scope leaves this agent out. */
   scopeNote?: string
 }) {
@@ -958,50 +990,56 @@ function SessionPane({
     setLogs(r.lines)
   }, [api, session.id, logs])
 
+  const metaSummary = [
+    [seat.model || seat.adapter, seat.effort].filter(Boolean).join(" · "),
+    scopeNote,
+  ].filter(Boolean)
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="@container/head shrink-0">
-        <ViewHeader title={seat.name} description={titled ? session.title || "Untitled session" : undefined}>
-          {onBack ? (
-            <IconButton size="icon-xs" label="Back to the seats" icon={<Icon name="chevron-left" />} onClick={onBack} />
-          ) : (
-            <IconButton
-              size="icon-xs"
-              label={rosterCollapsed ? "Show the seats" : "Hide the seats"}
-              icon={<Icon name={rosterCollapsed ? "panel-left-open" : "panel-left-close"} />}
-              aria-pressed={!rosterCollapsed}
-              onClick={onToggleRoster}
-            />
-          )}
-          <StateBadge state={session.state} />
+        <ViewHeader
+          compact
+          leading={<SidebarToggle />}
+          title={seat.name}
+          summary={
+            <span className="inline-flex min-w-0 items-center gap-2">
+              {titled && <span className="truncate">{session.title || "Untitled session"}</span>}
+              <StateBadge state={session.state} />
+            </span>
+          }
+          trailing={
+            <>
+              <IconButton
+                size="icon-xs"
+                variant="chrome-icon"
+                label="Search this chat"
+                icon={<Icon name="search" size={13} />}
+                aria-pressed={searching}
+                onClick={() => setSearching((v) => !v)}
+              />
+              <SessionActions
+                local={!!seat.local}
+                running={!stopped}
+                continuity={seat.shape === "continuity"}
+                disabled={!!acting}
+                onAct={(verb) => void act(verb)}
+                onRename={() => setRenaming(true)}
+                onLogs={() => void showLogs()}
+                onPopOut={() => void desk.open("chat", { key: session.id, args: { session: session.id } })}
+              />
+            </>
+          }
+        >
           {!seat.local && stopped && (
             <Button size="xs" variant="outline" disabled={!!acting} onClick={() => void act("start")}>
-              <Icon name="play" />
+              <Icon name="play" size={12} />
               Start
             </Button>
           )}
+          {metaSummary.length > 0 && <MetaLine items={metaSummary} />}
           {!seat.local && <UsageMeter api={api} session={session.id} seat={seat.seat} refresh={turnsDone} />}
           {!seat.local && <AskToggle api={api} session={session.id} ask={!!session.ask} onChanged={onChanged} />}
-          <IconButton
-            size="icon-xs"
-            label="Search this chat"
-            icon={<Icon name="search" />}
-            aria-pressed={searching}
-            onClick={() => setSearching((v) => !v)}
-          />
-          <SessionActions
-            local={!!seat.local}
-            running={!stopped}
-            continuity={seat.shape === "continuity"}
-            disabled={!!acting}
-            onAct={(verb) => void act(verb)}
-            onRename={() => setRenaming(true)}
-            onLogs={() => void showLogs()}
-            onPopOut={() => void desk.open("chat", { key: session.id, args: { session: session.id } })}
-          />
-          <MetaLine
-            items={[[seat.model || seat.adapter, seat.effort].filter(Boolean).join(" · "), scopeNote].filter(Boolean)}
-          />
         </ViewHeader>
         {renaming && (
           <div className="px-3 py-2">
@@ -1624,7 +1662,7 @@ function Composer({
   return (
     // A reference dragged from anywhere on the desk drops into the message as its reference.
     <div
-      className="border-t border-border px-5 py-2.5"
+      className="border-t border-border px-6 py-2.5"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("application/x-surface-cite")) {
           e.preventDefault()
@@ -1645,16 +1683,16 @@ function Composer({
         }
       }}
     >
-      <div className="@container/composer mx-auto flex w-full max-w-[58rem] flex-col gap-2">
+      <div className="@container/composer flex w-full flex-col gap-2">
         {background && background.length > 0 && <BackgroundLine tasks={background} />}
         {waitingPiece && (
           <div
             data-slot="composer-waiting-piece"
             className="flex items-center gap-1.5 px-0.5 type-label text-muted-foreground"
           >
-            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-chart-3" />
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-attention" />
             <span className="min-w-0 truncate">
-              Waiting on you: <strong className="font-semibold text-chart-3">{waitingPiece.label}</strong>
+              Waiting on you: <strong className="font-semibold text-attention">{waitingPiece.label}</strong>
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-1">
               <Kbd size="xs">⌥1–⌥9</Kbd>
@@ -1664,8 +1702,8 @@ function Composer({
           </div>
         )}
         {approval && (
-          <div className="flex items-center gap-2 rounded-sm border border-chart-3/35 bg-chart-3/10 px-2.5 py-1.5 type-chrome">
-            <Icon name="shield-question-mark" size={13} className="shrink-0 text-chart-3" />
+          <div className="flex items-center gap-2 rounded-md border border-attention/35 bg-attention/10 px-2.5 py-1.5 type-chrome">
+            <Icon name="shield-question-mark" size={13} className="shrink-0 text-attention" />
             <span className="min-w-0 flex-1 truncate">
               Approve <b>{approval.tool || "tool call"}</b>
               {approval.description ? `: ${approval.description}` : ""}
@@ -1758,6 +1796,7 @@ function Composer({
           )}
           <PromptInputSubmit
             status={busy && !draft.trim() ? "streaming" : "ready"}
+            label={busy && draft.trim() ? "Queue" : "Send"}
             onStop={store.stop}
             disabled={!busy && !draft.trim()}
           />

@@ -119,7 +119,7 @@
       "component-restyle": {
         "Button:size-6": 1,
         "Button:text-left": 1,
-        "Button:text-muted-foreground": 2
+        "Button:text-muted-foreground": 1
       },
       "raw-variable": {
         "ring-[var(--color-primary)]": 2
