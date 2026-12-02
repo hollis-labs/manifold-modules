@@ -1,17 +1,24 @@
 /**
  * The agent's work, out of the thread (01-agent-chat design, G15).
  * Tool calls (except card_ask, which the owner answers) and reasoning fold into one quiet
- * Activity line pinned above the composer. Clicking it opens a floating OverlayPanel anchored
- * to the chat pane's OverlayRegion (content-height, raised edge, no scrim, bottom sheet <480px)
- * drawn with the shared Timeline spine and collapsible CardWell detail blocks.
+ * Activity chip pinned above the composer (beside any attached context chips). Clicking it
+ * opens a floating OverlayPanel anchored to the chat pane's OverlayRegion (content-height,
+ * raised edge, no scrim, bottom sheet <480px) drawn with the shared Timeline spine and
+ * full-row clickable CardWell detail blocks.
  */
-import { type ChatItem, type ChatState, type ConversationStore, useChat, useChatItem } from "@hollis-labs/surface-chat"
-import { baseToolName, ChatItemView, describeToolCall, Icon } from "@hollis-labs/surface-page/sdk"
-import { memo, useEffect, useRef } from "react"
+import {
+  type ChatItem,
+  type ChatState,
+  type ConversationStore,
+  formatClock,
+  useChat,
+  useChatItem,
+} from "@hollis-labs/surface-chat"
+import { baseToolName, describeToolCall, Icon } from "@hollis-labs/surface-page/sdk"
+import { type DragEvent, memo, type ReactNode, useEffect, useRef } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { CardWell } from "@/components/ui/card"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { IconButton } from "@/components/ui/icon-button"
 import {
   OverlayPanel,
   OverlayPanelBody,
@@ -22,6 +29,15 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Timeline, TimelineGroup, TimelineItem } from "@/components/ui/timeline"
 
+export interface ContextChip {
+  id: string
+  kind: string
+  kindLabel: string
+  label: string
+  ref: string
+  icon: string
+}
+
 /** Folded out of the thread: reasoning, and every tool call but a question for the owner. */
 export function isFolded(item: ChatItem | undefined): boolean {
   if (!item) return false
@@ -29,18 +45,244 @@ export function isFolded(item: ChatItem | undefined): boolean {
   return item.kind === "tool" && baseToolName(item.name) !== "card_ask"
 }
 
-/** One line for a step. */
+function asRecord(v: unknown): Record<string, unknown> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {}
+  const obj = v as Record<string, unknown>
+  if (obj.input && typeof obj.input === "object" && !Array.isArray(obj.input)) {
+    return obj.input as Record<string, unknown>
+  }
+  return obj
+}
+
+function strOf(obj: Record<string, unknown>, ...keys: string[]): string {
+  for (const k of keys) {
+    const v = obj[k]
+    if (typeof v === "string" && v.trim()) return v.trim()
+  }
+  return ""
+}
+
+function basename(path: string): string {
+  const clean = path.replace(/\/+$/, "")
+  const parts = clean.split("/")
+  return parts[parts.length - 1] || clean
+}
+
+function prettifyNoteName(path: string): string {
+  const base = basename(path).replace(/\.(md|txt|mdx)$/i, "")
+  if (!base) return path
+  const spaced = base.replace(/[-_]+/g, " ").trim()
+  return spaced ? spaced[0].toUpperCase() + spaced.slice(1) : base
+}
+
+/** One line for a step (plain text, used for the compact Activity trigger chip). */
 export function describeStep(item: ChatItem): { icon: string; text: string } {
   if (item.kind === "thinking") {
     const first = item.text.trim().split("\n")[0] ?? ""
     return { icon: "brain", text: first ? `Thinking: ${first}` : "Thinking…" }
   }
   if (item.kind === "tool") {
-    const d = describeToolCall(baseToolName(item.name), item.input)
+    const base = baseToolName(item.name).toLowerCase()
+    const input = asRecord(item.input)
+    if (
+      base === "bash" ||
+      base === "shell" ||
+      base === "run_command" ||
+      base.includes("bash") ||
+      base.includes("shell")
+    ) {
+      return { icon: "terminal", text: "Ran shell" }
+    }
+    if (base.includes("read")) {
+      const path = strOf(input, "path", "file", "target", "note")
+      const isNote = base.includes("note") || /(?:^|\/)notes?\//i.test(path)
+      return {
+        icon: "file-text",
+        text: path ? `Read ${isNote ? prettifyNoteName(path) : basename(path)}` : isNote ? "Read note" : "Read file",
+      }
+    }
+    if (base.includes("grep") || base.includes("search") || base.includes("find")) {
+      const q = strOf(input, "query", "pattern", "q", "text")
+      return { icon: "search", text: q ? `Searched for ${q}` : "Searched repo" }
+    }
+    if (base.includes("edit") || base.includes("write") || base.includes("replace")) {
+      const path = strOf(input, "path", "file", "target")
+      return { icon: "pencil", text: path ? `Edited ${basename(path)}` : "Edited file" }
+    }
+    const d = describeToolCall(baseToolName(item.name), input)
     const summary = d.summary || item.name
     return { icon: d.icon || "wrench", text: d.detail ? `${summary} · ${d.detail}` : summary }
   }
   return { icon: "dot", text: "" }
+}
+
+/** Rich step sentence matching 01-agent-chat: inline ref chips, code spans, diff stats, and error facts. */
+function describeRichStep(item: Extract<ChatItem, { kind: "tool" }>): {
+  icon: string
+  sentence: ReactNode
+  exitLabel?: string
+} {
+  const base = baseToolName(item.name).toLowerCase()
+  const input = asRecord(item.input)
+  const result = item.result ?? ""
+  const isError = item.status === "error"
+
+  // Read file / read note
+  if (base.includes("read")) {
+    const path = strOf(input, "path", "file", "target", "note")
+    const isNote = base.includes("note") || /(?:^|\/)notes?\//i.test(path)
+    const label = path ? (isNote ? prettifyNoteName(path) : basename(path)) : ""
+    return {
+      icon: "file-text",
+      sentence: (
+        <>
+          <span>{isNote ? "Read the note" : "Read the file"}</span>
+          {label && (
+            <span
+              data-slot="step-ref-chip"
+              className="inline-flex items-center gap-1 rounded-sm border border-border bg-muted/50 px-1 type-label text-foreground"
+            >
+              <Icon name="file-text" size={11} className="shrink-0 text-muted-foreground" />
+              <span>{label}</span>
+            </span>
+          )}
+        </>
+      ),
+    }
+  }
+
+  // Search / grep
+  if (base.includes("grep") || base.includes("search") || base.includes("find")) {
+    const query = strOf(input, "query", "pattern", "q", "text")
+    const matchCount = result.match(/(\d+\s+match(?:es)?)/i)?.[1]
+    return {
+      icon: "search",
+      sentence: (
+        <>
+          <span>Searched the repo for</span>
+          {query && <code className="type-identifier type-chrome text-foreground">{query}</code>}
+          {matchCount && <span className="type-label text-muted-foreground">· {matchCount}</span>}
+        </>
+      ),
+    }
+  }
+
+  // Edit / write
+  if (base.includes("edit") || base.includes("write") || base.includes("replace")) {
+    const path = strOf(input, "path", "file", "target")
+    const file = path ? basename(path) : ""
+    const moreMatch = result.match(/\band\s+(\d+\s+more\s+files?)/i)?.[1]
+    const diffMatch = result.match(/\(\+(\d+)\s+[-−](\d+)\)/) ?? result.match(/\+(\d+)\s+[-−](\d+)/)
+    return {
+      icon: "pencil",
+      sentence: (
+        <>
+          <span>Edited</span>
+          {file && <code className="type-identifier type-chrome text-foreground">{file}</code>}
+          {moreMatch && <span>and {moreMatch}</span>}
+          {diffMatch && (
+            <span className="inline-flex items-baseline gap-1 type-identifier type-label tabular-nums">
+              <span className="text-muted-foreground">·</span>
+              <span className="text-success">+{diffMatch[1]}</span>
+              <span className="text-destructive">−{diffMatch[2]}</span>
+            </span>
+          )}
+        </>
+      ),
+    }
+  }
+
+  // Shell / command
+  if (
+    base === "bash" ||
+    base === "shell" ||
+    base === "run_command" ||
+    base.includes("bash") ||
+    base.includes("shell") ||
+    base.includes("exec")
+  ) {
+    const cmd = strOf(input, "command", "cmd")
+    const failCount = result.match(/(\d+\s+failed)/i)?.[1]
+    const exitMatch = result.match(/exit(?:\s+code)?\s+(\d+)/i)?.[1]
+    return {
+      icon: "terminal",
+      sentence: (
+        <>
+          <span>Ran</span>
+          {cmd && <code className="type-identifier type-chrome text-foreground">{cmd}</code>}
+          {isError && <span className="type-label text-destructive">· {failCount || "failed"}</span>}
+        </>
+      ),
+      exitLabel: isError ? `exit ${exitMatch ?? "1"}` : undefined,
+    }
+  }
+
+  const d = describeToolCall(baseToolName(item.name), input)
+  return {
+    icon: d.icon || "wrench",
+    sentence: (
+      <>
+        <span className={isError ? "text-destructive" : "text-foreground"}>{d.summary || item.name}</span>
+        {d.detail && <span className="type-label text-muted-foreground">· {d.detail}</span>}
+      </>
+    ),
+    exitLabel: isError ? "failed" : undefined,
+  }
+}
+
+/** Clean step output rendered directly inside TimelineItem's CardWell (no nested Tool/card chrome). */
+function StepOutputDetail({ item }: { item: Extract<ChatItem, { kind: "tool" }> }) {
+  const result = item.result?.trim()
+  if (result) {
+    const lines = result.split("\n")
+    return (
+      <pre className="type-identifier max-h-60 overflow-auto type-label whitespace-pre-wrap text-foreground">
+        {lines.map((line, i) => {
+          const key = `${i}:${line.slice(0, 24)}`
+          const suffix = i < lines.length - 1 ? "\n" : ""
+          const trimmed = line.trimStart()
+          if (trimmed.startsWith("✓")) {
+            const lead = line.slice(0, line.indexOf("✓"))
+            return (
+              <span key={key}>
+                {lead}
+                <span className="text-success">✓</span>
+                {line.slice(line.indexOf("✓") + 1)}
+                {suffix}
+              </span>
+            )
+          }
+          if (trimmed.startsWith("✗") || trimmed.startsWith("×")) {
+            const sym = trimmed[0] ?? "✗"
+            const at = line.indexOf(sym)
+            return (
+              <span key={key}>
+                {line.slice(0, at)}
+                <span className="text-destructive">{sym}</span>
+                {line.slice(at + 1)}
+                {suffix}
+              </span>
+            )
+          }
+          return (
+            <span key={key}>
+              {line}
+              {suffix}
+            </span>
+          )
+        })}
+      </pre>
+    )
+  }
+  if (item.input !== undefined) {
+    const formatted = typeof item.input === "string" ? item.input : JSON.stringify(item.input, null, 2)
+    return (
+      <pre className="type-identifier max-h-60 overflow-auto type-label whitespace-pre-wrap text-muted-foreground">
+        {formatted}
+      </pre>
+    )
+  }
+  return null
 }
 
 /** The steps since the last message of the owner: "running|count|last id". */
@@ -59,46 +301,94 @@ function currentSteps(s: ChatState): string {
   return `${s.run ? 1 : 0}|${count}|${last}`
 }
 
-/** The pinned line: what the agent is doing now, or what it did last turn. */
+/** The pinned dock row above the composer: compact Activity chip + attached context chips + flush-right Stop. */
 export const ActivityLine = memo(function ActivityLine({
   store,
   open,
   onOpenChange,
   onStop,
+  contextChips = [],
+  onRemoveContext,
+  onDragOver,
+  onDrop,
 }: {
   store: ConversationStore
   open: boolean
   onOpenChange: (open: boolean) => void
   onStop?: () => void
+  contextChips?: ContextChip[]
+  onRemoveContext?: (id: string) => void
+  onDragOver?: (e: DragEvent) => void
+  onDrop?: (e: DragEvent) => void
 }) {
   const key = useChat(store, currentSteps)
   const [running, count, lastId] = key.split("|") as [string, string, string]
   const last = useChatItem(store, lastId)
-  if (count === "0" && running === "0") return null
+  const hasActivity = count !== "0" || running === "1"
+  if (!hasActivity && contextChips.length === 0) return null
   const step = last ? describeStep(last) : { icon: "activity", text: "Working…" }
   const busy = running === "1"
   return (
-    <div className="flex min-h-7 shrink-0 items-center gap-2 px-6 pt-1">
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        className="min-w-0 justify-start gap-2"
-        aria-expanded={open}
-        title="Open the activity timeline"
-        onClick={() => onOpenChange(!open)}
-      >
-        {busy ? (
-          <Badge bare size="xs" tone="info" className="animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-        ) : (
-          <Icon name={step.icon} size={12} />
-        )}
-        <span className={`min-w-0 truncate text-left ${busy ? "text-foreground" : ""}`}>{step.text}</span>
-        <span className="shrink-0 text-muted-foreground tabular-nums">
-          · {count === "1" ? "1 step" : `${count} steps`}
+    <div
+      data-slot="chat-dock-bar"
+      className="flex min-h-7 shrink-0 flex-wrap items-center gap-1.5 px-6 pt-1"
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+    >
+      {hasActivity && (
+        <div
+          data-slot="activity-chip"
+          className="inline-flex min-w-0 max-w-full items-center rounded-sm border border-border bg-muted/50"
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="min-w-0 justify-start gap-1.5"
+            aria-expanded={open}
+            title="Open the activity timeline"
+            onClick={() => onOpenChange(!open)}
+          >
+            {busy ? (
+              <Badge
+                bare
+                size="xs"
+                tone="info"
+                className="animate-pulse motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            ) : (
+              <Icon name={step.icon} size={12} />
+            )}
+            <span className={`min-w-0 truncate text-left ${busy ? "text-foreground" : ""}`}>{step.text}</span>
+            <span className="shrink-0 text-muted-foreground tabular-nums">
+              · {count === "1" ? "1 step" : `${count} steps`}
+            </span>
+            <Icon name={open ? "chevron-down" : "chevron-right"} size={12} />
+          </Button>
+        </div>
+      )}
+      {contextChips.map((chip) => (
+        <span
+          key={chip.id}
+          data-slot="chat-context-chip"
+          className="inline-flex min-h-6 max-w-56 items-center gap-1 rounded-sm border border-border bg-muted/60 pr-0.5 pl-1.5 type-label text-foreground"
+        >
+          <Icon name={chip.icon} size={12} className="shrink-0 text-muted-foreground" />
+          <span className="shrink-0 text-muted-foreground">{chip.kindLabel}</span>
+          <span className="min-w-0 truncate">{chip.label}</span>
+          {onRemoveContext && (
+            <IconButton
+              type="button"
+              variant="chrome-icon"
+              size="icon-xs"
+              label={`Remove ${chip.label} from context`}
+              onClick={() => onRemoveContext(chip.id)}
+              icon={<Icon name="x" size={11} />}
+            />
+          )}
         </span>
-        <Icon name={open ? "chevron-down" : "chevron-right"} size={12} />
-      </Button>
+      ))}
       {busy && onStop && (
         <Button
           type="button"
@@ -119,20 +409,30 @@ export const ActivityLine = memo(function ActivityLine({
 interface Turn {
   title: string
   steps: string[]
+  running: boolean
 }
 
 /** Groups the folded steps by the owner's message that started each turn. */
 function turnsOf(s: ChatState): Turn[] {
   const out: Turn[] = []
-  let cur: Turn = { title: "Earlier", steps: [] }
+  let cur: Turn = { title: "Earlier", steps: [], running: false }
   for (const id of s.ids) {
     const it = s.items[id]
     if (it?.kind === "user" && !it.auto) {
       if (cur.steps.length) out.push(cur)
-      cur = { title: it.text.split("\n")[0] ?? "", steps: [] }
-    } else if (isFolded(it)) cur.steps.push(id)
+      cur = { title: it.text.split("\n")[0] ?? "", steps: [], running: false }
+    } else if (isFolded(it)) {
+      cur.steps.push(id)
+      if ((it?.kind === "tool" && it.status === "running") || (it?.kind === "thinking" && it.streaming)) {
+        cur.running = true
+      }
+    }
   }
   if (cur.steps.length) out.push(cur)
+  if (s.run && out.length > 0) {
+    const last = out[out.length - 1]
+    if (last) last.running = true
+  }
   return out
 }
 
@@ -174,80 +474,80 @@ function ActivityTimelineBody({ store }: { store: ConversationStore }) {
     end.current?.scrollIntoView({ block: "end" })
   }, [])
   return (
-    <div className="flex flex-col gap-3">
+    <Timeline>
       {turns.length === 0 && <p className="type-label text-muted-foreground">No activity yet.</p>}
       {turns.map((t, i) => (
-        <div key={t.steps[0]} className="border-t border-border pt-2 first:border-t-0 first:pt-0">
-          <Collapsible defaultOpen={i === turns.length - 1}>
-            <CollapsibleTrigger
-              render={
-                <Button variant="ghost" size="sm" className="w-full justify-start gap-2">
-                  <span className="w-5 shrink-0 text-center type-label text-muted-foreground tabular-nums">
-                    {String(i + 1).padStart(2, "0")}
+        <TimelineGroup
+          key={t.steps[0]}
+          divided
+          collapsible
+          defaultOpen
+          index={String(i + 1).padStart(2, "0")}
+          title={t.title || "Turn"}
+          meta={
+            <>
+              <span>· {t.steps.length === 1 ? "1 step" : `${t.steps.length} steps`}</span>
+              {t.running && (
+                <>
+                  <span>·</span>
+                  <span className="text-info">running</span>
+                </>
+              )}
+            </>
+          }
+        >
+          {t.steps.map((id, idx) => {
+            const it = state.items[id]
+            if (!it) return null
+            if (it.kind === "thinking") {
+              return (
+                <TimelineItem
+                  key={id}
+                  time={formatClock(it.time) || undefined}
+                  icon={it.streaming ? <Spinner className="size-3" /> : <Icon name="brain" size={12} />}
+                  detail={
+                    it.text ? (
+                      <pre className="type-identifier max-h-60 overflow-auto type-label whitespace-pre-wrap text-foreground">
+                        {it.text}
+                      </pre>
+                    ) : undefined
+                  }
+                >
+                  <span className="truncate text-muted-foreground">
+                    {it.text ? `Thinking: ${it.text.trim().split("\n")[0]}` : "Thinking…"}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-left type-chrome text-foreground">
-                    {t.title || "Turn"}
-                  </span>
-                  <span className="shrink-0 type-label text-muted-foreground tabular-nums">
-                    {t.steps.length === 1 ? "1 step" : `${t.steps.length} steps`}
-                  </span>
-                  <Icon name="chevron-down" size={12} className="shrink-0 text-muted-foreground" />
-                </Button>
-              }
-            />
-            <CollapsibleContent className="pt-1 pl-1">
-              <Timeline>
-                <TimelineGroup>
-                  {t.steps.map((id, idx) => {
-                    const it = state.items[id]
-                    if (!it) return null
-                    if (it.kind === "thinking") {
-                      return (
-                        <TimelineItem
-                          key={id}
-                          icon={it.streaming ? <Spinner className="size-3" /> : <Icon name="brain" size={12} />}
-                          detail={
-                            it.text ? (
-                              <pre className="type-identifier max-h-60 overflow-auto type-label whitespace-pre-wrap">
-                                {it.text}
-                              </pre>
-                            ) : undefined
-                          }
-                          detailLabel="Reasoning"
-                        >
-                          <span className="truncate text-muted-foreground">
-                            {it.text ? `Thinking: ${it.text.trim().split("\n")[0]}` : "Thinking…"}
-                          </span>
-                        </TimelineItem>
-                      )
-                    }
-                    const step = describeStep(it)
-                    const isError = it.kind === "tool" && it.status === "error"
-                    const isRunning = it.kind === "tool" && it.status === "running"
-                    return (
-                      <TimelineItem
-                        key={id}
-                        active={idx === t.steps.length - 1 && isRunning}
-                        tone={isError ? "destructive" : isRunning ? "info" : "neutral"}
-                        icon={<Icon name={step.icon} size={12} />}
-                        detail={
-                          <CardWell tone={isError ? "destructive" : undefined}>
-                            <ChatItemView item={it} />
-                          </CardWell>
-                        }
-                        detailLabel="Detail"
-                      >
-                        <span className={isError ? "text-destructive" : "text-foreground"}>{step.text}</span>
-                      </TimelineItem>
-                    )
-                  })}
-                </TimelineGroup>
-              </Timeline>
-            </CollapsibleContent>
-          </Collapsible>
-        </div>
+                </TimelineItem>
+              )
+            }
+            if (it.kind !== "tool") return null
+            const rich = describeRichStep(it)
+            const isError = it.status === "error"
+            const isRunning = it.status === "running"
+            const hasDetail = Boolean(it.result?.trim() || it.input !== undefined)
+            return (
+              <TimelineItem
+                key={id}
+                active={idx === t.steps.length - 1 && isRunning}
+                tone={isError ? "destructive" : isRunning ? "info" : "neutral"}
+                time={formatClock(it.time) || undefined}
+                icon={<Icon name={rich.icon} size={12} />}
+                defaultOpen={isError}
+                detail={hasDetail ? <StepOutputDetail item={it} /> : undefined}
+                detailFooter={
+                  rich.exitLabel ? (
+                    <span className="ml-auto type-identifier type-label text-muted-foreground tabular-nums">
+                      {rich.exitLabel}
+                    </span>
+                  ) : undefined
+                }
+              >
+                {rich.sentence}
+              </TimelineItem>
+            )
+          })}
+        </TimelineGroup>
       ))}
       <div ref={end} />
-    </div>
+    </Timeline>
   )
 }

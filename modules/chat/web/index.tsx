@@ -85,13 +85,14 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarLayout,
+  SidebarSubgroupLabel,
   SidebarToggle,
 } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ViewHeader } from "@/components/ui/view-header"
 import { OverlayRegion } from "@/components/ui/window-scope"
-import { ActivityLine, ActivityOverlay, isFolded } from "./activity"
+import { ActivityLine, ActivityOverlay, type ContextChip, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
 import { LOCAL_PREFIX, LOCAL_SEATS, localSeats, setForwardSeats } from "./forward"
 import {
@@ -526,7 +527,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     wasRoster.current = showRoster
   }, [slim, showRoster, runtime])
 
-  const rowProps = (s: Seat) => ({
+  const rowProps = (s: Seat, leadTag?: boolean) => ({
     api,
     seat: s,
     selected,
@@ -536,7 +537,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     onPin: togglePin,
     onHide: () => toggleHide(s.seat),
     onDetails: () => setDetails(s),
-    tag: org.lead === s.seat ? "Lead" : undefined,
+    tag: leadTag || org.lead === s.seat || s.kind === "lead" ? "Lead" : undefined,
     onRename: (name: string) => renameSeat(s.seat, name),
     onChanged: reload,
     pinned: pins.includes(s.seat),
@@ -546,11 +547,13 @@ function ChatView({ win, desk, api }: ViewProps) {
 
   useEffect(() => {
     desk.report(win.id, { kind: "chat", ref: selected ? `chat:${selected}` : "chat:seats" })
-    void desk.setTitle(win.id, seat && session ? `Chat · ${seat.name}` : "Agent chat")
-  }, [desk, win.id, selected, seat, session])
+    void desk.setTitle(win.id, "Agents")
+  }, [desk, win.id, selected])
 
   // The owner can fold the roster away on desktop, or open it as an overlay drawer when narrow.
   const [rosterOpen, setRosterOpen] = useState(true)
+  const [collapsedDivs, setCollapsedDivs] = useState<Record<string, boolean>>({})
+  const toggleDiv = (id: string) => setCollapsedDivs((prev) => ({ ...prev, [id]: !prev[id] }))
   const runningCount = useMemo(
     () => every.filter((s) => s.sessions.some((sess) => sess.state === "running")).length,
     [every],
@@ -560,9 +563,75 @@ function ChatView({ win, desk, api }: ViewProps) {
     [every],
   )
 
+  // Agency -> Division (with count) -> Cell -> Agents grouping when org structure is available.
+  const hierarchy = useMemo(() => {
+    if (!org.supported || org.agencies.length === 0) return null
+    if (org.scope === "unassigned" || org.scope.startsWith("cell:")) return null
+    const bySeat = new Map(roster.rest.map((s) => [s.seat, s]))
+    const placed = new Set<string>()
+    for (const a of org.agencies) {
+      for (const d of a.divisions) {
+        for (const m of d.members ?? []) placed.add(m)
+        for (const c of d.cells ?? []) {
+          for (const m of c.members ?? []) placed.add(m)
+        }
+      }
+    }
+    const unassigned = roster.rest.filter((s) => !placed.has(s.seat))
+    const filterAgencyId = org.scope.startsWith("agency:") ? org.scope.slice("agency:".length) : ""
+    const filterDivId = org.scope.startsWith("division:") ? org.scope.slice("division:".length) : ""
+    const agenciesToShow = filterAgencyId
+      ? org.agencies.filter((a) => a.id === filterAgencyId)
+      : filterDivId
+        ? org.agencies.filter((a) => a.divisions.some((d) => d.id === filterDivId))
+        : org.agencies
+    const foldUnassignedIntoSingle = org.scope === "all" && agenciesToShow.length === 1
+
+    const groups = agenciesToShow
+      .map((agency) => {
+        const directSeats = foldUnassignedIntoSingle ? unassigned : []
+        const divisions = agency.divisions
+          .filter((d) => !filterDivId || d.id === filterDivId)
+          .map((d) => {
+            const seen = new Set<string>()
+            const direct: Seat[] = []
+            for (const id of d.members ?? []) {
+              const s = bySeat.get(id)
+              if (s && !seen.has(id)) {
+                seen.add(id)
+                direct.push(s)
+              }
+            }
+            const cells = (d.cells ?? [])
+              .map((c) => {
+                const members: Seat[] = []
+                const ordered = c.lead ? [c.lead, ...(c.members ?? []).filter((m) => m !== c.lead)] : (c.members ?? [])
+                for (const id of ordered) {
+                  const s = bySeat.get(id)
+                  if (s && !seen.has(id)) {
+                    seen.add(id)
+                    members.push(s)
+                  }
+                }
+                return { id: c.id, name: c.name, lead: c.lead, members }
+              })
+              .filter((c) => c.members.length > 0)
+            const count = direct.length + cells.reduce((sum, c) => sum + c.members.length, 0)
+            return { id: d.id, name: d.name, direct, cells, count }
+          })
+          .filter((d) => d.count > 0)
+        const count = directSeats.length + divisions.reduce((sum, d) => sum + d.count, 0)
+        return { id: agency.id, name: agency.name, showHeader: !filterDivId, directSeats, divisions, count }
+      })
+      .filter((a) => a.count > 0)
+
+    const leftover = foldUnassignedIntoSingle ? [] : org.scope === "all" ? unassigned : []
+    return { groups, leftover }
+  }, [org.supported, org.agencies, org.scope, roster.rest])
+
   const rosterEl = (
     <Sidebar label="Agent seats">
-      {/* Same 44px height and hairline as ViewHeader compact beside it so one line runs across. */}
+      {/* Same 40px height and hairline as ViewHeader compact beside it so one line runs across. */}
       <SidebarHeader>
         {org.supported ? (
           <RosterScopeControls org={org} host={reply?.host ?? ""} onManage={openManager} />
@@ -595,7 +664,7 @@ function ChatView({ win, desk, api }: ViewProps) {
             {error}
           </MessageNotice>
         )}
-        {roster.lead && <SeatRow {...rowProps(roster.lead)} recent={roster.recent.has(roster.lead.seat)} />}
+        {roster.lead && <SeatRow {...rowProps(roster.lead, true)} recent={roster.recent.has(roster.lead.seat)} />}
         {roster.pinned.length > 0 && (
           <SidebarGroup onDragOver={(e: DragEvent) => dragging && e.preventDefault()} onDrop={() => dropOn(null)}>
             <SidebarGroupLabel>Pinned</SidebarGroupLabel>
@@ -617,13 +686,75 @@ function ChatView({ win, desk, api }: ViewProps) {
             ))}
           </SidebarGroup>
         )}
-        {roster.rest.length > 0 && (
-          <SidebarGroup>
-            {roster.pinned.length > 0 && <SidebarGroupLabel>All seats</SidebarGroupLabel>}
-            {roster.rest.map((s) => (
-              <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+        {hierarchy ? (
+          <>
+            {hierarchy.groups.map((agency) => (
+              <div key={agency.id} data-slot="roster-agency" className="flex flex-col">
+                {agency.showHeader && (
+                  <div className="flex min-h-7 items-center justify-between gap-2 px-1.5">
+                    <span className="min-w-0 flex-1 truncate type-chrome text-foreground">{agency.name}</span>
+                    <span className="shrink-0 type-label text-muted-foreground tabular-nums">
+                      {agency.count} {agency.count === 1 ? "agent" : "agents"}
+                    </span>
+                  </div>
+                )}
+                {agency.directSeats.map((s) => (
+                  <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+                ))}
+                {agency.divisions.map((div) => {
+                  const expanded = !collapsedDivs[div.id]
+                  return (
+                    <SidebarGroup key={div.id} data-slot="roster-division">
+                      <SidebarGroupLabel
+                        collapsible
+                        expanded={expanded}
+                        onToggle={() => toggleDiv(div.id)}
+                        count={div.count}
+                      >
+                        {div.name}
+                      </SidebarGroupLabel>
+                      {expanded && (
+                        <>
+                          {div.direct.map((s) => (
+                            <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+                          ))}
+                          {div.cells.map((cell) => (
+                            <div key={cell.id} data-slot="roster-cell" className="flex flex-col gap-0.5">
+                              <SidebarSubgroupLabel>{cell.name}</SidebarSubgroupLabel>
+                              {cell.members.map((s) => (
+                                <SeatRow
+                                  key={s.seat}
+                                  {...rowProps(s, cell.lead === s.seat)}
+                                  recent={roster.recent.has(s.seat)}
+                                />
+                              ))}
+                            </div>
+                          ))}
+                        </>
+                      )}
+                    </SidebarGroup>
+                  )
+                })}
+              </div>
             ))}
-          </SidebarGroup>
+            {hierarchy.leftover.length > 0 && (
+              <SidebarGroup>
+                <SidebarGroupLabel count={hierarchy.leftover.length}>Unassigned</SidebarGroupLabel>
+                {hierarchy.leftover.map((s) => (
+                  <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+                ))}
+              </SidebarGroup>
+            )}
+          </>
+        ) : (
+          roster.rest.length > 0 && (
+            <SidebarGroup>
+              {roster.pinned.length > 0 && <SidebarGroupLabel>All seats</SidebarGroupLabel>}
+              {roster.rest.map((s) => (
+                <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+              ))}
+            </SidebarGroup>
+          )
         )}
         {reply && every.length === 0 && (
           <p className="px-2 py-1 type-chrome text-muted-foreground">No seats on this host.</p>
@@ -983,10 +1114,63 @@ function SessionPane({
 }) {
   const [searching, setSearching] = useState(false)
   const [activityOpen, setActivityOpen] = useState(false)
+  const [contextChips, setContextChips] = useState<ContextChip[]>([])
   const [focus, setFocus] = useState("")
   const [renaming, setRenaming] = useState(false)
   const [turnsDone, setTurnsDone] = useState(0)
   useEffect(() => store?.onRunEnd(() => setTurnsDone((n) => n + 1)), [store])
+
+  const attachContext = useCallback((chip: Omit<ContextChip, "id">) => {
+    const id = `${chip.kind}:${chip.ref}`
+    setContextChips((prev) => (prev.some((c) => c.id === id) ? prev : [...prev, { ...chip, id }]))
+  }, [])
+  const removeContext = useCallback((id: string) => {
+    setContextChips((prev) => prev.filter((c) => c.id !== id))
+  }, [])
+  const clearContext = useCallback(() => setContextChips([]), [])
+
+  const handleCiteDragOver = useCallback((e: DragEvent) => {
+    if (e.dataTransfer.types.includes("application/x-surface-cite")) {
+      e.preventDefault()
+      e.dataTransfer.dropEffect = "copy"
+    }
+  }, [])
+
+  const handleCiteDrop = useCallback(
+    (e: DragEvent) => {
+      const raw = e.dataTransfer.getData("application/x-surface-cite")
+      if (!raw) return
+      e.preventDefault()
+      try {
+        const parsed = JSON.parse(raw) as {
+          kind?: string
+          canonical?: string
+          raw?: string
+          ref?: string
+          label?: string
+        }
+        const ref = parsed.ref || parsed.raw || parsed.canonical || ""
+        if (!ref) return
+        const kind = parsed.kind || "ref"
+        const chip = makeContextChip(kind, ref, parsed.label)
+        attachContext(chip)
+      } catch {
+        // ignore malformed drag payload
+      }
+    },
+    [attachContext],
+  )
+
+  useEffect(() => {
+    const onAttach = (e: Event) => {
+      const detail = (e as CustomEvent<{ kind?: string; ref?: string; canonical?: string; label?: string }>).detail
+      const ref = detail?.ref || detail?.canonical || ""
+      if (!ref) return
+      attachContext(makeContextChip(detail?.kind || "ref", ref, detail?.label))
+    }
+    window.addEventListener("surface:chat-attach-context", onAttach)
+    return () => window.removeEventListener("surface:chat-attach-context", onAttach)
+  }, [attachContext])
 
   const [logs, setLogs] = useState<string[] | null>(null)
   const [acting, setActing] = useState("")
@@ -1129,8 +1313,30 @@ function SessionPane({
         )}
         {store && <ActivityOverlay store={store} open={activityOpen} onOpenChange={setActivityOpen} />}
       </OverlayRegion>
-      {store && <ActivityLine store={store} open={activityOpen} onOpenChange={setActivityOpen} onStop={store.stop} />}
-      {store && <Composer store={store} queue={queue} session={session.id} seatName={seat.name} />}
+      {store && (
+        <ActivityLine
+          store={store}
+          open={activityOpen}
+          onOpenChange={setActivityOpen}
+          onStop={store.stop}
+          contextChips={contextChips}
+          onRemoveContext={removeContext}
+          onDragOver={handleCiteDragOver}
+          onDrop={handleCiteDrop}
+        />
+      )}
+      {store && (
+        <Composer
+          store={store}
+          queue={queue}
+          session={session.id}
+          seatName={seat.name}
+          contextChips={contextChips}
+          onClearContext={clearContext}
+          onDragOver={handleCiteDragOver}
+          onDrop={handleCiteDrop}
+        />
+      )}
     </div>
   )
 }
@@ -1506,16 +1712,47 @@ function queueReason(refusal: QueueRefusal | null, seatName: string): string {
   }
 }
 
+function makeContextChip(kind: string, ref: string, label?: string): Omit<ContextChip, "id"> {
+  const k = kind.toLowerCase()
+  const isNote = k.includes("note") || k.includes("document")
+  const isFile = k === "path" || k.includes("file")
+  const kindLabel = isNote
+    ? "Note"
+    : isFile
+      ? "File"
+      : k.includes("task")
+        ? "Task"
+        : k.includes("workstream")
+          ? "Workstream"
+          : kind.split(".")[0]?.replace(/^./, (c) => c.toUpperCase()) || "Ref"
+  const icon = isNote ? "file-text" : isFile ? "file-code" : k.includes("task") ? "list-checks" : "link-2"
+  return { kind, kindLabel, label: label || ref, ref, icon }
+}
+
+function appendContextRefs(text: string, chips: ContextChip[]): string {
+  const missing = chips.map((c) => c.ref).filter((r) => r && !text.includes(r))
+  if (missing.length === 0) return text
+  return text ? `${text}\n\n${missing.join(" ")}` : missing.join(" ")
+}
+
 function Composer({
   store,
   queue: sessionQueue,
   session,
   seatName,
+  contextChips = [],
+  onClearContext,
+  onDragOver,
+  onDrop,
 }: {
   store: ConversationStore
   queue: SessionQueue
   session: string
   seatName: string
+  contextChips?: ContextChip[]
+  onClearContext?: () => void
+  onDragOver?: (e: DragEvent) => void
+  onDrop?: (e: DragEvent) => void
 }) {
   const busy = useChatBusy(store)
   // The host takes a message into the running run: Send now is offered, and only then.
@@ -1534,9 +1771,10 @@ function Composer({
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const text = shared.get().trim()
+    const text = appendContextRefs(shared.get().trim(), contextChips)
     if (!text) return
     setDraft("")
+    onClearContext?.()
     sessionQueue.enqueue(text)
     // Read the store, not this render: a send accepted a moment ago already made the agent busy.
     if (!store.get().run) void sessionQueue.flush()
@@ -1544,9 +1782,10 @@ function Composer({
 
   /** While the agent works: into its run now, without stopping it. Held in the queue until the host takes it. */
   const sendNow = () => {
-    const text = shared.get().trim()
+    const text = appendContextRefs(shared.get().trim(), contextChips)
     if (!text) return
     setDraft("")
+    onClearContext?.()
     void sessionQueue.sendNow(sessionQueue.enqueue(text))
   }
   const offerNow = busy && steer
@@ -1577,30 +1816,9 @@ function Composer({
   }
 
   return (
-    // A reference dragged from anywhere on the desk drops into the message as its reference.
+    // A reference dragged from anywhere on the desk attaches as a context chip above the composer.
     // Dock sits in the same column as the stream with no separate frame (01-agent-chat).
-    <div
-      className="shrink-0 px-6 pt-1.5 pb-3"
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes("application/x-surface-cite")) {
-          e.preventDefault()
-          e.dataTransfer.dropEffect = "copy"
-        }
-      }}
-      onDrop={(e) => {
-        const raw = e.dataTransfer.getData("application/x-surface-cite")
-        if (!raw) return
-        e.preventDefault()
-        try {
-          const parsed = JSON.parse(raw) as { ref?: string }
-          if (parsed.ref) {
-            setDraft(draft ? `${draft} ${parsed.ref}` : parsed.ref)
-          }
-        } catch {
-          // ignore malformed drag payload
-        }
-      }}
-    >
+    <div className="shrink-0 px-6 pt-1.5 pb-3" onDragOver={onDragOver} onDrop={onDrop}>
       <div className="@container/composer flex w-full flex-col gap-2">
         {background && background.length > 0 && <BackgroundLine tasks={background} />}
         {waitingPiece && (
