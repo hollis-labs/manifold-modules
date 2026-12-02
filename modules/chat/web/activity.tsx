@@ -7,7 +7,7 @@
  */
 import { type ChatItem, type ChatState, type ConversationStore, useChat, useChatItem } from "@hollis-labs/surface-chat"
 import { baseToolName, ChatItemView, describeToolCall, Icon } from "@hollis-labs/surface-page/sdk"
-import { memo, useEffect, useRef, useState } from "react"
+import { memo, useEffect, useRef } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { CardWell } from "@/components/ui/card"
@@ -60,38 +60,59 @@ function currentSteps(s: ChatState): string {
 }
 
 /** The pinned line: what the agent is doing now, or what it did last turn. */
-export const ActivityLine = memo(function ActivityLine({ store }: { store: ConversationStore }) {
+export const ActivityLine = memo(function ActivityLine({
+  store,
+  open,
+  onOpenChange,
+  onStop,
+}: {
+  store: ConversationStore
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onStop?: () => void
+}) {
   const key = useChat(store, currentSteps)
   const [running, count, lastId] = key.split("|") as [string, string, string]
   const last = useChatItem(store, lastId)
-  const [open, setOpen] = useState(false)
   if (count === "0" && running === "0") return null
   const step = last ? describeStep(last) : { icon: "activity", text: "Working…" }
   const busy = running === "1"
   return (
-    <>
-      <div className="flex shrink-0 items-center px-6 pt-1">
+    <div className="flex min-h-7 shrink-0 items-center gap-2 px-6 pt-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        className="min-w-0 justify-start gap-2"
+        aria-expanded={open}
+        title="Open the activity timeline"
+        onClick={() => onOpenChange(!open)}
+      >
+        {busy ? (
+          <Badge bare size="xs" tone="info" className="animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+        ) : (
+          <Icon name={step.icon} size={12} />
+        )}
+        <span className={`min-w-0 truncate text-left ${busy ? "text-foreground" : ""}`}>{step.text}</span>
+        <span className="shrink-0 text-muted-foreground tabular-nums">
+          · {count === "1" ? "1 step" : `${count} steps`}
+        </span>
+        <Icon name={open ? "chevron-down" : "chevron-right"} size={12} />
+      </Button>
+      {busy && onStop && (
         <Button
           type="button"
           variant="ghost"
           size="xs"
-          className="w-full justify-start gap-2"
-          aria-expanded={open}
-          title="Open the activity timeline"
-          onClick={() => setOpen((v) => !v)}
+          className="ml-auto shrink-0"
+          onClick={onStop}
+          title="Stop this turn"
         >
-          {busy ? (
-            <Badge bare size="xs" tone="info" className="animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-          ) : (
-            <Icon name={step.icon} size={12} />
-          )}
-          <span className={`min-w-0 flex-1 truncate text-left ${busy ? "text-foreground" : ""}`}>{step.text}</span>
-          <span className="shrink-0 tabular-nums">{count === "1" ? "1 step" : `${count} steps`}</span>
-          <Icon name={open ? "chevron-down" : "chevron-right"} size={12} />
+          <Icon name="square" size={11} />
+          Stop
         </Button>
-      </div>
-      <ActivityOverlay store={store} open={open} onOpenChange={setOpen} />
-    </>
+      )}
+    </div>
   )
 })
 
@@ -115,7 +136,7 @@ function turnsOf(s: ChatState): Turn[] {
   return out
 }
 
-function ActivityOverlay({
+export function ActivityOverlay({
   store,
   open,
   onOpenChange,

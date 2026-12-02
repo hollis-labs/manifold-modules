@@ -67,7 +67,6 @@ import {
   ConversationScrollButton,
   ConversationViewport,
 } from "@/components/ui/conversation"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { FootLine, FootLineActions, FootLineCounts } from "@/components/ui/foot-line"
 import { IconButton } from "@/components/ui/icon-button"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
@@ -92,7 +91,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ViewHeader } from "@/components/ui/view-header"
 import { OverlayRegion } from "@/components/ui/window-scope"
-import { ActivityLine, isFolded } from "./activity"
+import { ActivityLine, ActivityOverlay, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
 import { LOCAL_PREFIX, LOCAL_SEATS, localSeats, setForwardSeats } from "./forward"
 import {
@@ -573,20 +572,22 @@ function ChatView({ win, desk, api }: ViewProps) {
             <span className="min-w-0 flex-1 truncate type-label text-muted-foreground">{reply ? reply.host : ""}</span>
           </>
         )}
-        {waitingCount > 0 && (
-          <Badge size="xs" tone="attention" dot>
-            {waitingCount} need you
-          </Badge>
-        )}
-        <IconButton
-          type="button"
-          variant="chrome-icon"
-          size="icon-xs"
-          title="Refresh"
-          onClick={() => void refreshAll(reload, org.reload)}
-          label="Refresh the roster"
-          icon={<Icon name="refresh-cw" size={12} />}
-        />
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {waitingCount > 0 && (
+            <Badge size="xs" tone="attention" dot>
+              {waitingCount} need you
+            </Badge>
+          )}
+          <IconButton
+            type="button"
+            variant="chrome-icon"
+            size="icon-xs"
+            title="Refresh"
+            onClick={() => void refreshAll(reload, org.reload)}
+            label="Refresh the roster"
+            icon={<Icon name="refresh-cw" size={12} />}
+          />
+        </div>
       </SidebarHeader>
       <SidebarBody>
         {error && (
@@ -596,10 +597,7 @@ function ChatView({ win, desk, api }: ViewProps) {
         )}
         {roster.lead && <SeatRow {...rowProps(roster.lead)} recent={roster.recent.has(roster.lead.seat)} />}
         {roster.pinned.length > 0 && (
-          <SidebarGroup
-            onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
-            onDrop={() => dropOn(null)}
-          >
+          <SidebarGroup onDragOver={(e: DragEvent) => dragging && e.preventDefault()} onDrop={() => dropOn(null)}>
             <SidebarGroupLabel>Pinned</SidebarGroupLabel>
             {roster.pinned.map((s) => (
               <div
@@ -743,6 +741,15 @@ const rowTime =
 const rowActs =
   "absolute right-1 flex items-center opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-popup-open]]:opacity-100"
 
+const statePriority: State[] = ["running", "waiting", "crashed", "stalled", "starting", "idle", "stopped"]
+
+function aggregateSeatState(sessions: Session[]): State | undefined {
+  for (const st of statePriority) {
+    if (sessions.some((s) => s.state === st)) return st
+  }
+  return undefined
+}
+
 function SeatRow({
   api,
   seat,
@@ -806,15 +813,32 @@ function SeatRow({
     else if (latest) onSelect(latest.id)
     else if (continuity || canAdd) onOpen(seat.seat)
   }
+  const aggState = !continuity && seat.sessions.length > 0 ? aggregateSeatState(seat.sessions) : undefined
+  const rowState: State | undefined = seat.error ? "crashed" : (only?.state ?? aggState)
   const lead = seat.error ? (
-    <Icon name="triangle-exclamation-point" size={13} className="text-destructive" />
-  ) : only ? (
-    <StateDot state={only.state} />
+    <StateDot state="crashed" />
+  ) : rowState ? (
+    <StateDot state={rowState} />
   ) : (
     <Icon name={continuity ? "user-round" : "users-round"} size={13} className="text-muted-foreground" />
   )
+  const exceptionState: State | undefined = seat.error
+    ? "crashed"
+    : only && (only.state === "crashed" || only.state === "stalled" || only.state === "waiting")
+      ? only.state
+      : undefined
+  const exceptionLabel =
+    exceptionState === "waiting" ? "Waiting on you" : exceptionState ? stateLabel[exceptionState] : ""
+  const exceptionReason = seat.error || only?.last_error || ""
+  const rowAge = only
+    ? only.state === "stopped" && since(only.last_event_at, now)
+      ? `stopped · ${since(only.last_event_at, now)}`
+      : since(only.last_event_at, now)
+    : latest
+      ? since(latest.last_event_at, now)
+      : ""
   return (
-    <div className={`flex flex-col gap-px ${hidden ? "opacity-60" : ""}`}>
+    <div className={`flex flex-col gap-0.5 ${hidden ? "opacity-60" : ""}`}>
       {renamingSeat ? (
         <div className="flex h-7 items-center gap-2 px-2">
           <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
@@ -839,19 +863,31 @@ function SeatRow({
             onClick={() => {
               if (!seat.error && !busy) openSeat()
             }}
-            className={`${rowBase} ${continuity ? "pr-9" : "pr-14"} `}
+            className={`${rowBase} ${exceptionState ? "items-start py-1.5" : ""} ${continuity ? "pr-11" : "pr-14"}`}
             title={seat.error || seat.summary}
           >
-            <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
-            <span className="min-w-0 flex-1 truncate font-medium">{seat.name}</span>
-            {tag && <Badge variant="outline">{tag}</Badge>}
+            <span className={`grid size-4 shrink-0 place-items-center ${exceptionState ? "mt-0.5" : ""}`}>{lead}</span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex min-w-0 items-baseline gap-1.5">
+                <span className="min-w-0 truncate">{seat.name}</span>
+                {tag && <span className="shrink-0 type-label text-muted-foreground">{tag.toLowerCase()}</span>}
+              </span>
+              {exceptionState && (
+                <span className="line-clamp-2 type-label text-muted-foreground">
+                  <span className={stateTextTone[exceptionState]}>{exceptionLabel}</span>
+                  {exceptionReason ? ` · ${exceptionReason}` : ""}
+                </span>
+              )}
+            </span>
           </Item>
-          {only && (
-            <span className={`${rowTime} ${recent ? "text-foreground" : "text-muted-foreground"}`}>
-              {since(only.last_event_at, now)}
+          {rowAge && (
+            <span
+              className={`${rowTime} tabular-nums ${exceptionState ? "top-1.5" : ""} ${recent ? "text-foreground" : "text-muted-foreground"}`}
+            >
+              {rowAge}
             </span>
           )}
-          <div className={`${rowActs} ${canAdd ? "!opacity-100" : ""}`}>
+          <div className={`${rowActs} ${exceptionState ? "top-1" : ""} ${canAdd ? "!opacity-100" : ""}`}>
             {canAdd && (
               <Button
                 variant="ghost"
@@ -886,20 +922,13 @@ function SeatRow({
           </div>
         </div>
       )}
-      {seat.error && (
-        <p className="truncate pr-2 pb-1 pl-8 type-label text-destructive" title={seat.error}>
-          {seat.error}
-        </p>
-      )}
       {!continuity && seat.sessions.length > 0 && (
-        // The sessions hang from a guide line under the seat's icon.
-        <div className="ml-[15px] flex flex-col gap-px border-l border-border pl-1.5">
-          {seat.sessions.map((s) =>
-            renaming === s.id ? (
-              <div key={s.id} className="flex h-[26px] items-center gap-2 px-2">
-                <span className="grid size-4 shrink-0 place-items-center">
-                  <StateDot state={s.state} />
-                </span>
+        // The sessions hang from a guide line under the seat's state dot (01-agent-chat).
+        <div className="mb-0.5 ml-3.5 flex flex-col gap-0.5 border-l border-border pl-2">
+          {seat.sessions.map((s) => {
+            const age = since(s.last_event_at, now)
+            return renaming === s.id ? (
+              <div key={s.id} className="flex h-7 items-center gap-2 px-1.5">
                 <RenameField
                   value={s.title ?? ""}
                   onSave={(t) => void rename(s.id, t)}
@@ -916,22 +945,22 @@ function SeatRow({
                   aria-current={s.id === selected}
                   onClick={() => onSelect(s.id)}
                   onDoubleClick={() => setRenaming(s.id)}
-                  className={`${rowBase} pr-9`}
+                  className={`${rowBase} pr-20`}
                 >
-                  <span className="grid size-4 shrink-0 place-items-center">
-                    <StateDot state={s.state} />
-                  </span>
                   <span className={`min-w-0 flex-1 truncate ${s.title ? "" : "text-muted-foreground"}`}>
                     {s.title || "Untitled session"}
                   </span>
                 </Item>
-                <span className={`${rowTime} text-muted-foreground`}>{since(s.last_event_at, now)}</span>
+                <span className={`${rowTime} inline-flex items-center gap-1 text-muted-foreground tabular-nums`}>
+                  {s.state === "running" && <Badge bare size="xs" tone="info" aria-hidden="true" />}
+                  <span>{age ? `${s.state} · ${age}` : "new"}</span>
+                </span>
                 <div className={rowActs}>
                   <SessionMenu canArchive onRename={() => setRenaming(s.id)} onArchive={() => void archive(s.id)} />
                 </div>
               </div>
-            ),
-          )}
+            )
+          })}
         </div>
       )}
     </div>
@@ -961,6 +990,7 @@ function SessionPane({
   scopeNote?: string
 }) {
   const [searching, setSearching] = useState(false)
+  const [activityOpen, setActivityOpen] = useState(false)
   const [focus, setFocus] = useState("")
   const [renaming, setRenaming] = useState(false)
   const [turnsDone, setTurnsDone] = useState(0)
@@ -1000,13 +1030,10 @@ function SessionPane({
     setLogs(r.lines)
   }, [api, session.id, logs])
 
-  const metaSummary = [
-    [seat.model || seat.adapter, seat.effort].filter(Boolean).join(" · "),
-    scopeNote,
-  ].filter(Boolean)
+  const modelSummary = [seat.model || seat.adapter, seat.effort].filter(Boolean).join(" · ")
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div className="@container/chat flex h-full min-h-0 flex-col bg-background">
       <div className="@container/head shrink-0">
         <ViewHeader
           compact
@@ -1047,7 +1074,13 @@ function SessionPane({
               Start
             </Button>
           )}
-          {metaSummary.length > 0 && <MetaLine items={metaSummary} />}
+          {modelSummary && (
+            <span className="inline-flex shrink-0 items-center gap-1 type-label text-muted-foreground">
+              <Icon name="cpu" size={12} />
+              <span className="type-identifier">{modelSummary}</span>
+            </span>
+          )}
+          {scopeNote && <MetaLine items={[scopeNote]} />}
           {!seat.local && <UsageMeter api={api} session={session.id} seat={seat.seat} refresh={turnsDone} />}
           {!seat.local && <AskToggle api={api} session={session.id} ask={!!session.ask} onChanged={onChanged} />}
         </ViewHeader>
@@ -1094,11 +1127,14 @@ function SessionPane({
         </div>
       )}
       {store && searching && <SearchBar store={store} onJump={setFocus} onClose={() => setSearching(false)} />}
-      <OverlayRegion className="flex min-h-0 flex-1 flex-col">
-        {store && <Thread store={store} session={session.id} seatName={seat.name} focus={focus} />}
-        {store && <ActivityLine store={store} />}
-        {store && <Composer store={store} queue={queue} session={session.id} seatName={seat.name} />}
+      <OverlayRegion className="relative flex min-h-0 flex-1 flex-col">
+        {store && (
+          <Thread store={store} session={session.id} seatName={seat.name} focus={focus} activityOpen={activityOpen} />
+        )}
+        {store && <ActivityOverlay store={store} open={activityOpen} onOpenChange={setActivityOpen} />}
       </OverlayRegion>
+      {store && <ActivityLine store={store} open={activityOpen} onOpenChange={setActivityOpen} onStop={store.stop} />}
+      {store && <Composer store={store} queue={queue} session={session.id} seatName={seat.name} />}
     </div>
   )
 }
@@ -1108,11 +1144,13 @@ const Thread = memo(function Thread({
   session,
   seatName,
   focus,
+  activityOpen = false,
 }: {
   store: ConversationStore
   session: string
   seatName: string
   focus: string
+  activityOpen?: boolean
 }) {
   const ids = useChatIds(store)
   const error = useChat(store, (s) => s.error)
@@ -1162,7 +1200,10 @@ const Thread = memo(function Thread({
     <Conversation className="min-h-0 flex-1">
       <ConversationViewport ref={viewportRef}>
         {/* Full-width column (G6): prose keeps readable measure, code wells and stubs use full width. */}
-        <ConversationContent ref={contentRef} className="w-full gap-3 px-6 py-4">
+        <ConversationContent
+          ref={contentRef}
+          className={`mt-auto w-full gap-3 px-6 pt-3 pb-2 ${activityOpen ? "@4xl/chat:pr-[424px]" : ""}`}
+        >
           {!loaded && (
             <div className="grid flex-1 place-items-center py-16">
               <Spinner />
@@ -1406,7 +1447,6 @@ function startedBy(seatName: string, start: AgentStart): string {
 const onMac = () =>
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const sendNowKey = () => (onMac() ? "⌘⏎" : "Ctrl⏎")
-const sendNowWords = () => (onMac() ? "⌘Enter" : "Ctrl+Enter")
 
 /**
  * What the agent runs in the background, as one quiet line: a dot and a count. It never holds
@@ -1470,135 +1510,6 @@ function queueReason(refusal: QueueRefusal | null, seatName: string): string {
   }
 }
 
-/**
- * One queued message: a chip with its text on one line (the whole of it in the tooltip). Tab
- * reaches it; Enter edits it, Delete or Backspace removes it. Edit and Remove come out over the
- * chip's trailing end, on its own surface, on hover and on focus (always on touch): they cover the
- * tail of its text and never move anything else. The text keeps room enough that the clock still
- * shows beside them. In a narrow composer they are one menu that is always shown.
- */
-function QueuedChip({
-  text,
-  onEdit,
-  onRemove,
-  onSendNow,
-}: {
-  text: string
-  onEdit: () => void
-  onRemove: () => void
-  /** Only where the host takes a message into the running run (capabilities.steer). */
-  onSendNow?: () => void
-}) {
-  // Edit and Remove put the keyboard's place themselves; only a menu closed with nothing chosen returns it to its trigger.
-  const acted = useRef(false)
-  const act = (fn: () => void) => () => {
-    acted.current = true
-    fn()
-  }
-  return (
-    <span data-slot="queued-message" className="group/chip inline-flex max-w-full min-w-0 items-center gap-0.5">
-      <span className="relative inline-flex max-w-full min-w-0">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Badge
-                size="xs"
-                variant="secondary"
-                tabIndex={0}
-                role="button"
-                aria-label={`Queued message: ${text}`}
-                aria-keyshortcuts="Enter Delete Backspace"
-                className="min-w-0 max-w-full"
-                onKeyDown={(e) => {
-                  if (e.target !== e.currentTarget) return
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault()
-                    onEdit()
-                  } else if (e.key === "Delete" || e.key === "Backspace") {
-                    e.preventDefault()
-                    onRemove()
-                  }
-                }}
-              />
-            }
-          >
-            {/* As tall as the actions, so they fit on the chip without changing its size. */}
-            <span className="inline-flex h-6 min-w-0 items-center gap-1">
-              <Icon name="clock" size={10} />
-              <span className={`${onSendNow ? "min-w-24" : "min-w-16"} max-w-64 truncate`}>{text}</span>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent className="whitespace-pre-wrap wrap-break-word">{text}</TooltipContent>
-        </Tooltip>
-        <Badge
-          size="xs"
-          variant="secondary"
-          data-chip-actions=""
-          className="absolute inset-y-0 right-0 hidden @md/composer:group-focus-within/chip:flex @md/composer:group-hover/chip:flex @md/composer:pointer-coarse:flex"
-        >
-          {onSendNow && (
-            <IconButton
-              type="button"
-              size="icon-xs"
-              label="Send now"
-              icon={<Icon name="send-horizontal" size={10} />}
-              onClick={onSendNow}
-            />
-          )}
-          <IconButton
-            type="button"
-            size="icon-xs"
-            label="Edit queued message"
-            icon={<Icon name="pencil" size={10} />}
-            onClick={onEdit}
-          />
-          <IconButton
-            type="button"
-            size="icon-xs"
-            label="Remove queued message"
-            icon={<Icon name="x" size={10} />}
-            onClick={onRemove}
-          />
-        </Badge>
-      </span>
-      <span data-slot="queued-message-menu" className="inline-flex @md/composer:hidden">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <IconButton
-                type="button"
-                size="icon-xs"
-                label="Queued message actions"
-                icon={<Icon name="ellipsis" size={10} />}
-              />
-            }
-          />
-          <DropdownMenuContent
-            align="end"
-            finalFocus={() => {
-              const returnToTrigger = !acted.current
-              acted.current = false
-              return returnToTrigger
-            }}
-          >
-            {onSendNow && (
-              <DropdownMenuItem onClick={act(onSendNow)}>
-                <Icon name="send-horizontal" size={13} /> Send now
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onClick={act(onEdit)}>
-              <Icon name="pencil" size={13} /> Edit
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={act(onRemove)}>
-              <Icon name="x" size={13} /> Remove
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </span>
-    </span>
-  )
-}
-
 function Composer({
   store,
   queue: sessionQueue,
@@ -1659,11 +1570,11 @@ function Composer({
       t.setSelectionRange(next.length, next.length)
     })
   }
-  /** Out of the queue; the keyboard's place moves to the next chip, or to the message. */
+  /** Out of the queue; the keyboard's place moves to the next queued item, or to the message. */
   const removeChip = (id: string, index: number) => {
     sessionQueue.remove(id)
     requestAnimationFrame(() => {
-      const left = chips.current?.querySelectorAll<HTMLElement>('[data-slot="queued-message"] [role="button"]')
+      const left = chips.current?.querySelectorAll<HTMLElement>('[data-slot="queued-message"] button')
       const next = left?.[Math.min(index, left.length - 1)]
       ;(next ?? textarea.current)?.focus()
     })
@@ -1744,23 +1655,7 @@ function Composer({
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            aria-label={`Queued message: ${q.text}`}
-                            aria-keyshortcuts="Enter Delete Backspace"
-                            className="line-clamp-2 max-w-[72ch] cursor-pointer type-body text-foreground wrap-anywhere"
-                            onClick={() => edit(q.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault()
-                                edit(q.id)
-                              } else if (e.key === "Delete" || e.key === "Backspace") {
-                                e.preventDefault()
-                                removeChip(q.id, index)
-                              }
-                            }}
-                          >
+                          <span className="line-clamp-2 max-w-[72ch] type-body text-foreground wrap-anywhere">
                             {q.text}
                           </span>
                         }
@@ -1818,17 +1713,7 @@ function Composer({
             )}
           </div>
         )}
-        <PromptInput
-          onSubmit={submit}
-          submitAction={
-            <PromptInputSubmit
-              status={busy && !draft.trim() ? "streaming" : "ready"}
-              label={busy && draft.trim() ? "Queue" : "Send"}
-              onStop={store.stop}
-              disabled={!busy && !draft.trim()}
-            />
-          }
-        >
+        <PromptInput onSubmit={submit}>
           <PromptInputTextarea
             ref={textarea}
             value={draft}
@@ -1860,16 +1745,12 @@ function Composer({
                 </Button>
               )}
             </div>
-            <span className="ml-auto inline-flex items-center gap-1.5 pr-1 type-label text-muted-foreground">
-              <span className="hidden @sm/composer:inline">
-                {busy
-                  ? queue.length > 0
-                    ? `queues behind ${queue.length}`
-                    : "queues while working"
-                  : "Enter to send"}
-              </span>
-              <Kbd size="xs">↵</Kbd>
-            </span>
+            <PromptInputSubmit
+              status={busy && !draft.trim() ? "streaming" : "ready"}
+              queueCount={queue.length}
+              onStop={store.stop}
+              disabled={!busy && !draft.trim()}
+            />
           </PromptInputFooter>
         </PromptInput>
       </div>
