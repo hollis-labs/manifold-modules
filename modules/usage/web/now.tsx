@@ -105,14 +105,15 @@ interface AccountAssessment {
 
 function assessAccount(acc: UsageAccount, forfeitsByAccount: Map<string, UseItOrLoseItEntry>): AccountAssessment {
   const forfeitable = forfeitsByAccount.get(acc.id)
+  const windows = acc.windows ?? []
   const primaryWindow =
-    acc.windows.find((w) => isWindowExhausted(w)) ??
-    acc.windows.find((w) => w.kind === "quota" || w.unit === "percent") ??
-    acc.windows[0]
+    windows.find((w) => isWindowExhausted(w)) ??
+    windows.find((w) => w.kind === "quota" || w.unit === "percent") ??
+    windows[0]
   const primaryPct = primaryWindow ? windowPct(primaryWindow) : null
   const exhausted = primaryWindow ? isWindowExhausted(primaryWindow) : false
 
-  if (acc.health === "unknown" || (!acc.windows.length && !acc.spend_by_cost_kind?.length)) {
+  if (acc.health === "unknown" || (!windows.length && !acc.spend_by_cost_kind?.length)) {
     return {
       statusLabel: "Unknown",
       statusTone: "neutral",
@@ -258,11 +259,13 @@ export function UsageNowView({
     return map
   }, [data.use_it_or_lose_it])
 
+  const accounts = data.accounts ?? []
+
   const assessed = useMemo(() => {
-    return data.accounts
+    return accounts
       .map((acc) => ({ acc, info: assessAccount(acc, forfeitsByAccount) }))
       .sort((a, b) => a.info.priority - b.info.priority || a.acc.label.localeCompare(b.acc.label))
-  }, [data.accounts, forfeitsByAccount])
+  }, [accounts, forfeitsByAccount])
 
   const visible = useMemo(() => {
     return assessed.filter(({ acc, info }) => {
@@ -291,7 +294,7 @@ export function UsageNowView({
     if (expiring?.info.forfeitable) {
       const f = expiring.info.forfeitable
       parts.push(
-        `${expiring.acc.label} has ${formatPct(f.forfeitable_percent)} unused before ${f.resets_at ? formatCountdown(f.resets_at) : "reset"}.`,
+        `${expiring.acc.label} has ${formatPct(f.forfeitable_percent)} unused, resetting ${f.resets_at ? formatCountdown(f.resets_at) : "soon"}.`,
       )
     }
     if (parts.length === 0) {
@@ -316,7 +319,7 @@ export function UsageNowView({
     return bits.join(" ")
   }, [assessed])
 
-  if (data.accounts.length === 0) {
+  if (accounts.length === 0) {
     return (
       <Empty className="py-12">
         <EmptyHeader>
@@ -486,10 +489,10 @@ export function UsageNowView({
                   </CardWell>
                 )}
 
-                {selected.acc.windows.length > 0 && (
+                {(selected.acc.windows ?? []).length > 0 && (
                   <section className="flex flex-col gap-3" aria-label="Usage windows">
                     <span className="type-label type-eyebrow text-muted-foreground">Windows</span>
-                    {selected.acc.windows.map((w) => {
+                    {(selected.acc.windows ?? []).map((w) => {
                       const pct = windowPct(w)
                       const exhausted = isWindowExhausted(w)
                       const label = w.model || FRIENDLY_WINDOW_LABELS[w.id] || w.id

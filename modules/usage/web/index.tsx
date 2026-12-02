@@ -103,8 +103,9 @@ export function UsageMonitorView({ win, desk, api }: ViewProps) {
 
   useEvent("usage.changed", () => void loadAll(false))
 
+  const accountCount = nowData?.accounts?.length ?? 0
   const summary = nowData
-    ? `Updated ${formatRelativeAge(nowData.fetched_at)}${nowData.accounts.length > 0 ? ` · ${nowData.accounts.length} sources` : ""}`
+    ? `Updated ${formatRelativeAge(nowData.fetched_at)}${accountCount > 0 ? ` · ${accountCount} sources` : ""}`
     : undefined
 
   return (

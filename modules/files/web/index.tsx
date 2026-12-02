@@ -484,8 +484,8 @@ function Files({ win, desk, api }: ViewProps) {
     const isMd = /\.md$/i.test(entry.name) && !remote
     const displayPath = here?.path ? `${here.path.replace(/\/$/, "")}/${entry.path}` : entry.path
     const inner = (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
             <span className="type-label type-eyebrow text-muted-foreground">{fileKindLabel(entry.name)}</span>
             <IconButton
@@ -500,8 +500,8 @@ function Files({ win, desk, api }: ViewProps) {
           <div className="type-label text-muted-foreground tabular-nums">
             {formatSize(entry.size)} · Modified {formatDateTime(entry.modified)}
           </div>
-          <div className="flex items-center gap-1.5 pt-0.5 type-label text-muted-foreground">
-            <span className="min-w-0 truncate">
+          <div className="flex min-w-0 items-center gap-1.5 pt-0.5 type-label text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">
               <Identifier>{displayPath}</Identifier>
             </span>
             <IconButton
@@ -558,7 +558,7 @@ function Files({ win, desk, api }: ViewProps) {
           </DropdownMenu>
         </div>
 
-        <div className="border-t border-border pt-3">
+        <div className="min-w-0 overflow-hidden border-t border-border pt-3">
           <Preview api={api} place={place} entry={entry} limitKb={limitKb} />
         </div>
       </div>
@@ -566,7 +566,10 @@ function Files({ win, desk, api }: ViewProps) {
 
     if (inline) {
       return (
-        <div className="mt-2 border-t border-border pt-2.5" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="mt-2 w-full min-w-0 overflow-hidden border-t border-border pt-2.5"
+          onClick={(e) => e.stopPropagation()}
+        >
           {inner}
         </div>
       )
@@ -662,7 +665,7 @@ function Files({ win, desk, api }: ViewProps) {
                       else setSelected(e.path)
                     }
                   }}
-                  className={`group/row flex-col items-stretch ${e.locked ? "cursor-default opacity-60" : "cursor-pointer"}`}
+                  className={`group/row w-full min-w-0 flex-col items-stretch overflow-hidden ${e.locked ? "cursor-default opacity-60" : "cursor-pointer"}`}
                 >
                   <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @xl/list:grid-cols-[minmax(0,1fr)_5.5rem_7.5rem]">
                     <div className="flex min-w-0 items-center gap-2">
@@ -750,7 +753,7 @@ function Files({ win, desk, api }: ViewProps) {
     <div ref={containerRef} className="flex h-full min-h-0 flex-col bg-background">
       {/* Compact single-line header (folds cleanly at 390, 08-files) */}
       <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex min-w-36 flex-1 items-center gap-1.5 overflow-hidden">
           <IconButton
             variant="chrome-icon"
             size="icon-xs"
