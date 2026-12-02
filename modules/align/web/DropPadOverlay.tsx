@@ -365,13 +365,7 @@ export function DropPadBarButton({ status }: { status: DropPadStatus }) {
           )
         }
       }}
-    >
-      {showCount && (
-        <Badge size="xs" variant="secondary">
-          {status.count > 99 ? "99+" : status.count}
-        </Badge>
-      )}
-    </BarButton>
+    />
   )
 }
 

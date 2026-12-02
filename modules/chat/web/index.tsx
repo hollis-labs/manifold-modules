@@ -937,7 +937,7 @@ function SeatRow({
                   aria-current={s.id === selected}
                   onClick={() => onSelect(s.id)}
                   onDoubleClick={() => setRenaming(s.id)}
-                  className={`${rowBase} pr-20`}
+                  className={`${rowBase} pr-24`}
                 >
                   <span className={`min-w-0 flex-1 truncate ${s.title ? "" : "text-muted-foreground"}`}>
                     {s.title || "Untitled session"}
@@ -1032,8 +1032,12 @@ function SessionPane({
           leading={<SidebarToggle />}
           title={seat.name}
           summary={
-            <span className="inline-flex min-w-0 items-center gap-2">
-              {titled && <span className="truncate">{session.title || "Untitled session"}</span>}
+            <span className="inline-flex min-w-0 max-w-full items-center gap-2">
+              {titled && (
+                <span className="min-w-0 truncate" title={session.title || "Untitled session"}>
+                  {session.title || "Untitled session"}
+                </span>
+              )}
               <StateBadge state={session.state} />
             </span>
           }
