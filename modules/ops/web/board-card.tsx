@@ -224,6 +224,7 @@ export function BoardCard({
   return (
     <Card
       size="sm"
+      interactive={!inlinePeek}
       selected={selected}
       tone={exc.tone === "attention" || exc.tone === "warning" ? exc.tone : undefined}
       role="button"

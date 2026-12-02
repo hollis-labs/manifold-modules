@@ -165,8 +165,8 @@ export function WorkstreamPeek({
         {activityItems.length > 0 ? (
           <Timeline>
             <TimelineGroup>
-              {activityItems.map((ev) => (
-                <TimelineItem key={ev.id} tone={ev.tone} time={ev.when}>
+              {activityItems.map((ev, idx) => (
+                <TimelineItem key={ev.id} active={idx === 0} tone={ev.tone} time={ev.when}>
                   <div className="flex min-w-0 flex-col">
                     <span className="type-body text-foreground">{ev.title}</span>
                     <span className="type-label text-muted-foreground">{ev.by}</span>
@@ -187,15 +187,15 @@ export function WorkstreamPeek({
   )
 
   const footerActions = (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Button size="xs" variant="outline" onClick={() => requestWorkstreamStatus(`ops:${w.id}`, w.title, onRefresh)}>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="outline" onClick={() => requestWorkstreamStatus(`ops:${w.id}`, w.title, onRefresh)}>
         Request status
       </Button>
       {sendAction}
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button size="xs" variant="outline">
+            <Button size="sm" variant="outline">
               Move
               <Icon name="chevron-down" size={12} />
             </Button>
@@ -214,17 +214,17 @@ export function WorkstreamPeek({
 
   if (inline) {
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         {body}
-        <div className="border-t border-border pt-2.5">{footerActions}</div>
+        <div className="border-t border-border pt-3">{footerActions}</div>
       </div>
     )
   }
 
   return (
-    <Sidebar label={`Peek ${w.title}`}>
-      <div className="flex shrink-0 flex-col gap-1 border-b border-sidebar-border px-4 py-3">
-        <div className="flex items-center gap-1.5 type-label text-muted-foreground">
+    <Sidebar surface="peek" label={`Peek ${w.title}`}>
+      <div className="flex shrink-0 flex-col gap-1 px-4 pt-2.5 pb-3">
+        <div className="flex items-center gap-1 type-label text-muted-foreground">
           <span>{stageLabel(w.stage)}</span>
           <span className="flex-1" />
           <IconButton
@@ -260,11 +260,11 @@ export function WorkstreamPeek({
           )}
         </div>
       </div>
-      <SidebarBody>
-        <div className="p-2">{body}</div>
+      <SidebarBody flush>
+        <div className="px-4 pb-4">{body}</div>
       </SidebarBody>
       <SidebarFooter>
-        <FootLine variant="pane">
+        <FootLine variant="peek">
           <FootLineActions className="ml-0 w-full">{footerActions}</FootLineActions>
         </FootLine>
       </SidebarFooter>
