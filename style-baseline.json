@@ -157,33 +157,6 @@
         "font-mono": 2
       }
     },
-    "modules/files/web/index.tsx": {
-      "arbitrary-type": {
-        "text-[11.5px]": 2,
-        "text-[12.5px]": 1
-      },
-      "component-restyle": {
-        "Breadcrumb:font-mono": 1,
-        "Breadcrumb:text-xs": 1,
-        "Button:font-normal": 1,
-        "Button:font-sans": 1,
-        "Button:h-6": 1,
-        "Button:px-1.5": 1,
-        "Button:text-[12.5px]": 1,
-        "Input:h-6": 1,
-        "Input:text-xs": 1,
-        "SelectTrigger:text-xs": 1,
-        "TableCell:font-mono": 4,
-        "TableCell:text-[11.5px]": 4,
-        "TableCell:text-muted-foreground": 4,
-        "TableCell:text-right": 2,
-        "TableHead:text-right": 1
-      },
-      "module-font": {
-        "font-mono": 4,
-        "font-sans": 1
-      }
-    },
     "modules/frag/web/index.tsx": {
       "component-restyle": {
         "Textarea:font-mono": 1
