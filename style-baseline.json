@@ -149,14 +149,6 @@
         "Input:h-8": 1
       }
     },
-    "modules/drafts/web/index.tsx": {
-      "component-restyle": {
-        "Markdown:text-xs": 2
-      },
-      "module-font": {
-        "font-mono": 2
-      }
-    },
     "modules/frag/web/index.tsx": {
       "component-restyle": {
         "Textarea:font-mono": 1

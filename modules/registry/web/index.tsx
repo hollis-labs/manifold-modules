@@ -23,10 +23,10 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { IconButton } from "@/components/ui/icon-button"
 import { Input } from "@/components/ui/input"
 import { Item, ItemGroup } from "@/components/ui/item"
 import { Markdown } from "@/components/ui/markdown"
-import { MetaLine } from "@/components/ui/meta-line"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
@@ -1879,21 +1879,44 @@ function Registry({ win, desk, api }: ViewProps) {
   return (
     <div className="@container flex h-full min-h-0 w-full flex-col overflow-x-hidden overscroll-x-none bg-background">
       <ViewHeader
-        title="System Knowledge & Registry"
-        icon={<Icon name="database" size={16} />}
+        compact
+        title="Registry"
+        summary={`${overview.total} records · ${overview.kinds.length} domains`}
+        leading={
+          <IconButton
+            variant="chrome-icon"
+            size="icon-xs"
+            label={railCollapsed ? "Show records sidebar" : "Hide records sidebar"}
+            icon={<Icon name="panel-left" size={14} />}
+            onClick={() => setRailCollapsed((c) => !c)}
+          />
+        }
+        viewSwitch={
+          <ToggleGroup
+            size="sm"
+            spacing={0}
+            value={[viewMode]}
+            onValueChange={(v: string[]) => v[0] && setViewMode(v[0] as RegistryViewMode)}
+            aria-label="Registry view mode"
+          >
+            <ToggleGroupItem value="wiki" title="Record Dossier">
+              Record
+            </ToggleGroupItem>
+            <ToggleGroupItem value="graph" title="Knowledge Graph">
+              Graph
+            </ToggleGroupItem>
+            <ToggleGroupItem value="atlas" title="Domain Atlas">
+              Atlas
+            </ToggleGroupItem>
+          </ToggleGroup>
+        }
         primaryAction={{
           id: "create",
-          label: "Create record",
-          icon: <Icon name="plus" size={14} />,
+          label: "New record",
+          icon: <Icon name="plus" size={13} />,
           onSelect: () => setCreateModalOpen(true),
         }}
         actions={[
-          {
-            id: "rail",
-            label: railCollapsed ? "Expand Knowledge Explorer rail" : "Collapse Knowledge Explorer rail",
-            icon: <Icon name={railCollapsed ? "panel-left-open" : "panel-left-close"} size={14} />,
-            onSelect: () => setRailCollapsed((c) => !c),
-          },
           ...(navHistory.length
             ? [
                 {
@@ -1932,14 +1955,6 @@ function Registry({ win, desk, api }: ViewProps) {
           },
         ]}
       >
-        <MetaLine
-          wrap
-          items={[
-            `${overview.total} records`,
-            `${overview.kinds.length} domains`,
-            `${overview.reviews.length} reviews`,
-          ]}
-        />
         <ToggleGroup
           size="sm"
           spacing={0}
@@ -1954,31 +1969,11 @@ function Registry({ win, desk, api }: ViewProps) {
             Published
           </ToggleGroupItem>
         </ToggleGroup>
-        <ToggleGroup
-          size="sm"
-          spacing={0}
-          value={[viewMode]}
-          onValueChange={(v: string[]) => v[0] && setViewMode(v[0] as RegistryViewMode)}
-          aria-label="Registry view mode"
-        >
-          <ToggleGroupItem value="wiki" title="Wiki Dossier & Operational Synthesis">
-            <Icon name="book-open" className="mr-1 size-3.5" />
-            Wiki
-          </ToggleGroupItem>
-          <ToggleGroupItem value="graph" title="Interactive Knowledge Graph Constellation">
-            <Icon name="git-fork" className="mr-1 size-3.5" />
-            Graph
-          </ToggleGroupItem>
-          <ToggleGroupItem value="atlas" title="Domain Atlas Card Grid">
-            <Icon name="layout-grid" className="mr-1 size-3.5" />
-            Atlas
-          </ToggleGroupItem>
-        </ToggleGroup>
-        <div className="relative w-52 @4xl:w-64">
+        <div className="relative w-48 @4xl:w-56">
           <Input
             value={globalSearch}
             onChange={(e) => setGlobalSearch(e.target.value)}
-            placeholder="Search knowledge graph, owners, IDs…"
+            placeholder="Search all records…"
             className="pr-7"
             controlSize="xs"
             aria-label="Global Registry search"
