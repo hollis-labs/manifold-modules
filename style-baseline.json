@@ -598,16 +598,6 @@
         "Badge:text-warning": 2
       }
     },
-    "modules/usage/web/now.tsx": {
-      "component-restyle": {
-        "Badge:bg-destructive/15": 1,
-        "Badge:bg-success/10": 1,
-        "Badge:border-destructive/45": 1,
-        "Badge:border-success/40": 1,
-        "Badge:text-destructive": 1,
-        "Badge:text-success": 1
-      }
-    },
     "modules/usage/web/trends.tsx": {
       "component-restyle": {
         "Badge:bg-chart-2/10": 3,
