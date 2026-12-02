@@ -691,7 +691,7 @@ function ChatView({ win, desk, api }: ViewProps) {
             {hierarchy.groups.map((agency) => (
               <div key={agency.id} data-slot="roster-agency" className="flex flex-col">
                 {agency.showHeader && (
-                  <div className="flex min-h-7 items-center justify-between gap-2 px-1.5">
+                  <div className="flex min-h-6 items-center justify-between gap-2 px-1.5">
                     <span className="min-w-0 flex-1 truncate type-chrome text-foreground">{agency.name}</span>
                     <span className="shrink-0 type-label text-muted-foreground tabular-nums">
                       {agency.count} {agency.count === 1 ? "agent" : "agents"}
@@ -823,6 +823,9 @@ function ChatView({ win, desk, api }: ViewProps) {
           onChanged={reload}
           onSelect={select}
           scopeNote={org.outside(seat.seat)}
+          attentionCount={waitingCount}
+          showAttentionCount={slim || !rosterOpen}
+          narrow={slim}
         />
       ) : (
         <div className="flex h-full min-h-0 flex-col">
@@ -969,7 +972,7 @@ function SeatRow({
       ? since(latest.last_event_at, now)
       : ""
   return (
-    <div className={`flex flex-col gap-0.5 ${hidden ? "opacity-60" : ""}`}>
+    <div className={`flex flex-col ${hidden ? "opacity-60" : ""}`}>
       {renamingSeat ? (
         <div className="flex h-7 items-center gap-2 px-2">
           <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
@@ -988,13 +991,15 @@ function SeatRow({
             as="button"
             size="dense"
             type="button"
-            disabled={!!seat.error || busy}
+            disabled={busy}
             selected={active}
             aria-current={active}
             onClick={() => {
-              if (!seat.error && !busy) openSeat()
+              if (busy) return
+              if (seat.error) onDetails()
+              else openSeat()
             }}
-            className={`${rowBase} ${exceptionState ? "items-start py-1.5" : ""} ${continuity ? "pr-11" : "pr-14"}`}
+            className={`${rowBase} ${exceptionState ? "items-start py-1" : ""} ${continuity ? "pr-11" : "pr-14"}`}
             title={seat.error || seat.summary}
           >
             <span className={`grid size-4 shrink-0 place-items-center ${exceptionState ? "mt-0.5" : ""}`}>{lead}</span>
@@ -1047,7 +1052,7 @@ function SeatRow({
       )}
       {!continuity && seat.sessions.length > 0 && (
         // The sessions hang from a guide line under the seat's state dot (01-agent-chat).
-        <div className="mb-0.5 ml-3.5 flex flex-col gap-0.5 border-l border-border pl-2">
+        <div className="mb-0.5 ml-3 flex flex-col gap-0.5 border-l border-border-raised pl-2">
           {seat.sessions.map((s) => {
             const age = since(s.last_event_at, now)
             return renaming === s.id ? (
@@ -1100,6 +1105,9 @@ function SessionPane({
   onChanged,
   onSelect,
   scopeNote,
+  attentionCount = 0,
+  showAttentionCount = false,
+  narrow = false,
 }: {
   store: ConversationStore
   queue: SessionQueue
@@ -1111,6 +1119,9 @@ function SessionPane({
   onSelect: (id: string) => void
   /** "Outside Build cell": the roster's scope leaves this agent out. */
   scopeNote?: string
+  attentionCount?: number
+  showAttentionCount?: boolean
+  narrow?: boolean
 }) {
   const [searching, setSearching] = useState(false)
   const [activityOpen, setActivityOpen] = useState(false)
@@ -1213,7 +1224,21 @@ function SessionPane({
       <div className="@container/head shrink-0">
         <ViewHeader
           compact
-          leading={<SidebarToggle />}
+          leading={
+            <div className="flex items-center gap-0.5">
+              <SidebarToggle />
+              {showAttentionCount && attentionCount > 0 && (
+                <span
+                  data-slot="roster-attention-count"
+                  className="type-identifier type-label text-attention tabular-nums"
+                  title={`${attentionCount} need you`}
+                >
+                  {attentionCount}
+                  <span className="sr-only"> need you</span>
+                </span>
+              )}
+            </div>
+          }
           title={seat.name}
           summary={
             <span className="inline-flex min-w-0 max-w-full items-center gap-2">
@@ -1311,7 +1336,7 @@ function SessionPane({
         {store && (
           <Thread store={store} session={session.id} seatName={seat.name} focus={focus} activityOpen={activityOpen} />
         )}
-        {store && <ActivityOverlay store={store} open={activityOpen} onOpenChange={setActivityOpen} />}
+        {store && <ActivityOverlay store={store} open={activityOpen} onOpenChange={setActivityOpen} narrow={narrow} />}
       </OverlayRegion>
       {store && (
         <ActivityLine
@@ -1402,51 +1427,57 @@ const Thread = memo(function Thread({
     <Conversation className="min-h-0 flex-1">
       <ConversationViewport ref={viewportRef}>
         {/* Full-width column (G6): prose keeps readable measure, code wells and stubs use full width. */}
-        <ConversationContent
-          ref={contentRef}
-          className={`mt-auto w-full gap-3 px-6 pt-3 pb-2 ${activityOpen ? "@4xl/chat:pr-[424px]" : ""}`}
-        >
-          {!loaded && (
-            <div className="grid flex-1 place-items-center py-16">
-              <Spinner />
-            </div>
-          )}
-          <div ref={top} />
-          {more && (
-            <div className="flex justify-center">
-              <Button size="xs" variant="ghost" disabled={loadingOlder} onClick={() => void older()}>
-                {loadingOlder ? <Spinner className="size-3" /> : <Icon name="chevrons-up" size={12} />} Older messages
-              </Button>
-            </div>
-          )}
-          {loaded && ids.length === 0 && (
-            <ConversationEmptyState
-              icon={<Icon name="message-circle" size={24} />}
-              title="Say hello"
-              description="The seat's agent answers here."
-            />
-          )}
-          {ids.map((id, idx) => (
-            <Row
-              key={id}
-              store={store}
-              id={id}
-              session={session}
-              seatName={seatName}
-              isLatest={idx === ids.length - 1}
-              onSendReply={(text) => void store.send(text)}
-            />
-          ))}
-          {error && (
-            <MessageNotice tone="error">
-              {error}
-              {/Take over/.test(error) && (
-                <Button size="xs" variant="outline" className="ml-2" onClick={() => void store.takeover()}>
-                  Take over
+        <ConversationContent ref={contentRef} className="mt-auto w-full gap-3 px-6 pt-3 pb-2">
+          <div
+            data-slot="chat-stream-column"
+            className={
+              activityOpen
+                ? "flex w-full min-w-0 flex-col gap-3 @[880px]/chat:pr-[412px]"
+                : "flex w-full min-w-0 flex-col gap-3"
+            }
+          >
+            {!loaded && (
+              <div className="grid flex-1 place-items-center py-16">
+                <Spinner />
+              </div>
+            )}
+            <div ref={top} />
+            {more && (
+              <div className="flex justify-center">
+                <Button size="xs" variant="ghost" disabled={loadingOlder} onClick={() => void older()}>
+                  {loadingOlder ? <Spinner className="size-3" /> : <Icon name="chevrons-up" size={12} />} Older messages
                 </Button>
-              )}
-            </MessageNotice>
-          )}
+              </div>
+            )}
+            {loaded && ids.length === 0 && (
+              <ConversationEmptyState
+                icon={<Icon name="message-circle" size={24} />}
+                title="Say hello"
+                description="The seat's agent answers here."
+              />
+            )}
+            {ids.map((id, idx) => (
+              <Row
+                key={id}
+                store={store}
+                id={id}
+                session={session}
+                seatName={seatName}
+                isLatest={idx === ids.length - 1}
+                onSendReply={(text) => void store.send(text)}
+              />
+            ))}
+            {error && (
+              <MessageNotice tone="error">
+                {error}
+                {/Take over/.test(error) && (
+                  <Button size="xs" variant="outline" className="ml-2" onClick={() => void store.takeover()}>
+                    Take over
+                  </Button>
+                )}
+              </MessageNotice>
+            )}
+          </div>
         </ConversationContent>
       </ConversationViewport>
       {!atBottom && <ConversationScrollButton onClick={scrollToBottom} />}

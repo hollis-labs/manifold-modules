@@ -15,7 +15,7 @@ import {
   useChatItem,
 } from "@hollis-labs/surface-chat"
 import { baseToolName, describeToolCall, Icon } from "@hollis-labs/surface-page/sdk"
-import { type DragEvent, memo, type ReactNode, useEffect, useRef } from "react"
+import { type DragEvent, memo, type ReactNode, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { IconButton } from "@/components/ui/icon-button"
@@ -159,9 +159,15 @@ function describeRichStep(item: Extract<ChatItem, { kind: "tool" }>): {
       icon: "search",
       sentence: (
         <>
-          <span>Searched the repo for</span>
-          {query && <code className="type-identifier type-chrome text-foreground">{query}</code>}
-          {matchCount && <span className="type-label text-muted-foreground">· {matchCount}</span>}
+          <span>Searched the repo for {query && <code className="type-identifier text-foreground">{query}</code>}</span>
+          {matchCount && (
+            <span className="basis-full type-label text-muted-foreground @[340px]/timeline:basis-auto">
+              <span aria-hidden="true" className="hidden @[340px]/timeline:inline">
+                ·{" "}
+              </span>
+              {matchCount}
+            </span>
+          )}
         </>
       ),
     }
@@ -177,12 +183,15 @@ function describeRichStep(item: Extract<ChatItem, { kind: "tool" }>): {
       icon: "pencil",
       sentence: (
         <>
-          <span>Edited</span>
-          {file && <code className="type-identifier type-chrome text-foreground">{file}</code>}
-          {moreMatch && <span>and {moreMatch}</span>}
+          <span>
+            Edited {file && <code className="type-identifier text-foreground">{file}</code>}
+            {moreMatch ? ` and ${moreMatch}` : ""}
+          </span>
           {diffMatch && (
-            <span className="inline-flex items-baseline gap-1 type-identifier type-label tabular-nums">
-              <span className="text-muted-foreground">·</span>
+            <span className="inline-flex basis-full items-baseline gap-1 type-identifier type-label tabular-nums @[340px]/timeline:basis-auto">
+              <span aria-hidden="true" className="hidden text-muted-foreground @[340px]/timeline:inline">
+                ·
+              </span>
               <span className="text-success">+{diffMatch[1]}</span>
               <span className="text-destructive">−{diffMatch[2]}</span>
             </span>
@@ -208,9 +217,15 @@ function describeRichStep(item: Extract<ChatItem, { kind: "tool" }>): {
       icon: "terminal",
       sentence: (
         <>
-          <span>Ran</span>
-          {cmd && <code className="type-identifier type-chrome text-foreground">{cmd}</code>}
-          {isError && <span className="type-label text-destructive">· {failCount || "failed"}</span>}
+          <span>Ran {cmd && <code className="type-identifier text-foreground">{cmd}</code>}</span>
+          {isError && (
+            <span className="basis-full type-label text-destructive @[340px]/timeline:basis-auto">
+              <span aria-hidden="true" className="hidden @[340px]/timeline:inline">
+                ·{" "}
+              </span>
+              {failCount || "failed"}
+            </span>
+          )}
         </>
       ),
       exitLabel: isError ? `exit ${exitMatch ?? "1"}` : undefined,
@@ -301,6 +316,26 @@ function currentSteps(s: ChatState): string {
   return `${s.run ? 1 : 0}|${count}|${last}`
 }
 
+function CopyLogButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setCopied(true)
+          window.setTimeout(() => setCopied(false), 1400)
+        })
+      }}
+    >
+      <Icon name={copied ? "check" : "copy"} size={11} />
+      {copied ? "Copied" : "Copy log"}
+    </Button>
+  )
+}
+
 /** The pinned dock row above the composer: compact Activity chip + attached context chips + flush-right Stop. */
 export const ActivityLine = memo(function ActivityLine({
   store,
@@ -331,14 +366,14 @@ export const ActivityLine = memo(function ActivityLine({
   return (
     <div
       data-slot="chat-dock-bar"
-      className="flex min-h-7 shrink-0 flex-wrap items-center gap-1.5 px-6 pt-1"
+      className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1.5 px-6 pt-1 @md/chat:flex-nowrap"
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
       {hasActivity && (
         <div
           data-slot="activity-chip"
-          className="inline-flex min-w-0 max-w-full items-center rounded-sm border border-border bg-muted/50"
+          className="order-1 inline-flex min-w-0 max-w-full items-center rounded-sm border border-border bg-muted/50"
         >
           <Button
             type="button"
@@ -368,39 +403,47 @@ export const ActivityLine = memo(function ActivityLine({
           </Button>
         </div>
       )}
-      {contextChips.map((chip) => (
-        <span
-          key={chip.id}
-          data-slot="chat-context-chip"
-          className="inline-flex min-h-6 max-w-56 items-center gap-1 rounded-sm border border-border bg-muted/60 pr-0.5 pl-1.5 type-label text-foreground"
-        >
-          <Icon name={chip.icon} size={12} className="shrink-0 text-muted-foreground" />
-          <span className="shrink-0 text-muted-foreground">{chip.kindLabel}</span>
-          <span className="min-w-0 truncate">{chip.label}</span>
-          {onRemoveContext && (
-            <IconButton
-              type="button"
-              variant="chrome-icon"
-              size="icon-xs"
-              label={`Remove ${chip.label} from context`}
-              onClick={() => onRemoveContext(chip.id)}
-              icon={<Icon name="x" size={11} />}
-            />
-          )}
-        </span>
-      ))}
       {busy && onStop && (
         <Button
           type="button"
           variant="ghost"
           size="xs"
-          className="ml-auto shrink-0"
+          data-slot="chat-stop-button"
+          className="order-2 ml-auto shrink-0 @md/chat:order-3"
           onClick={onStop}
           title="Stop this turn"
         >
           <Icon name="square" size={11} />
           Stop
         </Button>
+      )}
+      {contextChips.length > 0 && (
+        <div
+          data-slot="chat-context-chips"
+          className="order-3 flex w-full flex-wrap items-center gap-1.5 @md/chat:order-2 @md/chat:w-auto"
+        >
+          {contextChips.map((chip) => (
+            <span
+              key={chip.id}
+              data-slot="chat-context-chip"
+              className="inline-flex min-h-6 max-w-56 items-center gap-1 rounded-sm border border-border bg-muted/60 pr-0.5 pl-1.5 type-label text-foreground"
+            >
+              <Icon name={chip.icon} size={12} className="shrink-0 text-muted-foreground" />
+              <span className="shrink-0 text-muted-foreground">{chip.kindLabel}</span>
+              <span className="min-w-0 truncate">{chip.label}</span>
+              {onRemoveContext && (
+                <IconButton
+                  type="button"
+                  variant="chrome-icon"
+                  size="icon-xs"
+                  label={`Remove ${chip.label} from context`}
+                  onClick={() => onRemoveContext(chip.id)}
+                  icon={<Icon name="x" size={11} />}
+                />
+              )}
+            </span>
+          ))}
+        </div>
       )}
     </div>
   )
@@ -440,10 +483,12 @@ export function ActivityOverlay({
   store,
   open,
   onOpenChange,
+  narrow = false,
 }: {
   store: ConversationStore
   open: boolean
   onOpenChange: (open: boolean) => void
+  narrow?: boolean
 }) {
   const turnCount = useChat(store, (s) => turnsOf(s).length)
   const stepCount = useChat(store, (s) => turnsOf(s).reduce((acc, t) => acc + t.steps.length, 0))
@@ -460,19 +505,16 @@ export function ActivityOverlay({
             )}
           </OverlayPanelTitle>
         </OverlayPanelHeader>
-        <OverlayPanelBody>{open && <ActivityTimelineBody store={store} />}</OverlayPanelBody>
+        <OverlayPanelBody>{open && <ActivityTimelineBody store={store} narrow={narrow} />}</OverlayPanelBody>
       </OverlayPanelContent>
     </OverlayPanel>
   )
 }
 
-function ActivityTimelineBody({ store }: { store: ConversationStore }) {
+function ActivityTimelineBody({ store, narrow = false }: { store: ConversationStore; narrow?: boolean }) {
   const state = useChat(store, (s) => s)
   const turns = turnsOf(state)
-  const end = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" })
-  }, [])
+  const compactSheet = narrow || (typeof window !== "undefined" && window.innerWidth < 720)
   return (
     <Timeline>
       {turns.length === 0 && <p className="type-label text-muted-foreground">No activity yet.</p>}
@@ -481,7 +523,7 @@ function ActivityTimelineBody({ store }: { store: ConversationStore }) {
           key={t.steps[0]}
           divided
           collapsible
-          defaultOpen
+          defaultOpen={!compactSheet || i === turns.length - 1}
           index={String(i + 1).padStart(2, "0")}
           title={t.title || "Turn"}
           meta={
@@ -524,6 +566,7 @@ function ActivityTimelineBody({ store }: { store: ConversationStore }) {
             const isError = it.status === "error"
             const isRunning = it.status === "running"
             const hasDetail = Boolean(it.result?.trim() || it.input !== undefined)
+            const copyText = it.result?.trim() || (typeof it.input === "string" ? it.input : "")
             return (
               <TimelineItem
                 key={id}
@@ -535,9 +578,12 @@ function ActivityTimelineBody({ store }: { store: ConversationStore }) {
                 detail={hasDetail ? <StepOutputDetail item={it} /> : undefined}
                 detailFooter={
                   rich.exitLabel ? (
-                    <span className="ml-auto type-identifier type-label text-muted-foreground tabular-nums">
-                      {rich.exitLabel}
-                    </span>
+                    <>
+                      {copyText && <CopyLogButton text={copyText} />}
+                      <span className="ml-auto type-identifier type-label text-muted-foreground tabular-nums">
+                        {rich.exitLabel}
+                      </span>
+                    </>
                   ) : undefined
                 }
               >
@@ -547,7 +593,6 @@ function ActivityTimelineBody({ store }: { store: ConversationStore }) {
           })}
         </TimelineGroup>
       ))}
-      <div ref={end} />
     </Timeline>
   )
 }
