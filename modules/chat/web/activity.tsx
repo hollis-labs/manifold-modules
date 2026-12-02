@@ -1,16 +1,26 @@
 /**
- * The agent's work, out of the thread. Tool calls (but a card_ask, which the owner answers)
- * and reasoning are folded: the thread keeps the conversation, and one activity line, pinned
- * above the composer, says what the agent is doing now. Clicking it opens the timeline: every
- * step, turn by turn, with each tool call's input and output and the reasoning.
+ * The agent's work, out of the thread (01-agent-chat design, G15).
+ * Tool calls (except card_ask, which the owner answers) and reasoning fold into one quiet
+ * Activity line pinned above the composer. Clicking it opens a floating OverlayPanel anchored
+ * to the chat pane's OverlayRegion (content-height, raised edge, no scrim, bottom sheet <480px)
+ * drawn with the shared Timeline spine and collapsible CardWell detail blocks.
  */
 import { type ChatItem, type ChatState, type ConversationStore, useChat, useChatItem } from "@hollis-labs/surface-chat"
 import { baseToolName, ChatItemView, describeToolCall, Icon } from "@hollis-labs/surface-page/sdk"
 import { memo, useEffect, useRef, useState } from "react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { CardWell } from "@/components/ui/card"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  OverlayPanel,
+  OverlayPanelBody,
+  OverlayPanelContent,
+  OverlayPanelHeader,
+  OverlayPanelTitle,
+} from "@/components/ui/overlay-panel"
 import { Spinner } from "@/components/ui/spinner"
+import { Timeline, TimelineGroup, TimelineItem } from "@/components/ui/timeline"
 
 /** Folded out of the thread: reasoning, and every tool call but a question for the owner. */
 export function isFolded(item: ChatItem | undefined): boolean {
@@ -60,24 +70,27 @@ export const ActivityLine = memo(function ActivityLine({ store }: { store: Conve
   const busy = running === "1"
   return (
     <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        className=" w-full justify-start gap-2  border-t border-border  text-muted-foreground"
-        title="Open the activity timeline"
-        onClick={() => setOpen(true)}
-      >
-        {/* In the thread's column, so the line starts where the messages do. */}
-        <span className="mx-auto flex w-full max-w-[58rem] min-w-0 items-center gap-2">
-          {busy ? <Spinner className="size-3 shrink-0 text-chart-2" /> : <Icon name="activity" size={12} />}
-          <Icon name={step.icon} size={12} />
-          <span className={`min-w-0 flex-1 truncate text-left ${busy ? "text-foreground/85" : ""}`}>{step.text}</span>
-          <span className="shrink-0">{count === "1" ? "1 step" : `${count} steps`}</span>
-          <Icon name="chevron-up" size={12} />
-        </span>
-      </Button>
-      <ActivityDialog store={store} open={open} onOpenChange={setOpen} />
+      <div className="flex shrink-0 items-center border-t border-border px-5 py-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="w-full justify-start gap-2"
+          aria-expanded={open}
+          title="Open the activity timeline"
+          onClick={() => setOpen((v) => !v)}
+        >
+          {busy ? (
+            <Badge bare size="xs" tone="info" className="animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+          ) : (
+            <Icon name={step.icon} size={12} />
+          )}
+          <span className={`min-w-0 flex-1 truncate text-left ${busy ? "text-foreground" : ""}`}>{step.text}</span>
+          <span className="shrink-0 tabular-nums">{count === "1" ? "1 step" : `${count} steps`}</span>
+          <Icon name={open ? "chevron-down" : "chevron-right"} size={12} />
+        </Button>
+      </div>
+      <ActivityOverlay store={store} open={open} onOpenChange={setOpen} />
     </>
   )
 })
@@ -102,7 +115,7 @@ function turnsOf(s: ChatState): Turn[] {
   return out
 }
 
-function ActivityDialog({
+function ActivityOverlay({
   store,
   open,
   onOpenChange,
@@ -111,22 +124,28 @@ function ActivityDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const turnCount = useChat(store, (s) => turnsOf(s).length)
+  const stepCount = useChat(store, (s) => turnsOf(s).reduce((acc, t) => acc + t.steps.length, 0))
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] w-[min(56rem,95vw)] max-w-none flex-col gap-3 sm:max-w-none">
-        <DialogHeader>
-          <DialogTitle>Activity</DialogTitle>
-          <DialogDescription>
-            Each turn's steps in order: tool calls with their input and output, and the reasoning.
-          </DialogDescription>
-        </DialogHeader>
-        {open && <Timeline store={store} />}
-      </DialogContent>
-    </Dialog>
+    <OverlayPanel open={open} onOpenChange={onOpenChange}>
+      <OverlayPanelContent side="right" width="md">
+        <OverlayPanelHeader>
+          <OverlayPanelTitle>
+            <span>Activity</span>
+            {stepCount > 0 && (
+              <span className="ml-2 type-label text-muted-foreground tabular-nums">
+                {turnCount} {turnCount === 1 ? "turn" : "turns"} · {stepCount} {stepCount === 1 ? "step" : "steps"}
+              </span>
+            )}
+          </OverlayPanelTitle>
+        </OverlayPanelHeader>
+        <OverlayPanelBody>{open && <ActivityTimelineBody store={store} />}</OverlayPanelBody>
+      </OverlayPanelContent>
+    </OverlayPanel>
   )
 }
 
-function Timeline({ store }: { store: ConversationStore }) {
+function ActivityTimelineBody({ store }: { store: ConversationStore }) {
   const state = useChat(store, (s) => s)
   const turns = turnsOf(state)
   const end = useRef<HTMLDivElement>(null)
@@ -134,47 +153,80 @@ function Timeline({ store }: { store: ConversationStore }) {
     end.current?.scrollIntoView({ block: "end" })
   }, [])
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-      {turns.length === 0 && <p className="type-chrome text-muted-foreground">No activity yet.</p>}
+    <div className="flex flex-col gap-3">
+      {turns.length === 0 && <p className="type-label text-muted-foreground">No activity yet.</p>}
       {turns.map((t, i) => (
-        <section key={t.steps[0]} className="flex flex-col gap-1.5">
-          {/* A turn: its number, what the owner asked, how many steps it took. */}
-          <h3 className="flex items-baseline gap-2 type-chrome">
-            <span className="type-label text-chart-2">{String(i + 1).padStart(2, "0")}</span>
-            <span className="min-w-0 flex-1 truncate font-medium">{t.title || "Turn"}</span>
-            <span className="shrink-0 type-label text-muted-foreground">
-              {t.steps.length === 1 ? "1 step" : `${t.steps.length} steps`}
-            </span>
-          </h3>
-          {/* Its steps hang from a line, in the order they ran. */}
-          <div className="ml-[7px] flex flex-col gap-1.5 border-l border-border pl-3.5">
-            {t.steps.map((id) => {
-              const it = state.items[id]
-              if (!it) return null
-              if (it.kind === "thinking") return <Thinking key={id} text={it.text} streaming={it.streaming} />
-              return <ChatItemView key={id} item={it} />
-            })}
-          </div>
-        </section>
+        <div key={t.steps[0]} className="border-t border-border pt-2 first:border-t-0 first:pt-0">
+          <Collapsible defaultOpen={i === turns.length - 1}>
+            <CollapsibleTrigger
+              render={
+                <Button variant="ghost" size="sm" className="w-full justify-start gap-2">
+                  <span className="w-5 shrink-0 text-center type-label text-muted-foreground tabular-nums">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-left type-chrome text-foreground">
+                    {t.title || "Turn"}
+                  </span>
+                  <span className="shrink-0 type-label text-muted-foreground tabular-nums">
+                    {t.steps.length === 1 ? "1 step" : `${t.steps.length} steps`}
+                  </span>
+                  <Icon name="chevron-down" size={12} className="shrink-0 text-muted-foreground" />
+                </Button>
+              }
+            />
+            <CollapsibleContent className="pt-1 pl-1">
+              <Timeline>
+                <TimelineGroup>
+                  {t.steps.map((id, idx) => {
+                    const it = state.items[id]
+                    if (!it) return null
+                    if (it.kind === "thinking") {
+                      return (
+                        <TimelineItem
+                          key={id}
+                          icon={it.streaming ? <Spinner className="size-3" /> : <Icon name="brain" size={12} />}
+                          detail={
+                            it.text ? (
+                              <pre className="type-identifier max-h-60 overflow-auto type-label whitespace-pre-wrap">
+                                {it.text}
+                              </pre>
+                            ) : undefined
+                          }
+                          detailLabel="Reasoning"
+                        >
+                          <span className="truncate text-muted-foreground">
+                            {it.text ? `Thinking: ${it.text.trim().split("\n")[0]}` : "Thinking…"}
+                          </span>
+                        </TimelineItem>
+                      )
+                    }
+                    const step = describeStep(it)
+                    const isError = it.kind === "tool" && it.status === "error"
+                    const isRunning = it.kind === "tool" && it.status === "running"
+                    return (
+                      <TimelineItem
+                        key={id}
+                        active={idx === t.steps.length - 1 && isRunning}
+                        tone={isError ? "destructive" : isRunning ? "info" : "neutral"}
+                        icon={<Icon name={step.icon} size={12} />}
+                        detail={
+                          <CardWell tone={isError ? "destructive" : undefined}>
+                            <ChatItemView item={it} />
+                          </CardWell>
+                        }
+                        detailLabel="Detail"
+                      >
+                        <span className={isError ? "text-destructive" : "text-foreground"}>{step.text}</span>
+                      </TimelineItem>
+                    )
+                  })}
+                </TimelineGroup>
+              </Timeline>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
       ))}
       <div ref={end} />
     </div>
-  )
-}
-
-function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
-  return (
-    <Collapsible>
-      <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1 text-left  text-muted-foreground hover:bg-accent/70">
-        {streaming ? <Spinner className="size-3" /> : <Icon name="brain" size={12} />}
-        <span className="min-w-0 flex-1 truncate">Thinking{text ? `: ${text.trim().split("\n")[0]}` : "…"}</span>
-        <Icon name="chevron-down" size={12} />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <pre className="type-identifier max-h-80 overflow-auto rounded-sm bg-muted p-2.5 type-label whitespace-pre-wrap">
-          {text || "(no text)"}
-        </pre>
-      </CollapsibleContent>
-    </Collapsible>
   )
 }

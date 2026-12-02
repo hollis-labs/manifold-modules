@@ -80,6 +80,7 @@ import { SectionLabel } from "@/components/ui/section-label"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ViewHeader } from "@/components/ui/view-header"
+import { OverlayRegion } from "@/components/ui/window-scope"
 import { ActivityLine, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
 import { LOCAL_PREFIX, LOCAL_SEATS, localSeats, setForwardSeats } from "./forward"
@@ -1045,9 +1046,11 @@ function SessionPane({
         </div>
       )}
       {store && searching && <SearchBar store={store} onJump={setFocus} onClose={() => setSearching(false)} />}
-      {store && <Thread store={store} session={session.id} seatName={seat.name} focus={focus} />}
-      {store && <ActivityLine store={store} />}
-      {store && <Composer store={store} queue={queue} session={session.id} seatName={seat.name} />}
+      <OverlayRegion className="flex min-h-0 flex-1 flex-col">
+        {store && <Thread store={store} session={session.id} seatName={seat.name} focus={focus} />}
+        {store && <ActivityLine store={store} />}
+        {store && <Composer store={store} queue={queue} session={session.id} seatName={seat.name} />}
+      </OverlayRegion>
     </div>
   )
 }
@@ -1110,8 +1113,8 @@ const Thread = memo(function Thread({
   return (
     <Conversation className="min-h-0 flex-1">
       <ConversationViewport ref={viewportRef}>
-        {/* One column at a readable measure, centred in a wide window. */}
-        <ConversationContent ref={contentRef} className="mx-auto w-full max-w-[58rem] gap-2 px-5 py-4">
+        {/* Full-width column (G6): prose keeps readable measure, code wells and stubs use full width. */}
+        <ConversationContent ref={contentRef} className="w-full gap-3 px-6 py-4">
           {!loaded && (
             <div className="grid flex-1 place-items-center py-16">
               <Spinner />

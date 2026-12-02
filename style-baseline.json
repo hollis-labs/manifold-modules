@@ -98,17 +98,6 @@
         "font-mono": 1
       }
     },
-    "modules/chat/web/activity.tsx": {
-      "component-restyle": {
-        "Button:border-border": 1,
-        "Button:text-muted-foreground": 1,
-        "CollapsibleTrigger:hover:bg-accent/70": 1,
-        "CollapsibleTrigger:rounded-sm": 1,
-        "CollapsibleTrigger:text-left": 1,
-        "CollapsibleTrigger:text-muted-foreground": 1,
-        "Spinner:text-chart-2": 1
-      }
-    },
     "modules/chat/web/approvals.tsx": {
       "browser-storage": {
         "localStorage": 2
@@ -544,19 +533,6 @@
         "Button:icon": 2
       }
     },
-    "modules/trackers/web/TrackersWorkbench.tsx": {
-      "arbitrary-style": {
-        "shadow-[0_0_6px_var(--color-primary)]": 1
-      },
-      "component-restyle": {
-        "Badge:text-primary": 1,
-        "Button:size-5": 1,
-        "Input:pl-7": 1
-      },
-      "icon-name": {
-        "Button:icon": 1
-      }
-    },
     "modules/trackers/web/entity-card.tsx": {
       "arbitrary-type": {
         "text-[10px]": 1,
@@ -576,6 +552,19 @@
       },
       "module-font": {
         "font-mono": 3
+      }
+    },
+    "modules/trackers/web/TrackersWorkbench.tsx": {
+      "arbitrary-style": {
+        "shadow-[0_0_6px_var(--color-primary)]": 1
+      },
+      "component-restyle": {
+        "Badge:text-primary": 1,
+        "Button:size-5": 1,
+        "Input:pl-7": 1
+      },
+      "icon-name": {
+        "Button:icon": 1
       }
     },
     "modules/usage/web/intelligence.tsx": {
