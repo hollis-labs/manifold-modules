@@ -75,7 +75,7 @@ export function WorkstreamActions({
       {canSend &&
         (sendLabel ? (
           <Button
-            size="sm"
+            size="xs"
             variant="outline"
             title={
               alreadySent

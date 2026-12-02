@@ -13,7 +13,7 @@ import { FootLine, FootLineActions } from "@/components/ui/foot-line"
 import { IconButton } from "@/components/ui/icon-button"
 import { Identifier } from "@/components/ui/identifier"
 import { SegmentedMeter } from "@/components/ui/segmented-meter"
-import { Sidebar, SidebarBody, SidebarFooter } from "@/components/ui/sidebar"
+import { Sidebar, SidebarBody, SidebarFooter, SidebarPeekHeader } from "@/components/ui/sidebar"
 import { Timeline, TimelineGroup, TimelineItem } from "@/components/ui/timeline"
 import { age, type Card as OpsCard, type OpsClient, type Rollup, STAGES, type Stage, stageLabel } from "./api"
 import { cardException } from "./board-card"
@@ -187,15 +187,15 @@ export function WorkstreamPeek({
   )
 
   const footerActions = (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" variant="outline" onClick={() => requestWorkstreamStatus(`ops:${w.id}`, w.title, onRefresh)}>
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Button size="xs" variant="outline" onClick={() => requestWorkstreamStatus(`ops:${w.id}`, w.title, onRefresh)}>
         Request status
       </Button>
       {sendAction}
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button size="sm" variant="outline">
+            <Button size="xs" variant="outline">
               Move
               <Icon name="chevron-down" size={12} />
             </Button>
@@ -223,46 +223,47 @@ export function WorkstreamPeek({
 
   return (
     <Sidebar surface="peek" label={`Peek ${w.title}`}>
-      <div className="flex shrink-0 flex-col gap-1 px-4 pt-2.5 pb-3">
-        <div className="flex items-center gap-1 type-label text-muted-foreground">
-          <span>{stageLabel(w.stage)}</span>
-          <span className="flex-1" />
-          <IconButton
-            variant="chrome-icon"
-            size="icon-xs"
-            label="Open full workstream"
-            onClick={onOpenFullPage}
-            icon={<Icon name="maximize-2" size={12} />}
-          />
-          <IconButton
-            variant="chrome-icon"
-            size="icon-xs"
-            label="Pop out into new window"
-            onClick={onOpenNewWindow}
-            icon={<Icon name="external-link" size={12} />}
-          />
-          <IconButton
-            variant="close"
-            size="icon-xs"
-            label="Close peek"
-            onClick={onClose}
-            icon={<Icon name="x" size={12} />}
-          />
-        </div>
-        <h2 className="type-title text-foreground wrap-break-word">{w.title}</h2>
-        <div className="flex flex-wrap items-center gap-1.5 type-label text-muted-foreground">
-          <Identifier>{w.id}</Identifier>
-          {w.owner && (
-            <>
-              <span>·</span>
-              <span>{w.owner}</span>
-            </>
-          )}
-        </div>
-      </div>
-      <SidebarBody flush>
-        <div className="px-4 pb-4">{body}</div>
-      </SidebarBody>
+      <SidebarPeekHeader
+        eyebrow={stageLabel(w.stage)}
+        title={w.title}
+        meta={
+          <>
+            <Identifier>{w.id}</Identifier>
+            {w.owner && (
+              <>
+                <span>·</span>
+                <span>{w.owner}</span>
+              </>
+            )}
+          </>
+        }
+        actions={
+          <>
+            <IconButton
+              variant="chrome-icon"
+              size="icon-xs"
+              label="Open full workstream"
+              onClick={onOpenFullPage}
+              icon={<Icon name="maximize-2" size={12} />}
+            />
+            <IconButton
+              variant="chrome-icon"
+              size="icon-xs"
+              label="Pop out into new window"
+              onClick={onOpenNewWindow}
+              icon={<Icon name="external-link" size={12} />}
+            />
+            <IconButton
+              variant="close"
+              size="icon-xs"
+              label="Close peek"
+              onClick={onClose}
+              icon={<Icon name="x" size={12} />}
+            />
+          </>
+        }
+      />
+      <SidebarBody inset="peek">{body}</SidebarBody>
       <SidebarFooter>
         <FootLine variant="peek">
           <FootLineActions className="ml-0 w-full">{footerActions}</FootLineActions>
