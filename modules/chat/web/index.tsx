@@ -871,7 +871,7 @@ function ChatView({ win, desk, api }: ViewProps) {
 // while the pointer or the keyboard is in the row, so nothing moves.
 const rowBase = "flex-nowrap"
 const rowTime =
-  "pointer-events-none absolute right-2 type-label group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:opacity-0"
+  "pointer-events-none absolute right-2.5 type-label group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:opacity-0"
 const rowActs =
   "absolute right-1 flex items-center opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-popup-open]]:opacity-100"
 
@@ -1432,7 +1432,7 @@ const Thread = memo(function Thread({
             data-slot="chat-stream-column"
             className={
               activityOpen
-                ? "flex w-full min-w-0 flex-col gap-3 @[880px]/chat:pr-[412px]"
+                ? "flex w-full min-w-0 flex-col gap-3 pb-100 @[480px]/chat:pb-0 @[880px]/chat:pr-[412px]"
                 : "flex w-full min-w-0 flex-col gap-3"
             }
           >
