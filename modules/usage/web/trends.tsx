@@ -74,7 +74,7 @@ function SeriesCurveChart({ series, showOverlay }: { series: WindowSeries; showO
             {series.account_id} / {series.window_id}
           </Identifier>
         </CardDescription>
-        <CardAction className="text-right">
+        <CardAction className="flex flex-col items-end">
           <span className="type-body tabular-nums">
             {formatValueWithUnit(latestVal, series.unit)} {isBalance ? "remaining" : "used"}
           </span>
@@ -103,12 +103,18 @@ function SeriesCurveChart({ series, showOverlay }: { series: WindowSeries; showO
               )
             })}
             {prevLine && (
-              <polyline fill="none" stroke="var(--chart-2)" strokeWidth="1.6" strokeDasharray="4 3" points={prevLine} />
+              <polyline
+                fill="none"
+                className="stroke-chart-2"
+                strokeWidth="1.6"
+                strokeDasharray="4 3"
+                points={prevLine}
+              />
             )}
             {curLine && (
               <polyline
                 fill="none"
-                stroke="var(--chart-1)"
+                className="stroke-chart-1"
                 strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
