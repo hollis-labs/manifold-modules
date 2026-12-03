@@ -12,9 +12,11 @@ import { Icon } from "@hollis-labs/surface-page/sdk"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { CodeOutput } from "@/components/ui/code-output"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
+import { Markdown } from "@/components/ui/markdown"
 import { Spinner } from "@/components/ui/spinner"
 import { formatLocalTimestamp, formatRelativeAge, healthMeta, type UsageAccount, type UsageSourceItem } from "./types"
 
@@ -31,7 +33,7 @@ export function UsageSourcesView({
 }) {
   const [search, setSearch] = useState("")
   const [rawSource, setRawSource] = useState<UsageSourceItem | null>(null)
-  const [rawJson, setRawJson] = useState<string>("")
+  const [raw, setRaw] = useState({ text: "", json: false })
   const [rawLoading, setRawLoading] = useState(false)
   const [rawError, setRawError] = useState("")
 
@@ -39,7 +41,7 @@ export function UsageSourcesView({
     setRawSource(src)
     setRawLoading(true)
     setRawError("")
-    setRawJson("")
+    setRaw({ text: "", json: false })
     try {
       const resp = await fetch(src.raw_url || `/api/m/usage/sources/${encodeURIComponent(src.id)}/raw`)
       const text = await resp.text()
@@ -47,9 +49,9 @@ export function UsageSourcesView({
         setRawError(`HTTP ${resp.status}: ${text}`)
       } else {
         try {
-          setRawJson(JSON.stringify(JSON.parse(text), null, 2))
+          setRaw({ text: JSON.stringify(JSON.parse(text), null, 2), json: true })
         } catch {
-          setRawJson(text)
+          setRaw({ text, json: false })
         }
       }
     } catch (e) {
@@ -183,10 +185,12 @@ export function UsageSourcesView({
             <div className="rounded-md border border-destructive/45 bg-destructive/10 p-3 text-destructive type-chrome">
               {rawError}
             </div>
+          ) : raw.json ? (
+            <Markdown>{`~~~json
+${raw.text}
+~~~`}</Markdown>
           ) : (
-            <pre className="max-h-96 overflow-auto rounded-md border border-border bg-muted/40 p-3 type-label text-foreground">
-              {rawJson || "No raw capture payload available."}
-            </pre>
+            <CodeOutput label="Raw collector capture">{raw.text || "No raw capture payload available."}</CodeOutput>
           )}
         </DialogContent>
       </Dialog>

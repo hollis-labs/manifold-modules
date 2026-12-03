@@ -11,6 +11,7 @@
 import { Icon } from "@hollis-labs/surface-page/sdk"
 import { useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Identifier } from "@/components/ui/identifier"
 import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -62,89 +63,71 @@ function SeriesCurveChart({ series, showOverlay }: { series: WindowSeries; showO
   const latestVal = isBalance ? latest?.remaining : latest?.used
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border/80 bg-card/75 p-3.5 type-chrome">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold text-foreground">{series.account_label || series.account_id}</span>
-            <span className="text-muted-foreground">·</span>
-            <span className="font-medium text-primary">{series.model || series.window_id}</span>
-            {series.group && (
-              <Badge variant="secondary" className="uppercase" size="xs">
-                {series.group}
-              </Badge>
-            )}
-            <Badge variant="outline" size="xs">
-              {series.kind} · step {series.step}
-            </Badge>
-          </div>
-          <span className="text-muted-foreground">
-            <Identifier>
-              {series.account_id} / {series.window_id}
-            </Identifier>
-          </span>
-        </div>
-        <div className="text-right ">
-          <div className="text-foreground type-body">
+    <Card size="sm" className="min-w-0">
+      <CardHeader>
+        <CardTitle>{series.account_label || series.account_id}</CardTitle>
+        <CardDescription>
+          {series.model || series.window_id}
+          {series.group && ` · ${series.group}`} · {series.kind} · step {series.step}
+          <br />
+          <Identifier>
+            {series.account_id} / {series.window_id}
+          </Identifier>
+        </CardDescription>
+        <CardAction className="text-right">
+          <span className="type-body tabular-nums">
             {formatValueWithUnit(latestVal, series.unit)} {isBalance ? "remaining" : "used"}
-          </div>
+          </span>
           <div className="type-meta text-muted-foreground">
             {cur.length} points{showOverlay && prev.length > 0 ? ` · ${prev.length} prior overlay` : ""}
           </div>
-        </div>
-      </div>
-
-      {/* SVG Curve Canvas */}
-      <div className="relative h-28 w-full overflow-hidden rounded-md border border-border/60 bg-background/70 p-1">
-        <svg viewBox="0 0 520 110" className="size-full" aria-label={`${series.window_id} trend curve`}>
-          {/* Horizontal reference grid lines */}
-          {[0.25, 0.5, 0.75, 1].map((f) => {
-            const y = 100 - f * 78
-            return (
-              <line
-                key={f}
-                x1="8"
-                y1={y}
-                x2="512"
-                y2={y}
-                stroke="currentColor"
-                strokeOpacity="0.14"
-                strokeDasharray="3 3"
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        <div className="h-28 w-full">
+          <svg viewBox="0 0 520 110" className="size-full" aria-label={`${series.window_id} trend curve`}>
+            {/* Horizontal reference grid lines */}
+            {[0.25, 0.5, 0.75, 1].map((f) => {
+              const y = 100 - f * 78
+              return (
+                <line
+                  key={f}
+                  x1="8"
+                  y1={y}
+                  x2="512"
+                  y2={y}
+                  stroke="currentColor"
+                  strokeOpacity="0.14"
+                  strokeDasharray="3 3"
+                />
+              )
+            })}
+            {prevLine && (
+              <polyline fill="none" stroke="var(--chart-2)" strokeWidth="1.6" strokeDasharray="4 3" points={prevLine} />
+            )}
+            {curLine && (
+              <polyline
+                fill="none"
+                stroke="var(--chart-1)"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={curLine}
               />
-            )
-          })}
-          {prevLine && (
-            <polyline
-              fill="none"
-              stroke="var(--color-muted-foreground)"
-              strokeWidth="1.6"
-              strokeDasharray="4 3"
-              strokeOpacity="0.65"
-              points={prevLine}
-            />
-          )}
-          {curLine && (
-            <polyline
-              fill="none"
-              stroke={isBalance ? "var(--color-chart-2)" : "var(--color-primary)"}
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              points={curLine}
-            />
-          )}
-        </svg>
-      </div>
+            )}
+          </svg>
+        </div>
+      </CardContent>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 type-meta text-muted-foreground">
+      <CardFooter className="flex-wrap justify-between gap-2">
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1">
-            <span className={`inline-block h-0.5 w-3 ${isBalance ? "bg-chart-2" : "bg-primary"}`} />
+            <span className="inline-block w-4 border-t-2 border-chart-1" />
             Current period
           </span>
           {showOverlay && prev.length > 0 && (
             <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-0.5 w-3 border-t border-dashed border-muted-foreground" />
+              <span className="inline-block w-4 border-t-2 border-dashed border-chart-2" />
               Previous period overlay
             </span>
           )}
@@ -154,8 +137,8 @@ function SeriesCurveChart({ series, showOverlay }: { series: WindowSeries; showO
             {formatLocalTimestamp(cur[0]?.at)} → {formatLocalTimestamp(cur[cur.length - 1]?.at)}
           </span>
         )}
-      </div>
-    </div>
+      </CardFooter>
+    </Card>
   )
 }
 
@@ -237,9 +220,9 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
   }, [spendAggregated])
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       {/* Top Filter & Endpoint Source Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/80 bg-card/65 px-3.5 py-2.5 type-chrome">
+      <div className="flex flex-wrap items-center justify-between gap-3 type-chrome">
         <div className="flex flex-wrap items-center gap-2">
           <Select value={accountFilter} onValueChange={(v) => setAccountFilter(String(v))}>
             <SelectTrigger size="sm" aria-label="Account filter" className="min-w-44">
@@ -276,18 +259,16 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
 
       {/* ==================== 1. PER-WINDOW USAGE CURVES (WITH PERIOD OVERLAY) ==================== */}
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
           <div className="flex items-center gap-2">
             <Icon name="trending-up" size={14} className="text-primary" />
-            <h3 className="type-title uppercase tracking-wider text-foreground">
-              Per-Window Usage Curves Across Periods ({quotaSeries.length})
-            </h3>
+            <h3 className="type-title">Window usage ({quotaSeries.length})</h3>
           </div>
           <span className="type-label text-muted-foreground">
             Current window trajectory overlaid against prior completed period
           </span>
         </div>
-        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
           {quotaSeries.map((s) => (
             <SeriesCurveChart key={`${s.account_id}:${s.window_id}`} series={s} showOverlay={showOverlay} />
           ))}
@@ -296,85 +277,82 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
 
       {/* ==================== 2. CAPTURED VS FORFEITED BY COMPLETED PERIOD ==================== */}
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
           <div className="flex items-center gap-2">
             <Icon name="layers" size={14} className="text-success" />
-            <h3 className="type-title uppercase tracking-wider text-foreground">
-              Captured vs. Forfeited Subscription Capacity by Period ({filteredPeriods.length})
-            </h3>
+            <h3 className="type-title">Captured and forfeited capacity ({filteredPeriods.length})</h3>
           </div>
           <span className="type-label text-muted-foreground">
             Forfeited = 100% − used at reset (0% for rolling or parent-blocked windows)
           </span>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-lg border border-border/80 bg-card/75 p-3.5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
           {filteredPeriods.map((p) => {
             const cap = p.captured_percent
             const forf = p.forfeited_percent
             return (
-              <div
-                key={`${p.account_id}:${p.window_id}:${p.period_start}:${p.period_end}`}
-                className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-background/60 p-2.5 type-chrome"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-semibold text-foreground">{p.account_label || p.account_id}</span>
-                    <span className="text-muted-foreground">·</span>
-                    <span className="font-medium text-primary">{p.model || p.window_id}</span>
-                    {p.group && (
-                      <Badge variant="secondary" className="uppercase" size="xs">
-                        {p.group}
-                      </Badge>
-                    )}
-                    <span className="type-meta text-muted-foreground">
-                      {formatLocalTimestamp(p.period_start)} → {formatLocalTimestamp(p.period_end)}
-                    </span>
-                    {p.rolling && (
-                      <Badge variant="outline" size="xs" tone="info">
-                        rolling (0% forfeited)
-                      </Badge>
-                    )}
-                    {p.parent_blocked && (
-                      <Badge variant="outline" size="xs" tone="warning">
-                        parent-blocked
-                      </Badge>
-                    )}
+              <Card key={`${p.account_id}:${p.window_id}:${p.period_start}:${p.period_end}`} size="sm">
+                <CardContent className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-foreground">{p.account_label || p.account_id}</span>
+                      <span className="text-muted-foreground">·</span>
+                      <span className="font-medium text-primary">{p.model || p.window_id}</span>
+                      {p.group && (
+                        <Badge variant="secondary" size="xs">
+                          {p.group}
+                        </Badge>
+                      )}
+                      <span className="type-meta text-muted-foreground">
+                        {formatLocalTimestamp(p.period_start)} → {formatLocalTimestamp(p.period_end)}
+                      </span>
+                      {p.rolling && (
+                        <Badge variant="outline" size="xs" tone="info">
+                          rolling (0% forfeited)
+                        </Badge>
+                      )}
+                      {p.parent_blocked && (
+                        <Badge variant="outline" size="xs" tone="warning">
+                          parent-blocked
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3 type-chrome">
+                      <span className="text-foreground">Captured: {formatPct(cap)}</span>
+                      <span
+                        className={forf != null && forf >= 30 ? "font-semibold text-warning" : "text-muted-foreground"}
+                      >
+                        Forfeited: {formatPct(forf)}
+                      </span>
+                      {p.hours_exhausted != null && p.hours_exhausted > 0 && (
+                        <Badge variant="destructive" size="xs">
+                          Exhausted early ({formatNum(p.hours_exhausted, 1)}h blocked)
+                        </Badge>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-3 type-chrome">
-                    <span className="text-success">Captured: {formatPct(cap)}</span>
-                    <span
-                      className={forf != null && forf >= 30 ? "font-semibold text-warning" : "text-muted-foreground"}
-                    >
-                      Forfeited: {formatPct(forf)}
-                    </span>
-                    {p.hours_exhausted != null && p.hours_exhausted > 0 && (
-                      <Badge variant="destructive" size="xs">
-                        Exhausted early ({formatNum(p.hours_exhausted, 1)}h blocked)
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-
-                {/* Stacked Captured vs Forfeited Bar */}
-                {cap != null && (
-                  <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted/60">
-                    <div
-                      className="h-full bg-success"
-                      style={{ width: `${Math.min(100, Math.max(0, cap))}%` }}
-                      title={`Captured: ${formatPct(cap)}`}
-                    />
-                    {forf != null && forf > 0 && (
+                  {/* Stacked Captured vs Forfeited Bar */}
+                  {cap != null && (
+                    <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted/60">
                       <div
-                        className="h-full bg-warning/75"
-                        style={{ width: `${Math.min(100 - cap, Math.max(0, forf))}%` }}
-                        title={`Forfeited: ${formatPct(forf)}`}
+                        className="h-full bg-chart-1"
+                        style={{ width: `${Math.min(100, Math.max(0, cap))}%` }}
+                        title={`Captured: ${formatPct(cap)}`}
                       />
-                    )}
-                  </div>
-                )}
-              </div>
+                      {forf != null && forf > 0 && (
+                        <div
+                          className="h-full bg-chart-2"
+                          style={{ width: `${Math.min(100 - cap, Math.max(0, forf))}%` }}
+                          title={`Forfeited: ${formatPct(forf)}`}
+                        />
+                      )}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
             )
           })}
         </div>
@@ -385,9 +363,7 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-1.5">
           <div className="flex items-center gap-2">
             <Icon name="activity" size={14} className="text-muted-foreground" />
-            <h3 className="type-title uppercase tracking-wider text-foreground">
-              Spend Breakdown Split Strictly by Cost Kind
-            </h3>
+            <h3 className="type-title">Spend by cost kind</h3>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -416,66 +392,65 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-lg border border-border/80 bg-card/75 p-3.5">
-          <div className="flex items-center justify-between border-b border-border/50 pb-2 type-chrome">
-            <div className="flex items-center gap-2">
-              <Badge size="xs" tone={(COST_KIND_META[activeCostKind] ?? COST_KIND_META.unclassified).tone}>
-                {activeCostKind}
-              </Badge>
-              <span className="text-muted-foreground">
-                {(COST_KIND_META[activeCostKind] ?? COST_KIND_META.unclassified).description}
+        <Card size="sm">
+          <CardContent className="flex flex-col gap-2">
+            <div className="flex items-center justify-between border-b border-border/50 pb-2 type-chrome">
+              <div className="flex items-center gap-2">
+                <Badge size="xs" tone={(COST_KIND_META[activeCostKind] ?? COST_KIND_META.unclassified).tone}>
+                  {activeCostKind}
+                </Badge>
+                <span className="text-muted-foreground">
+                  {(COST_KIND_META[activeCostKind] ?? COST_KIND_META.unclassified).description}
+                </span>
+              </div>
+              <span className="type-meta text-muted-foreground">
+                Isolated cost_kind view — never combined with other cost kinds
               </span>
             </div>
-            <span className="type-meta text-muted-foreground">
-              Isolated cost_kind view — never combined with other cost kinds
-            </span>
-          </div>
 
-          <div className="flex flex-col gap-2 pt-1">
-            {spendAggregated.map((row) => {
-              const pct =
-                row.known_cost_usd != null ? Math.min(100, Math.max(3, (row.known_cost_usd / maxSpendInKind) * 100)) : 0
-              return (
-                <div
-                  key={row.key}
-                  className="flex flex-col gap-1 rounded-md border border-border/65 bg-background/60 p-2.5 type-chrome"
-                >
-                  <div className="flex items-center justify-between gap-2 ">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-foreground">{row.key}</span>
-                      <span className="type-meta text-muted-foreground">
-                        {row.events.toLocaleString()} events · {row.tokens.toLocaleString()} tokens
+            <div className="flex flex-col gap-2 pt-1">
+              {spendAggregated.map((row) => {
+                const pct =
+                  row.known_cost_usd != null
+                    ? Math.min(100, Math.max(3, (row.known_cost_usd / maxSpendInKind) * 100))
+                    : 0
+                return (
+                  <div key={row.key} className="flex flex-col gap-1 border-b py-2 last:border-0 type-chrome">
+                    <div className="flex items-center justify-between gap-2 ">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-foreground">{row.key}</span>
+                        <span className="type-meta text-muted-foreground">
+                          {row.events.toLocaleString()} events · {row.tokens.toLocaleString()} tokens
+                        </span>
+                      </div>
+                      <span className="font-bold text-foreground">
+                        {row.known_cost_usd != null ? formatUSD(row.known_cost_usd) : "Unknown"}
                       </span>
                     </div>
-                    <span className="font-bold text-foreground">
-                      {row.known_cost_usd != null ? formatUSD(row.known_cost_usd) : "Unknown"}
-                    </span>
+                    {row.known_cost_usd != null && (
+                      <Progress value={pct} tone="info" density="compact" aria-label="Spend share" />
+                    )}
                   </div>
-                  {row.known_cost_usd != null && (
-                    <Progress value={pct} tone="info" density="compact" aria-label="Spend share" />
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </div>
+                )
+              })}
+            </div>
+          </CardContent>
+        </Card>
       </section>
 
       {/* ==================== 4. BALANCE BURN-DOWN ==================== */}
       {balanceSeries.length > 0 && (
         <section className="flex flex-col gap-3">
-          <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
             <div className="flex items-center gap-2">
               <Icon name="wallet" size={14} className="text-muted-foreground" />
-              <h3 className="type-title uppercase tracking-wider text-foreground">
-                Prepaid &amp; Credit Balance Burn-Down ({balanceSeries.length})
-              </h3>
+              <h3 className="type-title">Prepaid and credit balances ({balanceSeries.length})</h3>
             </div>
             <span className="type-label text-muted-foreground">
               Remaining balance trajectory across observation buckets
             </span>
           </div>
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
             {balanceSeries.map((s) => (
               <SeriesCurveChart key={`${s.account_id}:${s.window_id}`} series={s} showOverlay={showOverlay} />
             ))}

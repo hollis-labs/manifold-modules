@@ -162,7 +162,15 @@ export function WorkstreamPeek({
           <ul className="flex flex-col gap-1">
             {units.units.slice(0, 6).map((u) => (
               <li key={u.id} className="flex items-start justify-between gap-2 py-0.5 type-body">
-                <span className={u.done ? "text-muted-foreground" : "text-foreground"}>{u.title}</span>
+                <span className="flex min-w-0 items-start gap-2">
+                  <Icon
+                    name={u.done ? "circle-check" : "circle"}
+                    size={14}
+                    aria-hidden="true"
+                    className={u.done ? "mt-0.5 shrink-0 text-success" : "mt-0.5 shrink-0 text-muted-foreground"}
+                  />
+                  <span>{u.title}</span>
+                </span>
                 <span className="shrink-0 type-label text-muted-foreground">{u.status}</span>
               </li>
             ))}
