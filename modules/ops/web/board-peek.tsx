@@ -3,7 +3,7 @@
  * G16 inline card peek on narrow viewports).
  * Composed on Sidebar, CardWell (edge), SegmentedMeter, Checkbox, Timeline, FootLine, DropdownMenu.
  */
-import { Icon } from "@hollis-labs/surface-page/sdk"
+import { CiteText, Icon } from "@hollis-labs/surface-page/sdk"
 import { type ReactNode, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { CardWell } from "@/components/ui/card"
@@ -12,10 +12,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { FootLine, FootLineActions } from "@/components/ui/foot-line"
 import { IconButton } from "@/components/ui/icon-button"
 import { Identifier } from "@/components/ui/identifier"
+import { MessageNotice } from "@/components/ui/message"
 import { SegmentedMeter } from "@/components/ui/segmented-meter"
 import { Sidebar, SidebarBody, SidebarFooter, SidebarPeekHeader } from "@/components/ui/sidebar"
 import { Timeline, TimelineGroup, TimelineItem } from "@/components/ui/timeline"
-import { age, type Card as OpsCard, type OpsClient, type Rollup, STAGES, type Stage, stageLabel } from "./api"
+import { SOURCE_LABEL } from "./activity-row"
+import { age, message, type Card as OpsCard, type OpsClient, type Rollup, STAGES, type Stage, stageLabel } from "./api"
 import { cardException } from "./board-card"
 import { computeWorkUnits, requestWorkstreamStatus } from "./parts"
 
@@ -46,6 +48,7 @@ export function WorkstreamPeek({
   sendAction,
 }: WorkstreamPeekProps) {
   const [rollup, setRollup] = useState<Rollup | null>(null)
+  const [error, setError] = useState("")
   const [savingCheck, setSavingCheck] = useState<number | null>(null)
 
   useEffect(() => {
@@ -67,10 +70,14 @@ export function WorkstreamPeek({
 
   const toggleCheck = async (idx: number) => {
     if (savingCheck !== null) return
+    setError("")
     setSavingCheck(idx)
     try {
       const nextChecks = w.active_when.map((chk, i) => (i === idx ? { ...chk, done: !chk.done } : chk))
       await ops.update(w.id, { base_rev: w.rev, active_when: nextChecks })
+      onRefresh()
+    } catch (e) {
+      setError(message(e))
       onRefresh()
     } finally {
       setSavingCheck(null)
@@ -82,7 +89,7 @@ export function WorkstreamPeek({
       return rollup.entries.slice(0, 4).map((e, i) => ({
         id: `${e.at}-${i}`,
         title: e.summary,
-        by: e.source,
+        by: SOURCE_LABEL[e.source] || e.source,
         when: age(e.at),
         tone: (e.state === "failed" || e.state === "blocked" ? "warning" : i === 0 ? "info" : "neutral") as
           | "warning"
@@ -102,14 +109,18 @@ export function WorkstreamPeek({
       }))
   })()
 
+  const explanation = exc.reason || w.purpose
   const body = (
     <div className="flex flex-col gap-4">
       {/* Exceptional state callout with tone edge */}
       {exc.tone && exc.label && (
         <CardWell edge tone={exc.tone} label={exc.label}>
           <div className="flex flex-col gap-1.5">
-            {exc.reason && <span>{exc.reason}</span>}
-            {!exc.reason && w.purpose && <span>{w.purpose}</span>}
+            {explanation && (
+              <p className="type-body wrap-break-word">
+                <CiteText text={explanation} />
+              </p>
+            )}
             <Button variant="link" size="xs" className="self-start" onClick={onOpenFullPage}>
               Open full workstream
             </Button>
@@ -128,19 +139,21 @@ export function WorkstreamPeek({
         {units.total > 0 && (
           <SegmentedMeter done={units.done} total={units.total} label={`${units.done} of ${units.total} checks`} />
         )}
+        {error && <MessageNotice tone="error">{error}</MessageNotice>}
         {w.active_when.length > 0 ? (
           <ul className="flex flex-col gap-1">
             {w.active_when.map((chk, idx) => (
               <li key={`${idx}-${chk.text}`} className="flex items-start gap-2 py-0.5">
                 <Checkbox
                   checked={chk.done}
-                  disabled={savingCheck === idx}
+                  disabled={savingCheck !== null}
                   aria-label={chk.text}
                   onCheckedChange={() => void toggleCheck(idx)}
                   className="mt-0.5"
                 />
                 <span className={`min-w-0 flex-1 type-body ${chk.done ? "text-muted-foreground" : "text-foreground"}`}>
-                  {chk.text}
+                  <CiteText text={chk.text} />
+                  {chk.ref && <CiteText text={chk.ref} />}
                 </span>
               </li>
             ))}
@@ -166,9 +179,11 @@ export function WorkstreamPeek({
           <Timeline>
             <TimelineGroup>
               {activityItems.map((ev, idx) => (
-                <TimelineItem key={ev.id} active={idx === 0} tone={ev.tone} time={ev.when}>
+                <TimelineItem key={ev.id} active={idx === 0} tone={ev.tone} time={ev.when && `${ev.when} ago`}>
                   <div className="flex min-w-0 flex-col">
-                    <span className="type-body text-foreground">{ev.title}</span>
+                    <span className="type-body text-foreground">
+                      <CiteText text={ev.title} />
+                    </span>
                     <span className="type-label text-muted-foreground">{ev.by}</span>
                   </div>
                 </TimelineItem>
@@ -187,28 +202,36 @@ export function WorkstreamPeek({
   )
 
   const footerActions = (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Button size="xs" variant="outline" onClick={() => requestWorkstreamStatus(`ops:${w.id}`, w.title, onRefresh)}>
-        Request status
-      </Button>
-      {sendAction}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button size="xs" variant="outline">
-              Move
-              <Icon name="chevron-down" size={12} />
-            </Button>
-          }
-        />
-        <DropdownMenuContent align="end">
-          {STAGES.filter((s) => s !== w.stage).map((s) => (
-            <DropdownMenuItem key={s} onClick={() => onMove(w.id, s)}>
-              {stageLabel(s)}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+    <div className="@container/peek-actions w-full">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          size="xs"
+          variant="outline"
+          aria-label="Request status"
+          onClick={() => requestWorkstreamStatus(`ops:${w.id}`, w.title, onRefresh)}
+        >
+          <span className="hidden @[19rem]/peek-actions:inline">Request status</span>
+          <span className="@[19rem]/peek-actions:hidden">Status</span>
+        </Button>
+        {sendAction}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button size="xs" variant="outline">
+                Move
+                <Icon name="chevron-down" size={12} />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end">
+            {STAGES.filter((s) => s !== w.stage).map((s) => (
+              <DropdownMenuItem key={s} onClick={() => onMove(w.id, s)}>
+                {stageLabel(s)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </div>
   )
 
@@ -229,12 +252,8 @@ export function WorkstreamPeek({
         meta={
           <>
             <Identifier>{w.id}</Identifier>
-            {w.owner && (
-              <>
-                <span>·</span>
-                <span>{w.owner}</span>
-              </>
-            )}
+            <span>·</span>
+            <span>{w.owner || "Unowned"}</span>
           </>
         }
         actions={

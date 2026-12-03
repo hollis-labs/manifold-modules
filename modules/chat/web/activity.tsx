@@ -18,7 +18,9 @@ import { baseToolName, describeToolCall, Icon } from "@hollis-labs/surface-page/
 import { type DragEvent, memo, type ReactNode, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { CodeOutput } from "@/components/ui/code-output"
 import { IconButton } from "@/components/ui/icon-button"
+import { Markdown } from "@/components/ui/markdown"
 import {
   OverlayPanel,
   OverlayPanelBody,
@@ -85,6 +87,7 @@ export function describeStep(item: ChatItem): { icon: string; text: string } {
     const base = baseToolName(item.name).toLowerCase()
     const input = asRecord(item.input)
     if (
+      base.includes("exec") ||
       base === "bash" ||
       base === "shell" ||
       base === "run_command" ||
@@ -159,7 +162,15 @@ function describeRichStep(item: Extract<ChatItem, { kind: "tool" }>): {
       icon: "search",
       sentence: (
         <>
-          <span>Searched the repo for {query && <code className="type-identifier text-foreground">{query}</code>}</span>
+          <span className="line-clamp-2">
+            {query ? (
+              <>
+                Searched for <code className="type-identifier text-foreground">{query}</code>
+              </>
+            ) : (
+              describeStep(item).text
+            )}
+          </span>
           {matchCount && (
             <span className="basis-full type-label text-muted-foreground @[340px]/timeline:basis-auto">
               <span aria-hidden="true" className="hidden @[340px]/timeline:inline">
@@ -184,7 +195,13 @@ function describeRichStep(item: Extract<ChatItem, { kind: "tool" }>): {
       sentence: (
         <>
           <span>
-            Edited {file && <code className="type-identifier text-foreground">{file}</code>}
+            {file ? (
+              <>
+                Edited <code className="type-identifier text-foreground">{file}</code>
+              </>
+            ) : (
+              describeStep(item).text
+            )}
             {moreMatch ? ` and ${moreMatch}` : ""}
           </span>
           {diffMatch && (
@@ -217,7 +234,15 @@ function describeRichStep(item: Extract<ChatItem, { kind: "tool" }>): {
       icon: "terminal",
       sentence: (
         <>
-          <span>Ran {cmd && <code className="type-identifier text-foreground">{cmd}</code>}</span>
+          <span className="line-clamp-2">
+            {cmd ? (
+              <>
+                Ran <code className="type-identifier text-foreground">{cmd}</code>
+              </>
+            ) : (
+              describeStep(item).text
+            )}
+          </span>
           {isError && (
             <span className="basis-full type-label text-destructive @[340px]/timeline:basis-auto">
               <span aria-hidden="true" className="hidden @[340px]/timeline:inline">
@@ -228,7 +253,7 @@ function describeRichStep(item: Extract<ChatItem, { kind: "tool" }>): {
           )}
         </>
       ),
-      exitLabel: isError ? `exit ${exitMatch ?? "1"}` : undefined,
+      exitLabel: isError ? (exitMatch ? `exit ${exitMatch}` : "failed") : undefined,
     }
   }
 
@@ -245,59 +270,45 @@ function describeRichStep(item: Extract<ChatItem, { kind: "tool" }>): {
   }
 }
 
-/** Clean step output rendered directly inside TimelineItem's CardWell (no nested Tool/card chrome). */
+/** Bound the inline preview, preserving the original output for inspection and copying. */
+function StepDetail({ text, label, markdown = false }: { text: string; label: string; markdown?: boolean }) {
+  const [expanded, setExpanded] = useState(false)
+  const lines = text.split("\n", 7)
+  const preview = lines.slice(0, 6).join("\n").slice(0, 640)
+  const long = preview.length < text.length
+  const shown = long && !expanded ? preview + "…" : text
+  return (
+    <>
+      {markdown ? (
+        <Markdown>{shown}</Markdown>
+      ) : (
+        <CodeOutput label={label} density="compact" fullText={text}>
+          {shown}
+        </CodeOutput>
+      )}
+      {long && (
+        <Button size="xs" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "View less" : "View more"}
+        </Button>
+      )}
+    </>
+  )
+}
+
 function StepOutputDetail({ item }: { item: Extract<ChatItem, { kind: "tool" }> }) {
   const result = item.result?.trim()
   if (result) {
-    const lines = result.split("\n")
-    return (
-      <pre className="type-identifier max-h-60 overflow-auto type-label whitespace-pre-wrap text-foreground">
-        {lines.map((line, i) => {
-          const key = `${i}:${line.slice(0, 24)}`
-          const suffix = i < lines.length - 1 ? "\n" : ""
-          const trimmed = line.trimStart()
-          if (trimmed.startsWith("✓")) {
-            const lead = line.slice(0, line.indexOf("✓"))
-            return (
-              <span key={key}>
-                {lead}
-                <span className="text-success">✓</span>
-                {line.slice(line.indexOf("✓") + 1)}
-                {suffix}
-              </span>
-            )
-          }
-          if (trimmed.startsWith("✗") || trimmed.startsWith("×")) {
-            const sym = trimmed[0] ?? "✗"
-            const at = line.indexOf(sym)
-            return (
-              <span key={key}>
-                {line.slice(0, at)}
-                <span className="text-destructive">{sym}</span>
-                {line.slice(at + 1)}
-                {suffix}
-              </span>
-            )
-          }
-          return (
-            <span key={key}>
-              {line}
-              {suffix}
-            </span>
-          )
-        })}
-      </pre>
-    )
+    const markdown = /^(?: {0,3}(?:`{3,}|~{3,}|#{1,6} )|\*\*[^*\n]+\*\*)/m.test(result)
+    return <StepDetail text={result} label="Step output" markdown={markdown} />
   }
-  if (item.input !== undefined) {
-    const formatted = typeof item.input === "string" ? item.input : JSON.stringify(item.input, null, 2)
-    return (
-      <pre className="type-identifier max-h-60 overflow-auto type-label whitespace-pre-wrap text-muted-foreground">
-        {formatted}
-      </pre>
-    )
-  }
-  return null
+  if (item.input == null) return null
+  const text = typeof item.input === "string" ? item.input : JSON.stringify(item.input, null, 2)
+  return (
+    <>
+      <span className="type-label text-muted-foreground">Input</span>
+      <StepDetail text={text} label="Step input" />
+    </>
+  )
 }
 
 /** The steps since the last message of the owner: "running|count|last id". */
@@ -366,7 +377,7 @@ export const ActivityLine = memo(function ActivityLine({
   return (
     <div
       data-slot="chat-dock-bar"
-      className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1.5 px-6 pt-1 @md/chat:flex-nowrap"
+      className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1.5 pt-1 @md/chat:flex-nowrap"
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
@@ -483,12 +494,10 @@ export function ActivityOverlay({
   store,
   open,
   onOpenChange,
-  narrow = false,
 }: {
   store: ConversationStore
   open: boolean
   onOpenChange: (open: boolean) => void
-  narrow?: boolean
 }) {
   const turnCount = useChat(store, (s) => turnsOf(s).length)
   const stepCount = useChat(store, (s) => turnsOf(s).reduce((acc, t) => acc + t.steps.length, 0))
@@ -505,16 +514,18 @@ export function ActivityOverlay({
             )}
           </OverlayPanelTitle>
         </OverlayPanelHeader>
-        <OverlayPanelBody>{open && <ActivityTimelineBody store={store} narrow={narrow} />}</OverlayPanelBody>
+        <OverlayPanelBody>{open && <ActivityTimelineBody store={store} />}</OverlayPanelBody>
       </OverlayPanelContent>
     </OverlayPanel>
   )
 }
 
-function ActivityTimelineBody({ store, narrow = false }: { store: ConversationStore; narrow?: boolean }) {
+function ActivityTimelineBody({ store }: { store: ConversationStore }) {
   const state = useChat(store, (s) => s)
-  const turns = turnsOf(state)
-  const compactSheet = narrow || (typeof window !== "undefined" && window.innerWidth < 720)
+  const turns = turnsOf(state).reverse()
+  // Undefined follows incoming turns. Null records an explicitly closed inspector group.
+  const [chosenTurn, setChosenTurn] = useState<string | null>()
+  const openTurn = chosenTurn === undefined ? turns[0]?.steps[0] : chosenTurn
   return (
     <Timeline>
       {turns.length === 0 && <p className="type-label text-muted-foreground">No activity yet.</p>}
@@ -523,8 +534,9 @@ function ActivityTimelineBody({ store, narrow = false }: { store: ConversationSt
           key={t.steps[0]}
           divided
           collapsible
-          defaultOpen={!compactSheet || i === turns.length - 1}
-          index={String(i + 1).padStart(2, "0")}
+          open={openTurn === t.steps[0]}
+          onOpenChange={(open) => setChosenTurn(open ? t.steps[0] : null)}
+          index={String(turns.length - i).padStart(2, "0")}
           title={t.title || "Turn"}
           meta={
             <>
@@ -538,61 +550,77 @@ function ActivityTimelineBody({ store, narrow = false }: { store: ConversationSt
             </>
           }
         >
-          {t.steps.map((id, idx) => {
-            const it = state.items[id]
-            if (!it) return null
-            if (it.kind === "thinking") {
-              return (
-                <TimelineItem
-                  key={id}
-                  time={formatClock(it.time) || undefined}
-                  icon={it.streaming ? <Spinner className="size-3" /> : <Icon name="brain" size={12} />}
-                  detail={
-                    it.text ? (
-                      <pre className="type-identifier max-h-60 overflow-auto type-label whitespace-pre-wrap text-foreground">
-                        {it.text}
-                      </pre>
-                    ) : undefined
-                  }
-                >
-                  <span className="truncate text-muted-foreground">
-                    {it.text ? `Thinking: ${it.text.trim().split("\n")[0]}` : "Thinking…"}
-                  </span>
-                </TimelineItem>
-              )
-            }
-            if (it.kind !== "tool") return null
-            const rich = describeRichStep(it)
-            const isError = it.status === "error"
-            const isRunning = it.status === "running"
-            const hasDetail = Boolean(it.result?.trim() || it.input !== undefined)
-            const copyText = it.result?.trim() || (typeof it.input === "string" ? it.input : "")
-            return (
-              <TimelineItem
-                key={id}
-                active={idx === t.steps.length - 1 && isRunning}
-                tone={isError ? "destructive" : isRunning ? "info" : "neutral"}
-                time={formatClock(it.time) || undefined}
-                icon={<Icon name={rich.icon} size={12} />}
-                defaultOpen={isError}
-                detail={hasDetail ? <StepOutputDetail item={it} /> : undefined}
-                detailFooter={
-                  rich.exitLabel ? (
-                    <>
-                      {copyText && <CopyLogButton text={copyText} />}
-                      <span className="ml-auto type-identifier type-label text-muted-foreground tabular-nums">
-                        {rich.exitLabel}
-                      </span>
-                    </>
-                  ) : undefined
-                }
-              >
-                {rich.sentence}
-              </TimelineItem>
-            )
-          })}
+          <TurnSteps turn={t} state={state} newest={i === 0} />
         </TimelineGroup>
       ))}
     </Timeline>
+  )
+}
+
+const STEP_PREVIEW_COUNT = 5
+
+function TurnSteps({ turn, state, newest }: { turn: Turn; state: ChatState; newest: boolean }) {
+  const [showAll, setShowAll] = useState(false)
+  const hidden = Math.max(0, turn.steps.length - STEP_PREVIEW_COUNT)
+  const visible = (showAll ? turn.steps.slice() : turn.steps.slice(-STEP_PREVIEW_COUNT)).reverse()
+  return (
+    <>
+      {visible.map((id, idx) => {
+        const latest = newest && idx === 0
+        const it = state.items[id]
+        if (!it) return null
+        if (it.kind === "thinking") {
+          return (
+            <TimelineItem
+              key={id}
+              followOpen={latest}
+              time={formatClock(it.time) || undefined}
+              icon={it.streaming ? <Spinner className="size-3" /> : <Icon name="brain" size={12} />}
+              detail={it.text ? <StepDetail label="Reasoning" text={it.text} markdown /> : undefined}
+            >
+              <span className="truncate text-muted-foreground">
+                {it.text ? `Thinking: ${it.text.trim().split("\n")[0]}` : "Thinking…"}
+              </span>
+            </TimelineItem>
+          )
+        }
+        if (it.kind !== "tool") return null
+        const rich = describeRichStep(it)
+        const isError = it.status === "error"
+        const isRunning = it.status === "running"
+        const hasDetail = Boolean(it.result?.trim() || it.input != null)
+        const copyText = it.result?.trim() || (typeof it.input === "string" ? it.input : "")
+        return (
+          <TimelineItem
+            key={id}
+            active={idx === 0 && isRunning}
+            tone={isError ? "destructive" : isRunning ? "info" : "neutral"}
+            time={formatClock(it.time) || undefined}
+            icon={<Icon name={rich.icon} size={12} />}
+            followOpen={latest}
+            detail={hasDetail ? <StepOutputDetail item={it} /> : undefined}
+            detailFooter={
+              rich.exitLabel ? (
+                <>
+                  {copyText && <CopyLogButton text={copyText} />}
+                  <span className="ml-auto type-identifier type-label text-muted-foreground tabular-nums">
+                    {rich.exitLabel}
+                  </span>
+                </>
+              ) : undefined
+            }
+          >
+            {rich.sentence}
+          </TimelineItem>
+        )
+      })}
+      {hidden > 0 && (
+        <li>
+          <Button type="button" size="xs" variant="ghost" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+            {showAll ? "View less" : `View more · ${hidden} older ${hidden === 1 ? "step" : "steps"}`}
+          </Button>
+        </li>
+      )}
+    </>
   )
 }

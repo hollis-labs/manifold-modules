@@ -1,14 +1,5 @@
-/**
- * Files' window (08-files design):
- * - Single-line header (folds cleanly at 390): Back/Up, Place picker as breadcrumb root,
- *   Filter input with `/` shortcut, outline New folder, and overflow menu (Add/Remove place).
- * - Sortable column headers (Name, Size, Modified) over clean dense Item rows with
- *   inside-radius selected edge, monochrome icons (G10), and hover/focus actions.
- * - Right-hand resizable Peek sidebar (SidebarLayout side="right" width="peek", G7) on desktop
- *   and inline row peek on narrow viewports (<860px, G16).
- * - Pinned FootLine (G4) with item/folder/total-size counts.
- */
 import {
+  attachAgentContext,
   Icon,
   type ModuleAPI,
   type ModuleWeb,
@@ -28,6 +19,7 @@ import {
 } from "@/components/ui/breadcrumb"
 import { Button } from "@/components/ui/button"
 import { CardWell } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,15 +29,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { FootLine, FootLineCounts } from "@/components/ui/foot-line"
+import { FootLine, FootLineActions, FootLineCounts } from "@/components/ui/foot-line"
 import { IconButton } from "@/components/ui/icon-button"
 import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
-import { Item } from "@/components/ui/item"
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
+import { Item, ItemActions } from "@/components/ui/item"
 import { Kbd } from "@/components/ui/kbd"
 import { Markdown } from "@/components/ui/markdown"
 import { MessageNotice } from "@/components/ui/message"
 import { Sidebar, SidebarBody, SidebarLayout, SidebarPeekHeader } from "@/components/ui/sidebar"
+import { Skeleton } from "@/components/ui/skeleton"
 import { ViewHeader } from "@/components/ui/view-header"
 
 interface Place {
@@ -99,12 +93,6 @@ function formatSize(n: number) {
     u++
   }
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[u]}`
-}
-
-function formatDate(iso: string) {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
 function formatDateTime(iso: string) {
@@ -278,18 +266,23 @@ function Files({ win, desk, api }: ViewProps) {
   const limitKb = useSetting<number>("files.preview_limit_kb") ?? 256
 
   const [places, setPlaces] = useState<Place[] | null>(null)
+  const [history, setHistory] = useState<{ place: string; path: string }[]>([])
+  const [forward, setForward] = useState<{ place: string; path: string }[]>([])
+  const [listingFor, setListingFor] = useState("")
+  const location = at(place, path)
   const [entries, setEntries] = useState<Entry[]>([])
   const [error, setError] = useState("")
   const [note, setNote] = useState("")
   const [filter, setFilter] = useState("")
-  const [selected, setSelected] = useState(select)
+  const [selected, setSelected] = useState<string[]>(select ? [select] : [])
+  const anchor = useRef(select)
   const [naming, setNaming] = useState<Naming>(null)
   const [adding, setAdding] = useState(false)
   const [sortKey, setSortKey] = useState<SortKey>("modified")
   const [sortDir, setSortDir] = useState<SortDir>("desc")
   const [copiedPath, setCopiedPath] = useState(false)
 
-  const peekSidebar = useSidebarState("files.peek", { open: true, sizePx: 380 })
+  const peekSidebar = useSidebarState("files.peek", { open: true, sizePx: 360 })
   const containerRef = useRef<HTMLDivElement | null>(null)
   const filterInputRef = useRef<HTMLInputElement | null>(null)
   const [windowWidth, setWindowWidth] = useState(1280)
@@ -305,7 +298,7 @@ function Files({ win, desk, api }: ViewProps) {
     return () => ro.disconnect()
   }, [])
 
-  const isNarrow = windowWidth < 860
+  const isNarrow = windowWidth <= 760
 
   const fail = (e: Error) => setError(e.message)
 
@@ -324,11 +317,13 @@ function Files({ win, desk, api }: ViewProps) {
       .get<Listing>(`list?${at(place, path)}`)
       .then((l) => {
         if (mine !== request.current) return
+        setListingFor(at(place, path))
         setEntries(l.entries)
         setError("")
       })
       .catch((e: Error) => {
         if (mine !== request.current) return
+        setListingFor(at(place, path))
         setEntries([])
         setError(e.message)
       })
@@ -340,24 +335,34 @@ function Files({ win, desk, api }: ViewProps) {
     loadList()
   })
 
-  const go = useCallback(
+  const navigate = useCallback(
     (toPlace: string, toPath: string) => {
-      setSelected("")
+      setSelected([])
       setFilter("")
       setNaming(null)
       setNote("")
-      void desk.setArgs(win.id, { place: toPlace, path: toPath })
+      void desk.setArgs(win.id, { place: toPlace, path: toPath }).catch(fail)
     },
     [desk, win.id],
   )
 
-  useEffect(() => {
-    if (!places || places.length === 0) return
-    if (!places.some((p) => p.id === place)) go(places[0].id, "")
-  }, [places, place, go])
+  const go = (toPlace: string, toPath: string) => {
+    if (toPlace === place && toPath === path) return
+    setHistory((previous) => [...previous, { place, path }])
+    setForward([])
+    navigate(toPlace, toPath)
+  }
 
   useEffect(() => {
-    if (select) setSelected(select)
+    if (!places || places.length === 0) return
+    if (!places.some((p) => p.id === place)) navigate(places[0].id, "")
+  }, [places, place, navigate])
+
+  useEffect(() => {
+    if (select) {
+      setSelected([select])
+      anchor.current = select
+    }
   }, [select])
 
   const here = places?.find((p) => p.id === place)
@@ -368,26 +373,13 @@ function Files({ win, desk, api }: ViewProps) {
     void desk.setTitle(win.id, folderName)
   }, [desk, win.id, folderName])
 
-  const current = entries.find((e) => e.path === selected && !e.dir && !e.locked)
+  const picked = listingFor !== location ? [] : entries.filter((e) => selected.includes(e.path) && !e.locked)
+  const current = picked.length === 1 ? picked[0] : undefined
   const selection = current?.path
 
   useEffect(() => {
     if (place) desk.report(win.id, { kind: "folder", ref: `files:${place}:${path}`, selection })
   }, [desk, win.id, place, path, selection])
-
-  // Keyboard `/` focuses the filter field (08-files).
-  useEffect(() => {
-    const onKey = (ev: KeyboardEvent) => {
-      const target = ev.target as HTMLElement | null
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return
-      if (ev.key === "/") {
-        ev.preventDefault()
-        filterInputRef.current?.focus()
-      }
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"))
@@ -422,7 +414,7 @@ function Files({ win, desk, api }: ViewProps) {
     api
       .post("move", { place, from: entry.path, to })
       .then(() => {
-        if (selected === entry.path) setSelected(to)
+        setSelected((paths) => paths.map((p) => (p === entry.path ? to : p)))
       })
       .catch(fail)
   }
@@ -473,25 +465,42 @@ function Files({ win, desk, api }: ViewProps) {
   const crumbs = path ? path.split("/") : []
   const parentPath = crumbs.length > 1 ? crumbs.slice(0, -1).join("/") : ""
 
+  const fullPath = (entry: Entry) => (here?.path ? `${here.path.replace(/\/$/, "")}/${entry.path}` : entry.path)
+  const handToAgent = (items: Entry[]) => {
+    void attachAgentContext(
+      items.map((entry) => ({
+        ref: here?.host ? `${here.host}:${fullPath(entry)}` : fullPath(entry),
+        title: entry.name,
+      })),
+    ).catch(fail)
+  }
+
   const copyFilePath = (entry: Entry) => {
-    const full = here?.path ? `${here.path.replace(/\/$/, "")}/${entry.path}` : entry.path
-    void navigator.clipboard?.writeText(full).then(() => {
-      setCopiedPath(true)
-      setTimeout(() => setCopiedPath(false), 1500)
-    })
+    const full = fullPath(entry)
+    void navigator.clipboard
+      ?.writeText(full)
+      .then(() => {
+        setCopiedPath(true)
+        setTimeout(() => setCopiedPath(false), 1500)
+      })
+      .catch(fail)
   }
 
   const renderPeekContent = (entry: Entry, inline: boolean) => {
-    const isMd = /\.md$/i.test(entry.name) && !remote
-    const displayPath = here?.path ? `${here.path.replace(/\/$/, "")}/${entry.path}` : entry.path
+    const isMd = !entry.dir && /\.md$/i.test(entry.name) && !remote
+    const displayPath = fullPath(entry)
     const pathMeta = (
       <div className="flex min-w-0 w-full flex-col gap-0.5">
-        <div className="type-label text-muted-foreground tabular-nums">
-          {formatSize(entry.size)} · Modified {formatDateTime(entry.modified)}
-        </div>
+        {!inline && (
+          <div className="type-label text-muted-foreground tabular-nums">
+            {!entry.dir && `${formatSize(entry.size)} · `}Modified {formatDateTime(entry.modified)}
+          </div>
+        )}
         <div className="flex min-w-0 items-center gap-1.5 pt-0.5 type-label text-muted-foreground">
-          <span className="min-w-0 flex-1 truncate">
-            <Identifier>{displayPath}</Identifier>
+          <span dir="rtl" title={displayPath} className="min-w-0 flex-1 truncate text-left">
+            <bdi dir="ltr">
+              <Identifier>{displayPath}</Identifier>
+            </bdi>
           </span>
           <IconButton
             variant="chrome-icon"
@@ -503,14 +512,19 @@ function Files({ win, desk, api }: ViewProps) {
         </div>
       </div>
     )
-    const actionsAndPreview = (
-      <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {isMd && (
-            <Button size="sm" onClick={() => openInNotes(entry)}>
-              Open in Notes
-            </Button>
-          )}
+    const actions = (
+      <div className="flex w-full flex-wrap items-center gap-1.5">
+        {entry.dir && (
+          <Button size="sm" onClick={() => go(place, entry.path)}>
+            Open folder
+          </Button>
+        )}
+        {isMd && (
+          <Button size="sm" onClick={() => openInNotes(entry)}>
+            Open in Notes
+          </Button>
+        )}
+        {!isMd && !entry.dir && (
           <Button
             size="sm"
             variant="outline"
@@ -520,61 +534,67 @@ function Files({ win, desk, api }: ViewProps) {
             <Icon name="download" size={13} />
             Download
           </Button>
-          <IconButton
-            variant="chrome-icon"
-            size="icon-sm"
-            label="Rename"
-            icon={<Icon name="pencil" size={13} />}
-            onClick={() => setNaming({ kind: "rename", entry })}
+        )}
+        <Button variant="outline" size="sm" onClick={() => handToAgent([entry])}>
+          <Icon name="bot" size={13} />
+          Hand to agent
+        </Button>
+        <IconButton
+          className="ml-auto"
+          variant="chrome-icon"
+          size="icon-sm"
+          label="Rename"
+          icon={<Icon name="pencil" size={13} />}
+          onClick={() => setNaming({ kind: "rename", entry })}
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <IconButton
+                variant="chrome-icon"
+                size="icon-sm"
+                label="More file actions"
+                icon={<Icon name="ellipsis" size={13} />}
+              />
+            }
           />
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <IconButton
-                  variant="chrome-icon"
-                  size="icon-sm"
-                  label="More file actions"
-                  icon={<Icon name="ellipsis" size={13} />}
-                />
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => openInNewWindow(entry)}>Open in new window</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => copyFilePath(entry)}>Copy full path</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onClick={() => void remove(entry)}>
-                Delete
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => openInNewWindow(entry)}>Open in new window</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => copyFilePath(entry)}>Copy full path</DropdownMenuItem>
+            {isMd && (
+              <DropdownMenuItem render={<a href={api.url(`raw?${at(place, entry.path)}&download=1`)} />}>
+                Download
               </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-
-        <div className="min-w-0 overflow-hidden border-t border-border pt-3">
-          <Preview api={api} place={place} entry={entry} limitKb={limitKb} />
-        </div>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={() => void remove(entry)}>
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     )
+    const preview = !entry.dir && <Preview key={entry.path} api={api} place={place} entry={entry} limitKb={limitKb} />
+    const kind = entry.dir ? "Folder" : fileKindLabel(entry.name)
 
     if (inline) {
       return (
-        <div
-          className="mt-2 flex w-full min-w-0 flex-col gap-3 overflow-hidden border-t border-border pt-2.5"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="flex w-full min-w-0 flex-col gap-2 overflow-hidden pl-7" onClick={(e) => e.stopPropagation()}>
           <div className="flex min-w-0 flex-col gap-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="type-label type-eyebrow text-muted-foreground">{fileKindLabel(entry.name)}</span>
+              <span className="type-label type-eyebrow text-muted-foreground">{kind}</span>
               <IconButton
                 variant="close"
                 size="icon-xs"
                 label="Close preview"
                 icon={<Icon name="x" size={12} />}
-                onClick={() => setSelected("")}
+                onClick={() => setSelected([])}
               />
             </div>
             {pathMeta}
           </div>
-          {actionsAndPreview}
+          {actions}
+          {isMd ? <CardWell>{preview}</CardWell> : preview}
         </div>
       )
     }
@@ -582,41 +602,112 @@ function Files({ win, desk, api }: ViewProps) {
     return (
       <Sidebar surface="peek" label={`Preview of ${entry.name}`}>
         <SidebarPeekHeader
-          eyebrow={fileKindLabel(entry.name)}
+          eyebrow={<span className="type-eyebrow">{kind}</span>}
           title={entry.name}
-          meta={pathMeta}
+          meta={
+            <>
+              {pathMeta}
+              {actions}
+            </>
+          }
           actions={
             <IconButton
               variant="close"
               size="icon-xs"
               label="Close preview"
               icon={<Icon name="x" size={12} />}
-              onClick={() => setSelected("")}
+              onClick={() => setSelected([])}
             />
           }
         />
-        <SidebarBody inset="peek">{actionsAndPreview}</SidebarBody>
+        <SidebarBody inset="peek">{preview}</SidebarBody>
       </Sidebar>
     )
   }
 
+  useEffect(() => {
+    if (!win.focused) return
+    const handle = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest("input,textarea,[contenteditable=true],[role=menu]"))
+      )
+        return
+      if (event.key === "/") {
+        event.preventDefault()
+        filterInputRef.current?.focus()
+      } else if (!isNarrow && event.altKey && (event.metaKey || event.ctrlKey) && event.code === "KeyB") {
+        event.preventDefault()
+        peekSidebar.toggle()
+      }
+    }
+    window.addEventListener("keydown", handle)
+    return () => window.removeEventListener("keydown", handle)
+  }, [win.focused, isNarrow, peekSidebar.toggle])
+
+  const toggleEntry = (entry: Entry) => {
+    anchor.current = entry.path
+    setSelected((paths) =>
+      paths.includes(entry.path) ? paths.filter((p) => p !== entry.path) : [...paths, entry.path],
+    )
+  }
+
+  const pickRange = (entry: Entry) => {
+    const start = shown.findIndex((e) => e.path === anchor.current)
+    const end = shown.indexOf(entry)
+    if (start < 0) {
+      anchor.current = entry.path
+      setSelected([entry.path])
+    } else {
+      setSelected(
+        shown
+          .slice(Math.min(start, end), Math.max(start, end) + 1)
+          .filter((e) => !e.locked)
+          .map((e) => e.path),
+      )
+    }
+  }
+
+  const multiPreview = (
+    <div className="flex min-w-0 flex-col gap-2">
+      <span className="type-title">{picked.length} items selected</span>
+      <ul className="flex min-w-0 flex-col gap-1">
+        {picked.map((e) => (
+          <li key={e.path} className="flex min-w-0 items-center gap-2">
+            <Icon name={iconOf(e)} size={14} />
+            <span className="wrap-anywhere type-chrome">{e.name}</span>
+          </li>
+        ))}
+      </ul>
+      <Button size="xs" variant="outline" className="self-start" onClick={() => setSelected([])}>
+        Clear selection
+      </Button>
+    </div>
+  )
+  const inlineAnchor =
+    shown.find((e) => e.path === anchor.current && selected.includes(e.path)) ??
+    shown.find((e) => selected.includes(e.path))
+
   const listPane = (
     <div className="@container/list flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {/* Sortable column headers (desktop, 08-files) */}
-      <div className="hidden shrink-0 grid-cols-[minmax(0,1fr)_5.5rem_7.5rem] items-center gap-2 border-b border-border px-3 py-1.5 type-label text-muted-foreground @xl/list:grid">
-        <Button variant="ghost" size="xs" className="justify-start gap-1" onClick={() => toggleSort("name")}>
-          <span>Name</span>
-          {sortKey === "name" && <Icon name={sortDir === "asc" ? "arrow-up" : "arrow-down"} size={11} />}
-        </Button>
-        <Button variant="ghost" size="xs" className="justify-end gap-1" onClick={() => toggleSort("size")}>
-          <span>Size</span>
-          {sortKey === "size" && <Icon name={sortDir === "asc" ? "arrow-up" : "arrow-down"} size={11} />}
-        </Button>
-        <Button variant="ghost" size="xs" className="justify-end gap-1" onClick={() => toggleSort("modified")}>
-          <span>Modified</span>
-          {sortKey === "modified" && <Icon name={sortDir === "asc" ? "arrow-up" : "arrow-down"} size={11} />}
-        </Button>
-      </div>
+      {!isNarrow && (
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_4.25rem_7rem] items-center gap-2 border-b border-border px-3 py-0.5 type-label text-muted-foreground">
+          <Button variant="ghost" size="xs" className="ml-6 justify-self-start" onClick={() => toggleSort("name")}>
+            <span>Name</span>
+            {sortKey === "name" && <Icon name={sortDir === "asc" ? "arrow-up" : "arrow-down"} size={11} />}
+          </Button>
+          <Button variant="ghost" size="xs" className="justify-self-end" onClick={() => toggleSort("size")}>
+            <span>Size</span>
+            {sortKey === "size" && <Icon name={sortDir === "asc" ? "arrow-up" : "arrow-down"} size={11} />}
+          </Button>
+          <Button variant="ghost" size="xs" className="justify-self-start" onClick={() => toggleSort("modified")}>
+            <span>Modified</span>
+            {sortKey === "modified" && <Icon name={sortDir === "asc" ? "arrow-up" : "arrow-down"} size={11} />}
+          </Button>
+        </div>
+      )}
 
       {/* Scrollable file list */}
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1">
@@ -627,7 +718,13 @@ function Files({ win, desk, api }: ViewProps) {
           </div>
         )}
 
-        {shown.length === 0 && !error && naming?.kind !== "folder" ? (
+        {place && listingFor !== location ? (
+          <div role="status" aria-label="Loading files" aria-busy="true" className="flex flex-col gap-2 p-2">
+            {["w-2/3", "w-1/2", "w-3/4"].map((width) => (
+              <Skeleton key={width} className={`h-5 ${width}`} />
+            ))}
+          </div>
+        ) : shown.length === 0 && !error && naming?.kind !== "folder" ? (
           <Empty className="py-12">
             <EmptyHeader>
               <EmptyTitle>{needle ? "No matches" : "Empty folder"}</EmptyTitle>
@@ -635,17 +732,24 @@ function Files({ win, desk, api }: ViewProps) {
                 {needle ? `Nothing in ${folderName} matches "${filter}".` : "This folder has no files yet."}
               </EmptyDescription>
             </EmptyHeader>
+            {needle && (
+              <Button variant="outline" size="sm" onClick={() => setFilter("")}>
+                Clear filter
+              </Button>
+            )}
           </Empty>
         ) : (
           <div className="flex flex-col gap-0.5">
             {shown.map((e) => {
               const renaming = naming?.kind === "rename" && naming.entry.path === e.path
-              const isSelected = e.path === selection
+              const isSelected = selected.includes(e.path)
               return (
                 <Item
                   key={e.path}
                   size="dense"
                   selected={isSelected}
+                  aria-label={e.name}
+                  data-file-path={e.path}
                   tabIndex={e.locked ? -1 : 0}
                   draggable={!e.locked}
                   onDragStart={(ev) => {
@@ -665,84 +769,179 @@ function Files({ win, desk, api }: ViewProps) {
                   }}
                   onClick={(ev) => {
                     if (e.locked || renaming) return
-                    if (ev.metaKey || ev.ctrlKey || ev.shiftKey) {
-                      openInNewWindow(e)
+                    if (ev.shiftKey) {
+                      pickRange(e)
+                    } else if (ev.metaKey || ev.ctrlKey) {
+                      toggleEntry(e)
                     } else if (e.dir) {
                       go(place, e.path)
                     } else {
-                      setSelected(isNarrow && isSelected ? "" : e.path)
+                      anchor.current = e.path
+                      setSelected(isNarrow && isSelected && picked.length === 1 ? [] : [e.path])
                     }
                   }}
                   onKeyDown={(ev) => {
-                    if (e.locked || renaming) return
+                    if (ev.target !== ev.currentTarget || e.locked || renaming) return
+                    if (ev.key === "F2") {
+                      ev.preventDefault()
+                      setNaming({ kind: "rename", entry: e })
+                    }
+                    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+                      ev.preventDefault()
+                      const available = shown.filter((file) => !file.locked)
+                      const target = available[available.indexOf(e) + (ev.key === "ArrowDown" ? 1 : -1)]
+                      if (target) {
+                        if (ev.shiftKey) pickRange(target)
+                        else {
+                          setSelected([target.path])
+                          anchor.current = target.path
+                        }
+                        requestAnimationFrame(() =>
+                          containerRef.current
+                            ?.querySelector<HTMLElement>(`[data-file-path="${CSS.escape(target.path)}"]`)
+                            ?.focus(),
+                        )
+                      }
+                    }
+                    if (ev.key === " ") {
+                      ev.preventDefault()
+                      toggleEntry(e)
+                    }
                     if (ev.key === "Enter") {
                       ev.preventDefault()
                       if (e.dir) go(place, e.path)
-                      else setSelected(e.path)
+                      else {
+                        anchor.current = e.path
+                        setSelected([e.path])
+                      }
                     }
                   }}
                   className={`group/row w-full min-w-0 flex-col items-stretch overflow-hidden ${e.locked ? "cursor-default opacity-60" : "cursor-pointer"}`}
                 >
-                  <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @xl/list:grid-cols-[minmax(0,1fr)_5.5rem_7.5rem]">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Icon name={iconOf(e)} size={14} className="shrink-0 text-muted-foreground" />
+                  <div
+                    className={
+                      isNarrow
+                        ? "grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2"
+                        : "grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_4.25rem_7rem] items-center gap-x-2"
+                    }
+                  >
+                    <div className="grid size-5 place-items-center">
+                      <span
+                        className={
+                          picked.length > 1 && isSelected
+                            ? "hidden"
+                            : "group-focus-within/row:hidden [@media(hover:hover)]:group-hover/row:hidden"
+                        }
+                      >
+                        <Icon name={iconOf(e)} size={14} />
+                      </span>
+                      <span
+                        className={
+                          picked.length > 1 && isSelected
+                            ? "flex"
+                            : "hidden group-focus-within/row:flex [@media(hover:hover)]:group-hover/row:flex"
+                        }
+                        onClick={(ev) => ev.stopPropagation()}
+                      >
+                        <Checkbox
+                          aria-label={`Select ${e.name}`}
+                          disabled={e.locked}
+                          checked={isSelected}
+                          onCheckedChange={() => toggleEntry(e)}
+                        />
+                      </span>
+                    </div>
+                    <div className={isNarrow ? "min-w-0" : "flex min-w-0 items-center gap-2"}>
                       {renaming ? (
                         <NameBox initial={e.name} onDone={(n) => rename(e, n)} onCancel={() => setNaming(null)} />
                       ) : (
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <span className="truncate type-chrome text-foreground">{e.name}</span>
-                          {e.locked && <span className="shrink-0 type-label text-muted-foreground">Locked</span>}
-                          {e.symlink && (
-                            <Icon name="corner-down-right" size={12} className="shrink-0 text-muted-foreground" />
+                        <span
+                          title={e.name}
+                          className={
+                            isNarrow && isSelected ? "block wrap-anywhere type-chrome" : "flex min-w-0 type-chrome"
+                          }
+                        >
+                          {isNarrow && isSelected ? (
+                            e.name
+                          ) : (
+                            <>
+                              <span className="truncate">{e.name.length > 34 ? e.name.slice(0, -12) : e.name}</span>
+                              {e.name.length > 34 && <span className="shrink-0">{e.name.slice(-12)}</span>}
+                            </>
                           )}
-                          {!e.locked && (
-                            <div
-                              className="ml-auto hidden shrink-0 items-center gap-0.5 [@media(hover:hover)]:group-hover/row:flex [@media(hover:hover)]:group-focus-within/row:flex"
-                              onClick={(ev) => ev.stopPropagation()}
-                            >
-                              <IconButton
-                                variant="chrome-icon"
-                                size="icon-xs"
-                                label="Open in new window"
-                                icon={<Icon name="external-link" size={12} />}
-                                onClick={() => openInNewWindow(e)}
-                              />
-                              <IconButton
-                                variant="chrome-icon"
-                                size="icon-xs"
-                                label="Rename"
-                                icon={<Icon name="pencil" size={12} />}
-                                onClick={() => setNaming({ kind: "rename", entry: e })}
-                              />
-                              <IconButton
-                                variant="chrome-icon"
-                                size="icon-xs"
-                                label="Delete"
-                                icon={<Icon name="trash-2" size={12} />}
-                                onClick={() => void remove(e)}
-                              />
-                            </div>
-                          )}
-                        </div>
+                        </span>
+                      )}
+                      {isNarrow && (
+                        <span className="block type-label text-muted-foreground tabular-nums">
+                          {e.locked ? "Locked · " : e.symlink ? "Link · " : ""}
+                          {formatDateTime(e.modified)}
+                        </span>
+                      )}
+                      {!isNarrow && (e.locked || e.symlink) && (
+                        <span className="type-label text-muted-foreground">{e.locked ? "Locked" : "Link"}</span>
                       )}
                     </div>
-
-                    {/* Desktop size & modified columns */}
-                    <span className="hidden text-right type-label text-muted-foreground tabular-nums @xl/list:block">
-                      {e.dir ? "—" : formatSize(e.size)}
+                    <ItemActions
+                      reveal={isNarrow ? "always" : "hover"}
+                      className={isNarrow ? "order-last" : undefined}
+                      onClick={(ev) => ev.stopPropagation()}
+                    >
+                      {!isNarrow && !e.locked && (
+                        <IconButton
+                          variant="chrome-icon"
+                          size="icon-xs"
+                          label="Rename"
+                          icon={<Icon name="pencil" size={12} />}
+                          onClick={() => setNaming({ kind: "rename", entry: e })}
+                        />
+                      )}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <IconButton
+                              variant="chrome-icon"
+                              size={isNarrow ? "icon-sm" : "icon-xs"}
+                              label={`Actions for ${e.name}`}
+                              icon={<Icon name="ellipsis" size={14} />}
+                            />
+                          }
+                        />
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem disabled={e.locked} onClick={() => toggleEntry(e)}>
+                            {isSelected ? "Remove from selection" : "Add to selection"}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={e.locked} onClick={() => openInNewWindow(e)}>
+                            Open in new window
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={e.locked} onClick={() => handToAgent([e])}>
+                            Hand to agent
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={e.locked} onClick={() => copyFilePath(e)}>
+                            Copy full path
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={e.locked} onClick={() => setNaming({ kind: "rename", entry: e })}>
+                            Rename
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem variant="destructive" disabled={e.locked} onClick={() => void remove(e)}>
+                            Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </ItemActions>
+                    <span className="text-right type-label text-muted-foreground tabular-nums">
+                      {e.dir ? (isNarrow ? "" : "—") : formatSize(e.size)}
                     </span>
-                    <span className="hidden text-right type-label text-muted-foreground tabular-nums @xl/list:block">
-                      {formatDate(e.modified)}
-                    </span>
-
-                    {/* Narrow trailing size */}
-                    <span className="text-right type-label text-muted-foreground tabular-nums @xl/list:hidden">
-                      {e.dir ? formatDate(e.modified) : formatSize(e.size)}
-                    </span>
+                    {!isNarrow && (
+                      <span className="type-label text-muted-foreground tabular-nums">
+                        {formatDateTime(e.modified)}
+                      </span>
+                    )}
                   </div>
-
-                  {/* Inline peek on narrow viewports (G16) */}
                   {isNarrow && isSelected && current && renderPeekContent(current, true)}
+                  {isNarrow && picked.length > 1 && e === inlineAnchor && (
+                    <div onClick={(ev) => ev.stopPropagation()}>{multiPreview}</div>
+                  )}
                 </Item>
               )
             })}
@@ -754,6 +953,7 @@ function Files({ win, desk, api }: ViewProps) {
       <FootLine variant="pane">
         <FootLineCounts>
           <span>
+            {picked.length > 1 ? `${picked.length} selected · ` : ""}
             {needle ? `${shown.length} of ${entries.length}` : entries.length} {entries.length === 1 ? "item" : "items"}
             {folderCount > 0 ? ` · ${folderCount} ${folderCount === 1 ? "folder" : "folders"}` : ""}
             {totalBytes > 0 ? ` · ${formatSize(totalBytes)}` : ""}
@@ -761,6 +961,20 @@ function Files({ win, desk, api }: ViewProps) {
             {remote && here ? ` · ${here.host}` : ""}
           </span>
         </FootLineCounts>
+        {picked.length > 1 && (
+          <FootLineActions>
+            <Button variant="ghost" size="xs" onClick={() => handToAgent(picked)}>
+              Hand to agent
+            </Button>
+            <IconButton
+              variant="chrome-icon"
+              size="icon-xs"
+              label="Clear selection"
+              icon={<Icon name="x" size={12} />}
+              onClick={() => setSelected([])}
+            />
+          </FootLineActions>
+        )}
       </FootLine>
     </div>
   )
@@ -773,7 +987,7 @@ function Files({ win, desk, api }: ViewProps) {
             <DropdownMenuTrigger
               render={
                 <Button variant="ghost" size="xs" className="gap-1">
-                  <Icon name={remote ? "server" : "home"} size={13} />
+                  <Icon name={remote ? "server" : "house"} size={13} />
                   <span className="truncate">{placeName ?? "Place"}</span>
                   <Icon name="chevron-down" size={11} />
                 </Button>
@@ -829,19 +1043,53 @@ function Files({ win, desk, api }: ViewProps) {
   )
 
   return (
-    <div ref={containerRef} className="flex h-full min-h-0 flex-col bg-background">
+    <div
+      ref={containerRef}
+      className="flex h-full min-h-0 min-w-0 flex-col bg-background"
+      onKeyDown={(ev) => {
+        const el = ev.target as HTMLElement
+        if (el.closest("input,textarea,[contenteditable=true]")) return
+        if (ev.key === "Escape") setSelected([])
+        if ((ev.ctrlKey || ev.metaKey) && ev.key === "a" && el.closest("[data-slot=item]")) {
+          ev.preventDefault()
+          setSelected(shown.filter((e) => !e.locked).map((e) => e.path))
+        }
+      }}
+    >
       {/* Shared compact ViewHeader (folds cleanly at 390, 08-files) */}
       <ViewHeader
         compact
         leading={
-          <IconButton
-            variant="chrome-icon"
-            size="icon-xs"
-            label="Up one folder"
-            disabled={!path}
-            icon={<Icon name="arrow-left" size={13} />}
-            onClick={() => go(place, parentPath)}
-          />
+          <>
+            <IconButton
+              variant="chrome-icon"
+              size="icon-xs"
+              label="Back"
+              disabled={!history.length && !path}
+              icon={<Icon name="arrow-left" size={13} />}
+              onClick={() => {
+                const last = history.at(-1) ?? { place, path: parentPath }
+                setHistory(history.slice(0, -1))
+                setForward([...forward, { place, path }])
+                navigate(last.place, last.path)
+              }}
+            />
+            <IconButton
+              variant="chrome-icon"
+              size="icon-xs"
+              label="Forward"
+              disabled={!forward.length}
+              icon={<Icon name="arrow-right" size={13} />}
+              onClick={() => {
+                const next = forward.at(-1)
+                if (next) {
+                  setHistory([...history, { place, path }])
+                  setForward(forward.slice(0, -1))
+                  navigate(next.place, next.path)
+                }
+              }}
+            />
+          </>
         }
         breadcrumbs={pathBreadcrumbs}
         trailing={
@@ -858,6 +1106,9 @@ function Files({ win, desk, api }: ViewProps) {
                 }
               />
               <DropdownMenuContent align="end">
+                <DropdownMenuItem disabled={!path} onClick={() => go(place, parentPath)}>
+                  Up one folder
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={loadList}>
                   <Icon name="refresh-cw" size={13} />
                   Refresh folder
@@ -874,10 +1125,11 @@ function Files({ win, desk, api }: ViewProps) {
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
-            {current && !isNarrow && (
+            {picked.length > 0 && !isNarrow && (
               <IconButton
                 variant="chrome-icon"
                 size="icon-sm"
+                aria-pressed={peekSidebar.open}
                 label={peekSidebar.open ? "Hide preview" : "Show preview"}
                 icon={<Icon name="panel-right" size={14} />}
                 onClick={peekSidebar.toggle}
@@ -886,21 +1138,34 @@ function Files({ win, desk, api }: ViewProps) {
           </>
         }
       >
-        <div className="relative flex w-44 items-center">
-          <Input
+        <InputGroup controlSize="xs" className="w-48 max-w-full">
+          <InputGroupAddon>
+            <Icon name="search" size={14} />
+          </InputGroupAddon>
+          <InputGroupInput
             ref={filterInputRef}
-            controlSize="xs"
             placeholder={`Filter ${folderName}`}
             value={filter}
             aria-label={`Filter ${folderName}`}
             onChange={(e) => setFilter(e.target.value)}
           />
-          {!filter && (
-            <span className="pointer-events-none absolute right-1.5">
+          <InputGroupAddon align="inline-end">
+            {filter ? (
+              <InputGroupButton
+                size="icon-xs"
+                aria-label="Clear filter"
+                onClick={() => {
+                  setFilter("")
+                  filterInputRef.current?.focus()
+                }}
+              >
+                <Icon name="x" size={12} />
+              </InputGroupButton>
+            ) : (
               <Kbd size="xs">/</Kbd>
-            </span>
-          )}
-        </div>
+            )}
+          </InputGroupAddon>
+        </InputGroup>
         <Button variant="outline" size="sm" disabled={!place} onClick={() => setNaming({ kind: "folder" })}>
           <Icon name="folder-plus" size={13} />
           New folder
@@ -911,6 +1176,16 @@ function Files({ win, desk, api }: ViewProps) {
       {error && (
         <div className="border-b border-border bg-destructive/10 px-3 py-1.5">
           <MessageNotice tone="error">{error}</MessageNotice>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              loadPlaces()
+              loadList()
+            }}
+          >
+            Refresh folder
+          </Button>
         </div>
       )}
       {note && (
@@ -924,19 +1199,27 @@ function Files({ win, desk, api }: ViewProps) {
         </div>
       )}
 
-      {current && !isNarrow ? (
+      {!isNarrow ? (
         <SidebarLayout
           side="right"
           width="peek"
-          open={peekSidebar.open}
+          open={picked.length > 0 && peekSidebar.open}
           onOpenChange={peekSidebar.setOpen}
           sizePx={peekSidebar.sizePx}
           onSizeChange={peekSidebar.setSizePx}
-          sidebarTitle={current.name}
+          sidebarTitle={current?.name ?? "Selection"}
           collapsedHandle={false}
           narrow="overlay"
-          narrowBelow={860}
-          sidebar={renderPeekContent(current, false)}
+          narrowBelow={760}
+          sidebar={
+            current ? (
+              renderPeekContent(current, false)
+            ) : (
+              <Sidebar surface="peek" label="Selection">
+                <SidebarBody inset="peek">{multiPreview}</SidebarBody>
+              </Sidebar>
+            )
+          }
           className="min-h-0 flex-1"
         >
           {listPane}

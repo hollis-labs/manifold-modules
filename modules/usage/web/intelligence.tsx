@@ -133,26 +133,8 @@ export function UsageIntelligenceView({ data }: { data: UsageIntelligencePayload
           intelligence engine so UI, alerts, and the model broker always agree.
         </span>
         <div className="flex items-center gap-1.5 type-meta">
-          <Badge
-            variant="outline"
-            className={
-              data.insights_source === "live"
-                ? "border-success/40 bg-success/10 text-success"
-                : "border-chart-2/40 bg-chart-2/10 text-chart-2"
-            }
-          >
-            /v1/insights: {data.insights_source}
-          </Badge>
-          <Badge
-            variant="outline"
-            className={
-              data.resets_source === "live"
-                ? "border-success/40 bg-success/10 text-success"
-                : "border-chart-2/40 bg-chart-2/10 text-chart-2"
-            }
-          >
-            /v1/resets: {data.resets_source}
-          </Badge>
+          <Badge variant="outline">/v1/insights: {data.insights_source}</Badge>
+          <Badge variant="outline">/v1/resets: {data.resets_source}</Badge>
         </div>
       </div>
 
@@ -267,7 +249,7 @@ export function UsageIntelligenceView({ data }: { data: UsageIntelligencePayload
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
           <div className="flex items-center gap-2">
-            <Icon name="trending-up" size={14} className="text-chart-2" />
+            <Icon name="trending-up" size={14} className="text-muted-foreground" />
             <h3 className="type-title uppercase tracking-wider text-foreground">
               Window Burn Rates, Projected Reset Usage &amp; Exhaustion Forecasts ({data.forecasts.length})
             </h3>

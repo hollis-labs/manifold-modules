@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, CornerDownLeft, ExternalLink, Plus, RotateCw, X 
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ViewHeader } from "@/components/ui/view-header"
 import {
   helperPreference,
   type ShellEvent,
@@ -262,59 +263,64 @@ export function HelperView({
           Use web view
         </Button>
       </fieldset>
-      <form className="flex shrink-0 items-center gap-0.5 border-b border-border px-1.5 py-1" onSubmit={submit}>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Back"
-          type="button"
-          disabled={!current?.back || !operations.includes("back")}
-          onClick={() => void run("back")}
-        >
-          <ArrowLeft />
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Forward"
-          type="button"
-          disabled={!current?.forward || !operations.includes("forward")}
-          onClick={() => void run("forward")}
-        >
-          <ArrowRight />
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Reload"
-          type="button"
-          disabled={!current || !operations.includes("reload")}
-          onClick={() => void run("reload")}
-        >
-          <RotateCw />
-        </Button>
-        <Input
-          className="mx-1 min-w-0 flex-1"
-          aria-label="Address"
-          placeholder="Search or enter an address"
-          value={address}
-          onChange={(event) => setAddress(event.target.value)}
-          onFocus={() => operations.includes("blur") && void run("blur")}
-        />
-        <Button size="icon-sm" variant="ghost" type="submit" aria-label="Open address" disabled={!address.trim()}>
-          <CornerDownLeft />
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          type="button"
-          aria-label="Open in the system browser"
-          disabled={!current || !operations.includes("external")}
-          onClick={() => void run("external")}
-        >
-          <ExternalLink />
-        </Button>
-      </form>
+      <ViewHeader
+        compact
+        breadcrumbs={
+          <form aria-label="Browser address" className="flex min-w-0 items-center gap-0.5" onSubmit={submit}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Back"
+              type="button"
+              disabled={!current?.back || !operations.includes("back")}
+              onClick={() => void run("back")}
+            >
+              <ArrowLeft />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Forward"
+              type="button"
+              disabled={!current?.forward || !operations.includes("forward")}
+              onClick={() => void run("forward")}
+            >
+              <ArrowRight />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Reload"
+              type="button"
+              disabled={!current || !operations.includes("reload")}
+              onClick={() => void run("reload")}
+            >
+              <RotateCw />
+            </Button>
+            <Input
+              className="mx-1 min-w-0 flex-1"
+              aria-label="Address"
+              placeholder="Search or enter an address"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              onFocus={() => operations.includes("blur") && void run("blur")}
+            />
+            <Button size="icon-sm" variant="ghost" type="submit" aria-label="Open address" disabled={!address.trim()}>
+              <CornerDownLeft />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              type="button"
+              aria-label="Open in the system browser"
+              disabled={!current || !operations.includes("external")}
+              onClick={() => void run("external")}
+            >
+              <ExternalLink />
+            </Button>
+          </form>
+        }
+      />
       {error && (
         <p role="alert" className="px-3 py-2">
           {error}

@@ -226,7 +226,7 @@ export function RelationshipLinkerModal({
         </DialogHeader>
 
         <Tabs defaultValue="link-objects" className="mt-1">
-          <TabsList variant="line" className="w-full justify-start border-b border-border/60">
+          <TabsList variant="line" className="w-full justify-start">
             <TabsTrigger value="link-objects">
               <Icon name="search" className="size-3.5" />
               Search & Link Registry Objects
@@ -243,7 +243,7 @@ export function RelationshipLinkerModal({
 
           {/* TAB 1: SEARCH & LINK OBJECTS */}
           <TabsContent value="link-objects" className="flex flex-col gap-3 pt-3">
-            <div className="grid grid-cols-1 gap-2 rounded-lg border border-border/70 bg-muted/20 p-3 sm:grid-cols-[13rem_11rem_1fr]">
+            <div className="grid grid-cols-1 gap-2 rounded-lg border border-border bg-muted/20 p-3 sm:grid-cols-[13rem_11rem_1fr]">
               <div className="flex flex-col gap-1">
                 <span className="type-meta tracking-wider text-muted-foreground uppercase">Relationship Type</span>
                 <Select value={predicate} onValueChange={(v) => v && setPredicate(String(v))}>
@@ -320,7 +320,7 @@ export function RelationshipLinkerModal({
               </div>
             ) : null}
 
-            <div className="max-h-[22rem] overflow-y-auto rounded-lg border border-border/70 bg-background/50 p-2">
+            <div className="max-h-[22rem] overflow-y-auto rounded-lg border border-border bg-background p-2">
               {candidates.length === 0 ? (
                 <div className="flex h-32 flex-col items-center justify-center gap-1 text-center type-chrome text-muted-foreground">
                   <span>
@@ -342,14 +342,12 @@ export function RelationshipLinkerModal({
                       <div
                         key={cand.id}
                         className={`flex items-start justify-between gap-2 rounded-md border p-2.5 transition-colors ${
-                          isLinked
-                            ? "border-cyan-500/50 bg-cyan-500/10"
-                            : "border-border/60 bg-card/40 hover:border-border"
+                          isLinked ? "border-border bg-accent" : "border-border bg-card hover:border-border"
                         }`}
                       >
                         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <div className="flex items-center gap-1.5">
-                            <Badge variant="outline" className={`px-1.5 py-0  ${meta.tone}`}>
+                            <Badge variant="outline" size="xs">
                               {meta.label}
                             </Badge>
                             <span className="truncate type-chrome text-foreground">
@@ -395,7 +393,7 @@ export function RelationshipLinkerModal({
           {/* TAB 2: ACTIVE GRAPH EDGES */}
           <TabsContent value="active-edges" className="flex flex-col gap-3 pt-3">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/30 p-3">
+              <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
                 <div className="flex items-center justify-between">
                   <span className="type-chrome tracking-wider text-muted-foreground uppercase">
                     Outgoing Relations ({detail.outgoing.length})
@@ -408,7 +406,7 @@ export function RelationshipLinkerModal({
                     {detail.outgoing.map((e) => (
                       <div
                         key={`out-${e.id}-${e.relation.to.id}`}
-                        className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5"
+                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-background px-2.5 py-1.5"
                       >
                         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                           <Badge variant="outline" size="xs" tone="info">
@@ -446,7 +444,7 @@ export function RelationshipLinkerModal({
                 )}
               </div>
 
-              <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/30 p-3">
+              <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
                 <div className="flex items-center justify-between">
                   <span className="type-chrome tracking-wider text-muted-foreground uppercase">
                     Incoming Relations ({detail.incoming.length})
@@ -459,7 +457,7 @@ export function RelationshipLinkerModal({
                     {detail.incoming.map((e) => (
                       <div
                         key={`in-${e.id}-${e.relation.from.id}`}
-                        className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5"
+                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-background px-2.5 py-1.5"
                       >
                         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                           <Badge variant="outline" size="xs" tone="success">
@@ -496,7 +494,7 @@ export function RelationshipLinkerModal({
 
           {/* TAB 3: CROSS-SYSTEM CORRELATIONS */}
           <TabsContent value="correlations" className="flex flex-col gap-3 pt-3">
-            <div className="rounded-lg border border-border/70 bg-muted/20 p-3">
+            <div className="rounded-lg border border-border bg-muted/20 p-3">
               <span className="type-chrome tracking-wider text-foreground uppercase">
                 Bind External Operational Entity (Ops / Torque / Cerberus / Caster)
               </span>
@@ -559,14 +557,14 @@ export function RelationshipLinkerModal({
               </div>
             </div>
 
-            <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-card/30 p-3">
+            <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-3">
               <span className="type-chrome tracking-wider text-muted-foreground uppercase">
                 Active Correlation Bindings ({synthesizeWikiData(detail, overrides).correlationBindings.length})
               </span>
               {synthesizeWikiData(detail, overrides).correlationBindings.map((cb) => (
                 <div
                   key={cb.id}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5"
+                  className="flex items-center justify-between gap-2 rounded-md border border-border bg-background px-2.5 py-1.5"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <Badge variant="outline" size="xs" tone="success">

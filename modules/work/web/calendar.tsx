@@ -9,6 +9,7 @@ import { Icon } from "@hollis-labs/surface-page/sdk"
 import { type DragEvent, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Sidebar, SidebarBody, SidebarHeader } from "@/components/ui/sidebar"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { ViewArgs, WorkCard, WorkKind, WorkView } from "./api"
 import { Bar, KindChips, KindIcon, MakeMenu, Pick } from "./parts"
@@ -155,7 +156,7 @@ export function Calendar({ w, ws, space, view, picked, pick, changed, setError }
         <Button variant="outline" size="sm" onClick={() => setAnchor(new Date())}>
           Today
         </Button>
-        <span className="font-medium text-sm">{heading}</span>
+        <span className="font-medium type-body">{heading}</span>
         <span className="ml-auto" />
         <ToggleGroup
           size="sm"
@@ -168,10 +169,10 @@ export function Calendar({ w, ws, space, view, picked, pick, changed, setError }
           <ToggleGroupItem value="week">Week</ToggleGroupItem>
         </ToggleGroup>
       </Bar>
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col @3xl/work:flex-row">
         <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-7 gap-px overflow-auto bg-border p-px">
           {DAYS.map((d) => (
-            <div key={d} className="bg-background px-1.5 py-1 text-muted-foreground text-xs">
+            <div key={d} className="bg-background px-1.5 py-1 text-muted-foreground type-label">
               {d}
             </div>
           ))}
@@ -186,7 +187,7 @@ export function Calendar({ w, ws, space, view, picked, pick, changed, setError }
                 className={`work-drop group flex min-h-24 min-w-0 flex-col gap-1 p-1 ${out ? "bg-muted/40" : "bg-background"}`}
                 {...target(day, day)}
               >
-                <header className="flex items-center gap-1 text-xs">
+                <div className="flex items-center gap-1 type-label">
                   <span
                     className={
                       day === today
@@ -201,24 +202,29 @@ export function Calendar({ w, ws, space, view, picked, pick, changed, setError }
                   <span className="ml-auto opacity-0 group-hover:opacity-100">
                     <MakeMenu kinds={makeable} make={(kind) => void make(kind, day)} title="New item on this day" />
                   </span>
-                </header>
+                </div>
                 {list.map(chip)}
               </section>
             )
           })}
         </div>
-        <aside
-          className="work-drop flex w-56 shrink-0 flex-col gap-1 overflow-y-auto border-l p-2"
+        <Sidebar
+          label="Undated items"
+          className="work-drop max-h-36 w-full shrink-0 @3xl/work:max-h-none @3xl/work:w-56 @3xl/work:border-l"
           {...target("\u0000none", NONE)}
         >
-          <h3 className="flex items-center gap-1.5 font-medium text-sm">
-            No date <Badge variant="secondary">{undated.length}</Badge>
-          </h3>
-          {undated.length === 0 && (
-            <p className="text-muted-foreground text-xs">Drop an item here to take its date out.</p>
-          )}
-          {undated.map(chip)}
-        </aside>
+          <SidebarHeader>
+            <h3 className="flex items-center gap-1.5 type-chrome">
+              No date <Badge variant="secondary">{undated.length}</Badge>
+            </h3>
+          </SidebarHeader>
+          <SidebarBody className="gap-1">
+            {undated.length === 0 && (
+              <p className="text-muted-foreground type-label">Drop an item here to take its date out.</p>
+            )}
+            {undated.map(chip)}
+          </SidebarBody>
+        </Sidebar>
       </div>
     </div>
   )
@@ -242,7 +248,7 @@ export function Chip({
     <div
       data-work-color={kind?.color}
       data-picked={picked}
-      className="work-card flex min-w-0 cursor-pointer items-center gap-1 rounded-sm border bg-card px-1.5 py-0.5 text-xs hover:bg-accent"
+      className="work-card flex min-w-0 cursor-pointer items-center gap-1 rounded-sm border bg-card px-1.5 py-0.5 type-label hover:bg-accent"
       draggable={!onPointerDown}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_TYPE, card.id)

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Markdown } from "@/components/ui/markdown"
-import { ScrollArea } from "@/components/ui/scroll-area"
+import { Sidebar, SidebarBody, SidebarPeekHeader } from "@/components/ui/sidebar"
 import { Textarea } from "@/components/ui/textarea"
 import type {
   WorkCard,
@@ -92,41 +92,43 @@ export function Detail({
   }, [load, revOnBoard])
 
   const head = (body: ReactNode) => (
-    <header className="flex items-center gap-1.5 px-3 py-2">
-      {body}
-      <span className="ml-auto flex items-center gap-0.5">
-        {d && (
-          <ObjectActionsMenu
-            object={{
-              kind: "work.item",
-              id: d.id,
-              title: d.title,
-              subtitle: d.stage,
-            }}
-          />
-        )}
-        {popOut && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={popOut}
-            title="Open item in new window"
-            aria-label="Open item in new window"
-          >
-            <Icon name="external-link" />
+    <SidebarPeekHeader
+      title={<span className="flex items-center gap-1.5">{body}</span>}
+      actions={
+        <>
+          {d && (
+            <ObjectActionsMenu
+              object={{
+                kind: "work.item",
+                id: d.id,
+                title: d.title,
+                subtitle: d.stage,
+              }}
+            />
+          )}
+          {popOut && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={popOut}
+              title="Open item in new window"
+              aria-label="Open item in new window"
+            >
+              <Icon name="external-link" />
+            </Button>
+          )}
+          <Button variant="ghost" size="icon-xs" onClick={close} title="Close" aria-label="Close">
+            <Icon name="x" />
           </Button>
-        )}
-        <Button variant="ghost" size="icon-xs" onClick={close} title="Close" aria-label="Close">
-          <Icon name="x" />
-        </Button>
-      </span>
-    </header>
+        </>
+      }
+    />
   )
   if (!d)
     return (
-      <aside className="flex w-96 shrink-0 flex-col border-l">
-        {head(<span className="text-muted-foreground text-sm">{error || "…"}</span>)}
-      </aside>
+      <Sidebar label="Item details" surface="peek" className="w-full @3xl/work:w-96 @3xl/work:border-l">
+        {head(<span className="text-muted-foreground type-body">{error || "…"}</span>)}
+      </Sidebar>
     )
 
   const k = kinds.get(d.kind)
@@ -151,12 +153,13 @@ export function Detail({
   }
 
   return (
-    <aside className="flex w-96 shrink-0 flex-col border-l">
+    <Sidebar label="Item details" surface="peek" className="w-full @3xl/work:w-96 @3xl/work:border-l">
       {head(
         <>
           <KindIcon kind={k} size={14} />
           <Input
-            className="h-7 flex-1"
+            controlSize="xs"
+            className="min-w-0 flex-1"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onBlur={() => title.trim() && title !== d.title && void save({ title })}
@@ -165,8 +168,8 @@ export function Detail({
           />
         </>,
       )}
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="flex items-center gap-1.5 px-3 pb-2 text-muted-foreground text-xs">
+      <SidebarBody flush>
+        <div className="flex items-center gap-1.5 px-3 pb-2 text-muted-foreground type-label">
           <span title={d.ref}>
             {k?.label ?? d.kind} · {d.id} · revision {d.rev}
           </span>
@@ -207,8 +210,8 @@ export function Detail({
             {d.cut ? "Restore" : <Icon name="scissors" />}
           </Button>
         </div>
-        {d.problem && <p className="px-3 pb-2 text-warning text-xs">{d.problem}</p>}
-        {status && <p className="px-3 pb-2 text-muted-foreground text-xs">{status}</p>}
+        {d.problem && <p className="px-3 pb-2 text-warning type-label">{d.problem}</p>}
+        {status && <p className="px-3 pb-2 text-muted-foreground type-label">{status}</p>}
 
         {k && k.fields.length > 0 && (
           <div className="grid grid-cols-[7rem_1fr] items-center gap-x-2 gap-y-1.5 border-t px-3 py-2.5">
@@ -253,7 +256,7 @@ export function Detail({
               />
             ) : (
               <div
-                className={`cursor-text rounded-sm text-sm wrap-anywhere hover:bg-accent ${d.sections[sec] ? "" : "text-muted-foreground"}`}
+                className={`cursor-text rounded-sm type-body wrap-anywhere hover:bg-accent ${d.sections[sec] ? "" : "text-muted-foreground"}`}
                 data-section={sec}
                 onClick={(e) => {
                   // Selecting a passage (to suggest a change to it) is not a click to edit, nor is following a link.
@@ -317,8 +320,8 @@ export function Detail({
         >
           {showRevs && <Revisions w={w} ws={ws} d={d} />}
         </Sec>
-      </ScrollArea>
-    </aside>
+      </SidebarBody>
+    </Sidebar>
   )
 }
 
@@ -430,7 +433,7 @@ function FieldRow({
   }
   return (
     <>
-      <span className="truncate text-muted-foreground text-xs">{name}</span>
+      <span className="truncate text-muted-foreground type-label">{name}</span>
       <div className="min-w-0">{input}</div>
     </>
   )
@@ -479,8 +482,8 @@ function Revisions({ w, ws, d }: { w: WorkClient; ws: string; d: WorkDetail }) {
       .then((r) => setBefore({ title: r.title, stage: r.stage, sections: r.sections ?? {} }))
       .catch((e) => setError(message(e)))
   }, [w, ws, name, from])
-  if (error) return <p className="text-warning text-xs">{error}</p>
-  if (!revs) return <p className="text-muted-foreground text-xs">…</p>
+  if (error) return <p className="text-warning type-label">{error}</p>
+  if (!revs) return <p className="text-muted-foreground type-label">…</p>
   const norm = (h: string) => h.toLowerCase().replace(/[\s_-]/g, "")
   const sectionAt = (secs: Record<string, string>, h: string) =>
     Object.entries(secs).find(([k]) => norm(k) === norm(h))?.[1] ?? ""
@@ -505,18 +508,18 @@ function Revisions({ w, ws, d }: { w: WorkClient; ws: string; d: WorkDetail }) {
         ))}
       </div>
       {before && from != null && (
-        <div className="flex flex-col gap-2 text-sm">
-          <div className="text-muted-foreground text-xs">
+        <div className="flex flex-col gap-2 type-body">
+          <div className="text-muted-foreground type-label">
             Revision {from} → {d.rev}
             {before.title !== d.title ? ` · title was "${before.title}"` : ""}
             {before.stage !== d.stage ? ` · stage was ${before.stage || "—"}` : ""}
           </div>
           {changedSecs.length === 0 && (
-            <div className="text-muted-foreground text-xs">No section changed; only its details did.</div>
+            <div className="text-muted-foreground type-label">No section changed; only its details did.</div>
           )}
           {changedSecs.map((sec) => (
             <div key={sec} className="work-diff">
-              <b className="text-xs">{sec}</b>
+              <b className="type-label">{sec}</b>
               <div className="work-text">
                 {diffWords(sectionAt(before.sections, sec), d.sections[sec] ?? "").map((p, i) =>
                   p.op === "same" ? (
@@ -550,9 +553,9 @@ function MaterialList({ material, set }: { material: WorkMaterial[]; set: (m: Wo
   }
   return (
     <div className="flex flex-col gap-1.5">
-      {material.length === 0 && <div className="text-muted-foreground text-xs">Nothing attached.</div>}
+      {material.length === 0 && <div className="text-muted-foreground type-label">Nothing attached.</div>}
       {material.map((m, i) => (
-        <div key={m.ref} className="flex min-w-0 items-center gap-1.5 text-sm">
+        <div key={m.ref} className="flex min-w-0 items-center gap-1.5 type-body">
           <Ref text={m.ref} />
           <Caption
             value={m.caption ?? ""}
@@ -571,7 +574,8 @@ function MaterialList({ material, set }: { material: WorkMaterial[]; set: (m: Wo
       ))}
       <div className="flex items-center gap-1.5">
         <Input
-          className="h-7 flex-1"
+          controlSize="xs"
+          className="min-w-0 flex-1"
           value={ref}
           onChange={(e) => setRef(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && add()}
@@ -619,7 +623,9 @@ function PublicationLog({
   const blank = (): WorkPublished => ({ at: ymd(new Date()), where, url: "", note: "" })
   return (
     <div className="flex flex-col gap-1.5">
-      {log.length === 0 && editing === null && <div className="text-muted-foreground text-xs">Not published yet.</div>}
+      {log.length === 0 && editing === null && (
+        <div className="text-muted-foreground type-label">Not published yet.</div>
+      )}
       {log.map((p, i) =>
         editing === i ? (
           <PublicationForm
@@ -633,12 +639,12 @@ function PublicationLog({
           />
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: entries may repeat; the log's order is its identity
-          <div key={`${p.at}:${p.where}:${i}`} className="flex min-w-0 items-center gap-1.5 text-sm">
+          <div key={`${p.at}:${p.where}:${i}`} className="flex min-w-0 items-center gap-1.5 type-body">
             <Button variant="link" size="xs" onClick={() => setEditing(i)} title="Change this entry">
               {p.at.slice(0, 10)} · {p.where}
             </Button>
             {p.url && <Ref text={p.url} />}
-            {p.note && <span className="truncate text-muted-foreground text-xs">{p.note}</span>}
+            {p.note && <span className="truncate text-muted-foreground type-label">{p.note}</span>}
             <Button
               variant="ghost"
               size="icon-xs"
@@ -768,15 +774,15 @@ function Links({
     (x) => !x.cut && x.id !== d.id && !d.links.some((l) => l.rel === rel && l.to === x.id),
   )
   return (
-    <div className="flex flex-col gap-1 text-sm">
+    <div className="flex flex-col gap-1 type-body">
       {d.parent && (
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="text-muted-foreground text-xs">in</span> {go(d.parent)}
+          <span className="text-muted-foreground type-label">in</span> {go(d.parent)}
         </div>
       )}
       {d.children.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-1.5">
-          <span className="text-muted-foreground text-xs">holds</span>
+          <span className="text-muted-foreground type-label">holds</span>
           {d.children.map((c) => (
             <span key={c}>{go(c)}</span>
           ))}
@@ -784,7 +790,7 @@ function Links({
       )}
       {d.links.map((l, i) => (
         <div key={`${l.rel}:${l.to}`} className="flex min-w-0 items-center gap-1.5">
-          <span className="text-muted-foreground text-xs">{l.rel}</span> {go(l.to)}
+          <span className="text-muted-foreground type-label">{l.rel}</span> {go(l.to)}
           <Button
             variant="ghost"
             size="icon-xs"
@@ -812,11 +818,11 @@ function Links({
       </div>
       {incoming.length > 0 && (
         <>
-          <div className="pt-1 text-muted-foreground text-xs">Pointing here</div>
+          <div className="pt-1 text-muted-foreground type-label">Pointing here</div>
           {incoming.map((x, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: one item may point here twice
             <div key={`${x.from}:${x.how}:${i}`} className="flex min-w-0 items-center gap-1.5">
-              {go(x.from)} <span className="text-muted-foreground text-xs">{x.how}</span>
+              {go(x.from)} <span className="text-muted-foreground type-label">{x.how}</span>
             </div>
           ))}
         </>
@@ -867,10 +873,10 @@ function TorqueRow({
   }, [w, ws, id, task])
   if (task)
     return (
-      <div className="flex flex-wrap items-center gap-1.5 text-sm">
-        <code className="text-xs">{task}</code>
+      <div className="flex flex-wrap items-center gap-1.5 type-body">
+        <code className="type-label">{task}</code>
         {st?.status && <Badge variant={st.status === "done" ? "secondary" : "outline"}>{label(st.status)}</Badge>}
-        {problem && <span className="text-muted-foreground text-xs">{problem}</span>}
+        {problem && <span className="text-muted-foreground type-label">{problem}</span>}
       </div>
     )
   return (
@@ -899,7 +905,7 @@ function TorqueRow({
       >
         <Icon name="send" /> Send to Torque
       </Button>
-      {problem && <span className="text-warning text-xs">{problem}</span>}
+      {problem && <span className="text-warning type-label">{problem}</span>}
     </div>
   )
 }

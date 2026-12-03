@@ -6,6 +6,7 @@
  */
 import { type DragEvent, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
+import { LaneTab, LaneTabs } from "@/components/ui/lane-tabs"
 import type { ViewArgs, WorkCard, WorkView } from "./api"
 import { Bar, ItemCard, KindChips, MakeMenu, Pick } from "./parts"
 import { DRAG_TYPE, label, message } from "./util"
@@ -18,6 +19,7 @@ export function Board({ w, ws, space, view, picked, pick, changed, setError }: V
   const shownKinds = view?.kinds.length ? view.kinds : kinds.map((k) => k.kind)
   // The board's own optimistic changes, until the next read-back shows them.
   const [moved, setMoved] = useState<Record<string, string>>({})
+  const [selectedColumn, setSelectedColumn] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
 
   const byKind = groupBy === "kind"
@@ -50,6 +52,8 @@ export function Board({ w, ws, space, view, picked, pick, changed, setError }: V
     byCol.set(col, [...(byCol.get(col) ?? []), c])
   }
   const shownCols = [...columns, ...(byCol.has(OTHER) ? [OTHER] : [])]
+
+  const activeColumn = selectedColumn !== null && shownCols.includes(selectedColumn) ? selectedColumn : shownCols[0]
 
   const saveView = async (set: Record<string, unknown>) => {
     try {
@@ -110,7 +114,7 @@ export function Board({ w, ws, space, view, picked, pick, changed, setError }: V
           : label(col)
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="@container/board flex min-h-0 flex-1 flex-col">
       <Bar>
         <KindChips kinds={kinds} shown={shownKinds} set={(k) => void saveView({ kinds: k })} />
         <span className="ml-auto" />
@@ -125,6 +129,27 @@ export function Board({ w, ws, space, view, picked, pick, changed, setError }: V
           ]}
         />
       </Bar>
+      {shownCols.length > 1 && (
+        <div className="shrink-0 overflow-x-auto @4xl/board:hidden">
+          <LaneTabs label="Work stages" className="auto-cols-[minmax(4rem,1fr)]">
+            {shownCols.map((col) => (
+              <LaneTab
+                key={col}
+                active={col === activeColumn}
+                count={byCol.get(col)?.length ?? 0}
+                onClick={() => setSelectedColumn(col)}
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setSelectedColumn(col)
+                }}
+                onDrop={(e) => void drop(e, col)}
+              >
+                {colTitle(col)}
+              </LaneTab>
+            ))}
+          </LaneTabs>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto p-2">
         {shownCols.map((col) => {
           const list = byCol.get(col) ?? []
@@ -132,7 +157,7 @@ export function Board({ w, ws, space, view, picked, pick, changed, setError }: V
             <section
               key={col}
               data-over={over === col}
-              className="work-drop flex w-64 shrink-0 flex-col gap-1.5 rounded-md bg-muted/40 p-1.5"
+              className={`work-drop w-full shrink-0 flex-col gap-2 @4xl/board:flex @4xl/board:w-64 ${col === activeColumn ? "flex" : "hidden"}`}
               onDragOver={(e) => {
                 e.preventDefault()
                 if (over !== col) setOver(col)
@@ -142,7 +167,7 @@ export function Board({ w, ws, space, view, picked, pick, changed, setError }: V
               }}
               onDrop={(e) => void drop(e, col)}
             >
-              <h3 className="flex items-center gap-1.5 px-1 font-medium text-sm">
+              <h3 className="flex items-center gap-1.5 px-1 font-medium type-body">
                 {colTitle(col)}
                 <Badge variant="secondary">{list.length}</Badge>
                 <span className="ml-auto" />

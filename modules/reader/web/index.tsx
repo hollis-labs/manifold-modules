@@ -18,11 +18,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { FootLine, FootLineActions } from "@/components/ui/foot-line"
 import { Input } from "@/components/ui/input"
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { Markdown } from "@/components/ui/markdown"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ViewHeader } from "@/components/ui/view-header"
 
 const URL_RE = /(https?:\/\/[^\s<>]+|www\.[^\s<>]+)/g
 
@@ -88,6 +90,7 @@ function Reader({ win, desk, api }: ViewProps) {
   const [entries, setEntries] = useState<Entry[]>([])
   const [show, setShow] = useState<Show>("unread")
   const [feed, setFeed] = useState(ALL)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [q, setQ] = useState("")
   const [open, setOpen] = useState<Entry | null>(null)
   const [more, setMore] = useState(false)
@@ -238,64 +241,85 @@ function Reader({ win, desk, api }: ViewProps) {
 
   return (
     <div className="@container flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-        <ToggleGroup
-          size="sm"
-          spacing={0}
-          value={[show]}
-          onValueChange={(v: string[]) => v[0] && setShow(v[0] as Show)}
-        >
-          <ToggleGroupItem value="unread">Unread{unread ? ` ${unread}` : ""}</ToggleGroupItem>
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="starred">Starred</ToggleGroupItem>
-        </ToggleGroup>
-        <Select
-          value={feed}
-          onValueChange={(v) => setFeed(String(v))}
-          items={[{ value: ALL, label: "Every feed" }, ...feeds.map((f) => ({ value: f.id, label: f.title }))]}
-        >
-          <SelectTrigger size="sm" aria-label="Feed" className="max-w-64">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>Every feed</SelectItem>
-            {feeds.map((f) => (
-              <SelectItem key={f.id} value={f.id}>
-                {f.folder ? `${f.folder} / ` : ""}
-                {f.title}
-                {f.unread ? ` (${f.unread})` : ""}
-                {f.error ? " ⚠" : ""}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Input
-          className="h-8 w-44"
-          placeholder="Search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          aria-label="Search the entries"
-        />
-        <div className="ml-auto flex flex-wrap items-center gap-1">
-          <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={refresh} title="Fetch now">
-            <Icon name="refresh-cw" />
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => void readAll()} title="Mark all read">
-            <Icon name="check-check" />
-          </Button>
-          {current && (
-            <Button size="sm" variant="ghost" onClick={() => void unfollow()} title="Stop following this feed">
-              <Icon name="trash" />
-            </Button>
-          )}
-          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-            <Icon name="plus" />
-            Feed
-          </Button>
+      <ViewHeader
+        compact
+        title="Reader"
+        summary={current?.title}
+        controlsAlign="start"
+        primaryAction={{ id: "add-feed", label: "Feed", icon: <Icon name="plus" />, onSelect: () => setAdding(true) }}
+        viewSwitch={
+          <ToggleGroup
+            size="sm"
+            spacing={0}
+            value={[show]}
+            onValueChange={(v: string[]) => v[0] && setShow(v[0] as Show)}
+          >
+            <ToggleGroupItem value="unread">Unread{unread ? ` ${unread}` : ""}</ToggleGroupItem>
+            <ToggleGroupItem value="all">All</ToggleGroupItem>
+            <ToggleGroupItem value="starred">Starred</ToggleGroupItem>
+          </ToggleGroup>
+        }
+        actions={[
+          {
+            id: "refresh",
+            label: "Fetch now",
+            icon: <Icon name="refresh-cw" />,
+            disabled: busy !== "",
+            onSelect: refresh,
+          },
+          { id: "read-all", label: "Mark all read", icon: <Icon name="check-check" />, onSelect: () => void readAll() },
+          ...(current
+            ? [
+                {
+                  id: "unfollow",
+                  label: "Stop following this feed",
+                  icon: <Icon name="trash" />,
+                  onSelect: () => void unfollow(),
+                },
+              ]
+            : []),
+        ]}
+      >
+        <Button size="sm" variant="outline" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
+          <Icon name="list-filter" /> Filters{feed !== ALL || q ? " · active" : ""}
+        </Button>
+      </ViewHeader>
+      {filtersOpen && (
+        <div className="flex flex-wrap gap-2 border-b border-border px-3 py-2">
+          <Select
+            value={feed}
+            onValueChange={(v) => setFeed(String(v))}
+            items={[{ value: ALL, label: "Every feed" }, ...feeds.map((f) => ({ value: f.id, label: f.title }))]}
+          >
+            <SelectTrigger size="sm" aria-label="Feed" className="max-w-64">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Every feed</SelectItem>
+              {feeds.map((f) => (
+                <SelectItem key={f.id} value={f.id}>
+                  {f.folder ? `${f.folder} / ` : ""}
+                  {f.title}
+                  {f.unread ? ` (${f.unread})` : ""}
+                  {f.error ? " ⚠" : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Input
+            controlSize="xs"
+            className="w-44 max-w-full"
+            placeholder="Search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            aria-label="Search the entries"
+          />
         </div>
-      </div>
+      )}
       {(error || current?.error) && (
-        <p className="border-b px-3 py-1 text-xs text-destructive">{error || `${current?.title}: ${current?.error}`}</p>
+        <p className="border-b px-3 py-1 type-label text-destructive">
+          {error || `${current?.title}: ${current?.error}`}
+        </p>
       )}
       <div className="flex min-h-0 flex-1">
         <div
@@ -320,7 +344,7 @@ function Reader({ win, desk, api }: ViewProps) {
                 <Item
                   key={e.id}
                   size="sm"
-                  variant={open?.id === e.id ? "muted" : "default"}
+                  selected={open?.id === e.id}
                   render={<a href={`#${e.id}`} />}
                   onClick={(ev) => {
                     ev.preventDefault()
@@ -333,7 +357,7 @@ function Reader({ win, desk, api }: ViewProps) {
                       <span className="line-clamp-2">{e.title || e.url}</span>
                       {e.starred && <Icon name="star" className="size-3 shrink-0 text-warning" />}
                     </ItemTitle>
-                    <ItemDescription className="truncate text-xs">
+                    <ItemDescription className="truncate">
                       {e.feed} · {ago(e.published)}
                     </ItemDescription>
                   </ItemContent>
@@ -355,65 +379,74 @@ function Reader({ win, desk, api }: ViewProps) {
           )}
         </div>
         {open && (
-          <article ref={pane} tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-auto outline-none">
-            <div className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-5">
-              <div className="flex flex-wrap items-center gap-1">
+          <article className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
+            <ViewHeader
+              compact
+              title={open.feed}
+              leading={
                 <Button size="sm" variant="ghost" onClick={() => setOpen(null)} title="Back to the list">
                   <Icon name="arrow-left" />
                   Back
                 </Button>
-                <div className="ml-auto flex items-center gap-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-pressed={open.starred}
-                    onClick={() => mark(open, { starred: !open.starred })}
-                    title="Star (s)"
-                  >
-                    <Icon name="star" className={open.starred ? "text-warning" : ""} />
-                    {open.starred ? "Starred" : "Star"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => mark(open, { read: !open.read })}
-                    title="Read or unread (m)"
-                  >
-                    <Icon name={open.read ? "mail" : "mail-open"} />
-                    {open.read ? "Mark unread" : "Mark read"}
-                  </Button>
-                  {open.url && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      nativeButton={false}
-                      render={<a href={open.url} target="_blank" rel="noopener noreferrer" />}
-                      title="The original (o)"
-                    >
-                      <Icon name="external-link" />
-                      Original
-                    </Button>
+              }
+            />
+            <div ref={pane} tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none">
+              <div className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-5">
+                <div className="flex flex-col gap-1">
+                  <h2 className="type-heading">{open.title || open.url}</h2>
+                  <p className="type-label text-muted-foreground">
+                    {open.feed}
+                    {open.author ? ` · ${open.author}` : ""} · {new Date(open.published).toLocaleString()}
+                  </p>
+                  {open.starred && (
+                    <div>
+                      <Badge variant="outline">starred</Badge>
+                    </div>
                   )}
                 </div>
-              </div>
-              <header className="flex flex-col gap-1">
-                <h2 className="text-xl font-semibold leading-snug">{open.title || open.url}</h2>
-                <p className="text-xs text-muted-foreground">
-                  {open.feed}
-                  {open.author ? ` · ${open.author}` : ""} · {new Date(open.published).toLocaleString()}
-                </p>
-                {open.starred && (
-                  <div>
-                    <Badge variant="outline">starred</Badge>
-                  </div>
+                {open.text ? (
+                  <Markdown size="document">{plainToMarkdown(open.text)}</Markdown>
+                ) : (
+                  <p className="text-muted-foreground">This entry has no text. The original has it.</p>
                 )}
-              </header>
-              {open.text ? (
-                <Markdown size="document">{plainToMarkdown(open.text)}</Markdown>
-              ) : (
-                <p className="text-muted-foreground">This entry has no text. The original has it.</p>
-              )}
+              </div>
             </div>
+            <FootLine variant="action-bar">
+              <FootLineActions>
+                {" "}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={open.starred}
+                  onClick={() => mark(open, { starred: !open.starred })}
+                  title="Star (s)"
+                >
+                  <Icon name="star" className={open.starred ? "text-warning" : ""} />
+                  {open.starred ? "Starred" : "Star"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => mark(open, { read: !open.read })}
+                  title="Read or unread (m)"
+                >
+                  <Icon name={open.read ? "mail" : "mail-open"} />
+                  {open.read ? "Mark unread" : "Mark read"}
+                </Button>
+                {open.url && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    nativeButton={false}
+                    render={<a href={open.url} target="_blank" rel="noopener noreferrer" />}
+                    title="The original (o)"
+                  >
+                    <Icon name="external-link" />
+                    Original
+                  </Button>
+                )}
+              </FootLineActions>
+            </FootLine>
           </article>
         )}
       </div>
@@ -478,7 +511,7 @@ function AddFeed({
           onChange={(e) => setFolder(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
         />
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        {error && <p className="type-label text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             Cancel

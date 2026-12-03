@@ -365,7 +365,7 @@ export function Canvas({ w, ws, space, view, picked, pick, changed, setError }: 
                     />
                   ) : (
                     <div
-                      className={`min-h-12 p-2 text-sm wrap-anywhere ${n.text ? "" : "text-muted-foreground"}`}
+                      className={`min-h-12 p-2 type-body wrap-anywhere ${n.text ? "" : "text-muted-foreground"}`}
                       onPointerDown={(e) => e.stopPropagation()}
                       onDoubleClick={() => setEditNote(n.id)}
                       title="Double-click to write"
@@ -390,7 +390,7 @@ export function Canvas({ w, ws, space, view, picked, pick, changed, setError }: 
                   onPointerDown={(e) => e.stopPropagation()}
                 >
                   <header
-                    className="flex cursor-move items-center gap-1.5 text-sm"
+                    className="flex cursor-move items-center gap-1.5 type-body"
                     onPointerDown={(e) => grab(e, { type: "stack", id: st.id })}
                   >
                     {editStack === st.id ? (
@@ -453,7 +453,7 @@ export function Canvas({ w, ws, space, view, picked, pick, changed, setError }: 
                   />
                   <div className="flex flex-col gap-1">
                     {cards.length === 0 && (
-                      <p className="py-2 text-center text-muted-foreground text-xs">Drop cards here</p>
+                      <p className="py-2 text-center text-muted-foreground type-label">Drop cards here</p>
                     )}
                     {cards.map((c) => (
                       <div
@@ -508,10 +508,12 @@ export function Canvas({ w, ws, space, view, picked, pick, changed, setError }: 
           ref={tray}
           className={`flex w-56 shrink-0 flex-col gap-1 overflow-y-auto border-l p-2 ${cardDragging ? "bg-accent/40" : ""}`}
         >
-          <h3 className="flex items-center gap-1.5 font-medium text-sm">
+          <h3 className="flex items-center gap-1.5 font-medium type-body">
             Not on the canvas <Badge variant="secondary">{trayCards.length}</Badge>
           </h3>
-          {trayCards.length === 0 && <p className="text-muted-foreground text-xs">Drop a card here to take it off.</p>}
+          {trayCards.length === 0 && (
+            <p className="text-muted-foreground type-label">Drop a card here to take it off.</p>
+          )}
           {trayCards.map((c) => (
             <Chip
               key={c.id}

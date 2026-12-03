@@ -268,36 +268,9 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
 
         {/* Endpoint Source Provenance Badges */}
         <div className="flex flex-wrap items-center gap-1.5 type-meta">
-          <Badge
-            variant="outline"
-            className={
-              data.series_source === "live"
-                ? "border-success/40 bg-success/10 text-success"
-                : "border-chart-2/40 bg-chart-2/10 text-chart-2"
-            }
-          >
-            /v1/series: {data.series_source}
-          </Badge>
-          <Badge
-            variant="outline"
-            className={
-              data.periods_source === "live"
-                ? "border-success/40 bg-success/10 text-success"
-                : "border-chart-2/40 bg-chart-2/10 text-chart-2"
-            }
-          >
-            /v1/periods: {data.periods_source}
-          </Badge>
-          <Badge
-            variant="outline"
-            className={
-              data.spend_source === "live"
-                ? "border-success/40 bg-success/10 text-success"
-                : "border-chart-2/40 bg-chart-2/10 text-chart-2"
-            }
-          >
-            /v1/spend: {data.spend_source}
-          </Badge>
+          <Badge variant="outline">/v1/series: {data.series_source}</Badge>
+          <Badge variant="outline">/v1/periods: {data.periods_source}</Badge>
+          <Badge variant="outline">/v1/spend: {data.spend_source}</Badge>
         </div>
       </div>
 
@@ -411,7 +384,7 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-1.5">
           <div className="flex items-center gap-2">
-            <Icon name="activity" size={14} className="text-chart-2" />
+            <Icon name="activity" size={14} className="text-muted-foreground" />
             <h3 className="type-title uppercase tracking-wider text-foreground">
               Spend Breakdown Split Strictly by Cost Kind
             </h3>
@@ -493,7 +466,7 @@ export function UsageTrendsView({ data }: { data: UsageTrendsPayload }) {
         <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
             <div className="flex items-center gap-2">
-              <Icon name="wallet" size={14} className="text-chart-2" />
+              <Icon name="wallet" size={14} className="text-muted-foreground" />
               <h3 className="type-title uppercase tracking-wider text-foreground">
                 Prepaid &amp; Credit Balance Burn-Down ({balanceSeries.length})
               </h3>

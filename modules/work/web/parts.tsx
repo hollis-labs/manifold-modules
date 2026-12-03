@@ -2,6 +2,7 @@
 import { Icon } from "@hollis-labs/surface-page/sdk"
 import type { ReactNode } from "react"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -159,10 +160,11 @@ export function ItemCard({
 }) {
   const date = card.fields.publish_on ?? card.fields.due
   return (
-    <div
-      data-work-color={kind?.color}
-      data-picked={picked}
-      className="work-card group flex cursor-pointer flex-col gap-1 rounded-md border bg-card px-2 py-1.5 text-sm hover:bg-accent"
+    <Card
+      size="sm"
+      interactive
+      selected={picked}
+      className="group cursor-pointer"
       draggable={draggable}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_TYPE, card.id)
@@ -177,55 +179,57 @@ export function ItemCard({
       }}
       title={`${kind?.label ?? card.kind} ${card.id} (⌘-click to open in new window)`}
     >
-      <span className="flex min-w-0 items-center gap-1.5 font-medium">
-        <KindIcon kind={kind} />
-        <span className="truncate">{card.title || "Untitled"}</span>
-        {card.signed && (
-          <Icon
-            name="badge-check"
-            size={12}
-            className={card.stale_sign ? "shrink-0 text-warning" : "shrink-0 text-success"}
-            aria-label={card.stale_sign ? "Signed off; changed since" : "Signed off"}
-          />
-        )}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-          title="Open in new window"
-          aria-label={`Open ${card.title || "Untitled"} in new window`}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation()
-            pick(card.id, true)
-          }}
-        >
-          <Icon name="external-link" />
-        </Button>
-      </span>
-      {!compact &&
-        (card.problem ? (
-          <span className="text-warning text-xs">{card.problem}</span>
-        ) : (
-          card.excerpt && (
-            <Markdown className="line-clamp-2 text-muted-foreground text-xs" components={excerptParts}>
-              {card.excerpt}
-            </Markdown>
-          )
-        ))}
-      {!compact && (
-        <span className="text-muted-foreground text-xs">
-          {meta ?? (
-            <>
-              {date ? `${String(date)} · ` : ""}
-              {card.words > 0 ? `${card.words} words · ` : ""}
-              {card.children.length > 0 ? `${card.children.length} inside · ` : ""}
-              {ago(card.updated)}
-            </>
+      <CardContent className="flex flex-col gap-1">
+        <span className="flex min-w-0 items-center gap-1.5 font-medium">
+          <KindIcon kind={kind} />
+          <span className="truncate">{card.title || "Untitled"}</span>
+          {card.signed && (
+            <Icon
+              name="badge-check"
+              size={12}
+              className={card.stale_sign ? "shrink-0 text-warning" : "shrink-0 text-success"}
+              aria-label={card.stale_sign ? "Signed off; changed since" : "Signed off"}
+            />
           )}
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+            title="Open in new window"
+            aria-label={`Open ${card.title || "Untitled"} in new window`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              pick(card.id, true)
+            }}
+          >
+            <Icon name="external-link" />
+          </Button>
         </span>
-      )}
-    </div>
+        {!compact &&
+          (card.problem ? (
+            <span className="text-warning type-label">{card.problem}</span>
+          ) : (
+            card.excerpt && (
+              <Markdown className="line-clamp-2 text-muted-foreground" components={excerptParts}>
+                {card.excerpt}
+              </Markdown>
+            )
+          ))}
+        {!compact && (
+          <span className="text-muted-foreground type-label">
+            {meta ?? (
+              <>
+                {date ? `${String(date)} · ` : ""}
+                {card.words > 0 ? `${card.words} words · ` : ""}
+                {card.children.length > 0 ? `${card.children.length} inside · ` : ""}
+                {ago(card.updated)}
+              </>
+            )}
+          </span>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -238,7 +242,7 @@ export function Bar({ children }: { children: ReactNode }) {
 export function Sec({ title, children, actions }: { title: ReactNode; children: ReactNode; actions?: ReactNode }) {
   return (
     <section className="flex flex-col gap-1.5 border-t px-3 py-2.5">
-      <h4 className="flex items-center gap-1.5 font-medium text-muted-foreground text-xs uppercase tracking-wide">
+      <h4 className="flex items-center gap-1.5 font-medium text-muted-foreground type-label uppercase tracking-wide">
         {title}
         {actions && <span className="ml-auto flex items-center gap-1 normal-case tracking-normal">{actions}</span>}
       </h4>

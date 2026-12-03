@@ -154,7 +154,7 @@ export function Outline({ w, ws, space, view, picked, pick, changed, setError }:
     return (
       <li key={c.id}>
         <div
-          className="work-orow work-card flex items-center gap-1.5 rounded-sm py-0.5 pr-1 text-sm hover:bg-accent"
+          className="work-orow work-card flex items-center gap-1.5 rounded-sm py-0.5 pr-1 type-body hover:bg-accent"
           data-picked={picked === c.id}
           data-over={over?.id === c.id ? over.zone : undefined}
           data-work-color={k?.color}
@@ -208,7 +208,7 @@ export function Outline({ w, ws, space, view, picked, pick, changed, setError }:
           </span>
           {c.stage && <Badge variant="outline">{label(c.stage)}</Badge>}
           <span
-            className="w-14 text-right text-muted-foreground text-xs tabular-nums"
+            className="w-14 text-right text-muted-foreground type-label tabular-nums"
             title="Words, with what it holds"
           >
             {node.words > 0 ? node.words.toLocaleString() : ""}
@@ -243,7 +243,7 @@ export function Outline({ w, ws, space, view, picked, pick, changed, setError }:
             changed()
           }}
         />
-        <span className="ml-auto text-muted-foreground text-xs">{total.toLocaleString()} words</span>
+        <span className="ml-auto text-muted-foreground type-label">{total.toLocaleString()} words</span>
         <MakeMenu kinds={topKinds} make={(kind) => void make(kind, "")} label="New" title="New at the top level" />
       </Bar>
       <div className="min-h-0 flex-1 overflow-auto p-2">
@@ -257,7 +257,7 @@ export function Outline({ w, ws, space, view, picked, pick, changed, setError }:
         )}
         <ul>{roots.map((r) => row(r, 0, roots))}</ul>
         <div
-          className="work-drop mt-1 flex h-8 items-center justify-center rounded-sm text-muted-foreground text-xs"
+          className="work-drop mt-1 flex h-8 items-center justify-center rounded-sm text-muted-foreground type-label"
           data-over={over?.id === TAIL}
           onDragOver={(e) => {
             if (!dragging) return

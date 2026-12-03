@@ -64,13 +64,15 @@ import {
   Conversation,
   ConversationContent,
   ConversationEmptyState,
+  ConversationLane,
+  ConversationLayout,
   ConversationScrollButton,
   ConversationViewport,
 } from "@/components/ui/conversation"
 import { FootLine, FootLineActions, FootLineCounts } from "@/components/ui/foot-line"
 import { IconButton } from "@/components/ui/icon-button"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
-import { Item } from "@/components/ui/item"
+import { NavigationBranch, NavigationRow } from "@/components/ui/item"
 import { Kbd } from "@/components/ui/kbd"
 import { MessageNotice } from "@/components/ui/message"
 import { MetaLine } from "@/components/ui/meta-line"
@@ -108,7 +110,7 @@ import {
 import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
 import { seatApprovalRequests } from "./requests"
 import { movePin, orderRoster, parsePins } from "./roster"
-import { rosterStartWidth } from "./roster-split"
+import { ROSTER_MAX, ROSTER_MIN } from "./roster-split"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
 
 type State = "stopped" | "starting" | "idle" | "running" | "stalled" | "waiting" | "crashed"
@@ -472,7 +474,9 @@ function ChatView({ win, desk, api }: ViewProps) {
   const [details, setDetails] = useState<Seat | null>(null)
   // Read once: the panel takes its width when it mounts, and the owner's drag keeps it from then on.
   const savedRosterWidth = useSetting<number>("chat.roster_width")
-  const [rosterWidth] = useState(() => rosterStartWidth(savedRosterWidth))
+  const [rosterWidth] = useState(() =>
+    savedRosterWidth && savedRosterWidth >= ROSTER_MIN ? Math.min(savedRosterWidth, ROSTER_MAX) : undefined,
+  )
   const pins = parsePins(useSetting<string>("chat.pinned_seats"))
   const recentMin = useSetting<number>("chat.recent_minutes") ?? 15
   const now = Date.now()
@@ -689,7 +693,7 @@ function ChatView({ win, desk, api }: ViewProps) {
         {hierarchy ? (
           <>
             {hierarchy.groups.map((agency) => (
-              <div key={agency.id} data-slot="roster-agency" className="flex flex-col">
+              <SidebarGroup key={agency.id} data-slot="roster-agency">
                 {agency.showHeader && (
                   <div className="flex min-h-6 items-center justify-between gap-2 px-1.5">
                     <span className="min-w-0 flex-1 truncate type-chrome text-foreground">{agency.name}</span>
@@ -735,7 +739,7 @@ function ChatView({ win, desk, api }: ViewProps) {
                     </SidebarGroup>
                   )
                 })}
-              </div>
+              </SidebarGroup>
             ))}
             {hierarchy.leftover.length > 0 && (
               <SidebarGroup>
@@ -825,7 +829,6 @@ function ChatView({ win, desk, api }: ViewProps) {
           scopeNote={org.outside(seat.seat)}
           attentionCount={waitingCount}
           showAttentionCount={slim || !rosterOpen}
-          narrow={slim}
         />
       ) : (
         <div className="flex h-full min-h-0 flex-col">
@@ -865,15 +868,6 @@ function ChatView({ win, desk, api }: ViewProps) {
     </div>
   )
 }
-
-// One row shape for a seat and for a session: a 16px lead (the state, or the seat's icon), the
-// name, and on the right when it last said something. The row's actions take the time's place
-// while the pointer or the keyboard is in the row, so nothing moves.
-const rowBase = "flex-nowrap"
-const rowTime =
-  "pointer-events-none absolute right-2.5 type-label group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:opacity-0"
-const rowActs =
-  "absolute right-1 flex items-center opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-popup-open]]:opacity-100"
 
 const statePriority: State[] = ["running", "waiting", "crashed", "stalled", "starting", "idle", "stopped"]
 
@@ -986,73 +980,56 @@ function SeatRow({
           />
         </div>
       ) : (
-        <div className="group/row relative flex items-center">
-          <Item
-            as="button"
-            size="dense"
-            type="button"
-            disabled={busy}
-            selected={active}
-            aria-current={active}
-            onClick={() => {
-              if (busy) return
-              if (seat.error) onDetails()
-              else openSeat()
-            }}
-            className={`${rowBase} ${exceptionState ? "items-start py-1" : ""} ${continuity ? "pr-11" : "pr-14"}`}
-            title={seat.error || seat.summary}
-          >
-            <span className={`grid size-4 shrink-0 place-items-center ${exceptionState ? "mt-0.5" : ""}`}>{lead}</span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex min-w-0 items-baseline gap-1.5">
-                <span className="min-w-0 truncate">{seat.name}</span>
-                {tag && <span className="shrink-0 type-label text-muted-foreground">{tag.toLowerCase()}</span>}
-              </span>
-              {exceptionState && (
-                <span className="line-clamp-2 type-label text-muted-foreground">
-                  <span className={stateTextTone[exceptionState]}>{exceptionLabel}</span>
-                  {exceptionReason ? ` · ${exceptionReason}` : ""}
-                </span>
+        <NavigationRow
+          lead={lead}
+          disabled={busy}
+          selected={active}
+          title={seat.error || seat.summary}
+          onClick={() => (seat.error ? onDetails() : openSeat())}
+          meta={rowAge && <span className={recent ? "text-foreground" : undefined}>{rowAge}</span>}
+          detail={
+            exceptionState && (
+              <>
+                <span className={stateTextTone[exceptionState]}>{exceptionLabel}</span>
+                {exceptionReason && ` · ${exceptionReason}`}
+              </>
+            )
+          }
+          actions={
+            <>
+              {canAdd && (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  type="button"
+                  disabled={busy}
+                  className="size-6 text-muted-foreground"
+                  title={`New session with ${seat.name}`}
+                  aria-label={`New session with ${seat.name}`}
+                  onClick={() => onOpen(seat.seat)}
+                >
+                  {busy ? <Spinner className="size-3" /> : <Icon name="plus" size={13} />}
+                </Button>
               )}
-            </span>
-          </Item>
-          {rowAge && (
-            <span
-              className={`${rowTime} tabular-nums ${exceptionState ? "top-1.5" : ""} ${recent ? "text-foreground" : "text-muted-foreground"}`}
-            >
-              {rowAge}
-            </span>
-          )}
-          <div className={`${rowActs} ${exceptionState ? "top-1" : ""}`}>
-            {canAdd && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                type="button"
-                disabled={busy}
-                className="size-6 text-muted-foreground"
-                title={`New session with ${seat.name}`}
-                aria-label={`New session with ${seat.name}`}
-                onClick={() => onOpen(seat.seat)}
-              >
-                {busy ? <Spinner className="size-3" /> : <Icon name="plus" size={13} />}
-              </Button>
-            )}
-            <SeatMenu
-              seat={seat}
-              pinned={pinned}
-              hidden={hidden}
-              onPin={() => onPin(seat.seat)}
-              onHide={onHide}
-              onDetails={onDetails}
-              onRename={() => setRenamingSeat(true)}
-            />
-          </div>
-        </div>
+              <SeatMenu
+                seat={seat}
+                pinned={pinned}
+                hidden={hidden}
+                onPin={() => onPin(seat.seat)}
+                onHide={onHide}
+                onDetails={onDetails}
+                onRename={() => setRenamingSeat(true)}
+              />
+            </>
+          }
+        >
+          <span className="min-w-0 truncate">{seat.name}</span>
+          {tag && <span className="shrink-0 type-label text-muted-foreground">{tag.toLowerCase()}</span>}
+        </NavigationRow>
       )}
       {!continuity && seat.sessions.length > 0 && (
         // The sessions hang from a guide line under the seat's state dot (01-agent-chat).
-        <div className="mb-0.5 ml-3 flex flex-col gap-0.5 border-l border-border-raised pl-2">
+        <NavigationBranch>
           {seat.sessions.map((s) => {
             const age = since(s.last_event_at, now)
             return renaming === s.id ? (
@@ -1064,32 +1041,29 @@ function SeatRow({
                 />
               </div>
             ) : (
-              <div key={s.id} className="group/row relative flex items-center">
-                <Item
-                  as="button"
-                  size="dense"
-                  type="button"
-                  selected={s.id === selected}
-                  aria-current={s.id === selected}
-                  onClick={() => onSelect(s.id)}
-                  onDoubleClick={() => setRenaming(s.id)}
-                  className={`${rowBase} pr-24`}
-                >
-                  <span className={`min-w-0 flex-1 truncate ${s.title ? "" : "text-muted-foreground"}`}>
-                    {s.title || "Untitled session"}
-                  </span>
-                </Item>
-                <span className={`${rowTime} inline-flex items-center gap-1 text-muted-foreground tabular-nums`}>
-                  {s.state === "running" && <Badge bare size="xs" tone="info" aria-hidden="true" />}
-                  <span>{age ? `${s.state} · ${age}` : "new"}</span>
-                </span>
-                <div className={rowActs}>
+              <NavigationRow
+                key={s.id}
+                secondary
+                selected={s.id === selected}
+                onClick={() => onSelect(s.id)}
+                onDoubleClick={() => setRenaming(s.id)}
+                meta={
+                  <>
+                    {s.state === "running" && <Badge bare size="xs" tone="info" aria-hidden="true" />}
+                    <span>{age ? `${s.state} · ${age}` : "new"}</span>
+                  </>
+                }
+                actions={
                   <SessionMenu canArchive onRename={() => setRenaming(s.id)} onArchive={() => void archive(s.id)} />
-                </div>
-              </div>
+                }
+              >
+                <span className={`min-w-0 flex-1 truncate ${s.title ? "" : "text-muted-foreground"}`}>
+                  {s.title || "Untitled session"}
+                </span>
+              </NavigationRow>
             )
           })}
-        </div>
+        </NavigationBranch>
       )}
     </div>
   )
@@ -1107,7 +1081,6 @@ function SessionPane({
   scopeNote,
   attentionCount = 0,
   showAttentionCount = false,
-  narrow = false,
 }: {
   store: ConversationStore
   queue: SessionQueue
@@ -1121,7 +1094,6 @@ function SessionPane({
   scopeNote?: string
   attentionCount?: number
   showAttentionCount?: boolean
-  narrow?: boolean
 }) {
   const [searching, setSearching] = useState(false)
   const [activityOpen, setActivityOpen] = useState(false)
@@ -1243,7 +1215,7 @@ function SessionPane({
           summary={
             <span className="inline-flex min-w-0 max-w-full items-center gap-2">
               {titled && (
-                <span className="min-w-0 truncate" title={session.title || "Untitled session"}>
+                <span className="min-w-0 truncate type-body" title={session.title || "Untitled session"}>
                   {session.title || "Untitled session"}
                 </span>
               )}
@@ -1332,36 +1304,38 @@ function SessionPane({
         </div>
       )}
       {store && searching && <SearchBar store={store} onJump={setFocus} onClose={() => setSearching(false)} />}
-      <OverlayRegion className="relative flex min-h-0 flex-1 flex-col">
-        {store && (
-          <Thread store={store} session={session.id} seatName={seat.name} focus={focus} activityOpen={activityOpen} />
-        )}
-        {store && <ActivityOverlay store={store} open={activityOpen} onOpenChange={setActivityOpen} narrow={narrow} />}
-      </OverlayRegion>
-      {store && (
-        <ActivityLine
-          store={store}
-          open={activityOpen}
-          onOpenChange={setActivityOpen}
-          onStop={store.stop}
-          contextChips={contextChips}
-          onRemoveContext={removeContext}
-          onDragOver={handleCiteDragOver}
-          onDrop={handleCiteDrop}
-        />
-      )}
-      {store && (
-        <Composer
-          store={store}
-          queue={queue}
-          session={session.id}
-          seatName={seat.name}
-          contextChips={contextChips}
-          onClearContext={clearContext}
-          onDragOver={handleCiteDragOver}
-          onDrop={handleCiteDrop}
-        />
-      )}
+      <ConversationLayout>
+        <OverlayRegion className="relative flex min-h-0 flex-1 flex-col">
+          {store && <Thread store={store} session={session.id} seatName={seat.name} focus={focus} />}
+          {store && <ActivityOverlay store={store} open={activityOpen} onOpenChange={setActivityOpen} />}
+        </OverlayRegion>
+        <ConversationLane>
+          {store && (
+            <ActivityLine
+              store={store}
+              open={activityOpen}
+              onOpenChange={setActivityOpen}
+              onStop={store.stop}
+              contextChips={contextChips}
+              onRemoveContext={removeContext}
+              onDragOver={handleCiteDragOver}
+              onDrop={handleCiteDrop}
+            />
+          )}
+          {store && (
+            <Composer
+              store={store}
+              queue={queue}
+              session={session.id}
+              seatName={seat.name}
+              contextChips={contextChips}
+              onClearContext={clearContext}
+              onDragOver={handleCiteDragOver}
+              onDrop={handleCiteDrop}
+            />
+          )}
+        </ConversationLane>
+      </ConversationLayout>
     </div>
   )
 }
@@ -1371,13 +1345,11 @@ const Thread = memo(function Thread({
   session,
   seatName,
   focus,
-  activityOpen = false,
 }: {
   store: ConversationStore
   session: string
   seatName: string
   focus: string
-  activityOpen?: boolean
 }) {
   const ids = useChatIds(store)
   const error = useChat(store, (s) => s.error)
@@ -1427,57 +1399,56 @@ const Thread = memo(function Thread({
     <Conversation className="min-h-0 flex-1">
       <ConversationViewport ref={viewportRef}>
         {/* Full-width column (G6): prose keeps readable measure, code wells and stubs use full width. */}
-        <ConversationContent ref={contentRef} className="mt-auto w-full gap-3 px-6 pt-3 pb-2">
-          <div
-            data-slot="chat-stream-column"
-            className={
-              activityOpen
-                ? "flex w-full min-w-0 flex-col gap-3 pb-100 @[480px]/chat:pb-0 @[880px]/chat:pr-[412px]"
-                : "flex w-full min-w-0 flex-col gap-3"
-            }
-          >
-            {!loaded && (
-              <div className="grid flex-1 place-items-center py-16">
-                <Spinner />
-              </div>
-            )}
-            <div ref={top} />
-            {more && (
-              <div className="flex justify-center">
-                <Button size="xs" variant="ghost" disabled={loadingOlder} onClick={() => void older()}>
-                  {loadingOlder ? <Spinner className="size-3" /> : <Icon name="chevrons-up" size={12} />} Older messages
-                </Button>
-              </div>
-            )}
-            {loaded && ids.length === 0 && (
-              <ConversationEmptyState
-                icon={<Icon name="message-circle" size={24} />}
-                title="Say hello"
-                description="The seat's agent answers here."
-              />
-            )}
-            {ids.map((id, idx) => (
-              <Row
-                key={id}
-                store={store}
-                id={id}
-                session={session}
-                seatName={seatName}
-                isLatest={idx === ids.length - 1}
-                onSendReply={(text) => void store.send(text)}
-              />
-            ))}
-            {error && (
-              <MessageNotice tone="error">
-                {error}
-                {/Take over/.test(error) && (
-                  <Button size="xs" variant="outline" className="ml-2" onClick={() => void store.takeover()}>
-                    Take over
+        <ConversationContent ref={contentRef} className="w-full p-0">
+          <ConversationLane>
+            <div
+              data-slot="chat-stream-column"
+              className="relative flex w-full min-w-0 flex-col gap-conversation-turn pt-3 pb-2"
+            >
+              {!loaded && (
+                <div className="grid flex-1 place-items-center py-16">
+                  <Spinner />
+                </div>
+              )}
+              <div ref={top} className="absolute top-0" />
+              {more && (
+                <div className="flex justify-center">
+                  <Button size="xs" variant="ghost" disabled={loadingOlder} onClick={() => void older()}>
+                    {loadingOlder ? <Spinner className="size-3" /> : <Icon name="chevrons-up" size={12} />} Older
+                    messages
                   </Button>
-                )}
-              </MessageNotice>
-            )}
-          </div>
+                </div>
+              )}
+              {loaded && ids.length === 0 && (
+                <ConversationEmptyState
+                  icon={<Icon name="message-circle" size={24} />}
+                  title="Say hello"
+                  description="The seat's agent answers here."
+                />
+              )}
+              {ids.map((id, idx) => (
+                <Row
+                  key={id}
+                  store={store}
+                  id={id}
+                  session={session}
+                  seatName={seatName}
+                  isLatest={idx === ids.length - 1}
+                  onSendReply={(text) => void store.send(text)}
+                />
+              ))}
+              {error && (
+                <MessageNotice tone="error">
+                  {error}
+                  {/Take over/.test(error) && (
+                    <Button size="xs" variant="outline" className="ml-2" onClick={() => void store.takeover()}>
+                      Take over
+                    </Button>
+                  )}
+                </MessageNotice>
+              )}
+            </div>
+          </ConversationLane>
         </ConversationContent>
       </ConversationViewport>
       {!atBottom && <ConversationScrollButton onClick={scrollToBottom} />}
@@ -1526,7 +1497,7 @@ const Row = memo(function Row({
       data-item={id}
       data-row={side}
       data-turn-start={started ? "" : undefined}
-      className="group/msg relative rounded data-[row=user]:mt-4 data-[row=user]:first:mt-0 data-turn-start:mt-4 data-turn-start:first:mt-0 [[data-row=agent]+&:not([data-turn-start])_[data-slot=message-head]]:hidden data-[row=note]:px-0.5"
+      className="group/msg relative rounded [[data-row=agent]+&:not([data-turn-start])_[data-slot=message-head]]:hidden data-[row=note]:px-0.5"
     >
       {started && (
         <div data-slot="turn-started-by">
@@ -1849,7 +1820,7 @@ function Composer({
   return (
     // A reference dragged from anywhere on the desk attaches as a context chip above the composer.
     // Dock sits in the same column as the stream with no separate frame (01-agent-chat).
-    <div className="shrink-0 px-6 pt-1.5 pb-3" onDragOver={onDragOver} onDrop={onDrop}>
+    <div className="shrink-0 pt-1.5 pb-3" onDragOver={onDragOver} onDrop={onDrop}>
       <div className="@container/composer flex w-full flex-col gap-2">
         {background && background.length > 0 && <BackgroundLine tasks={background} />}
         {waitingPiece && (

@@ -392,7 +392,7 @@ export function Flow({ w, ws, space, view, picked, pick, changed, setError }: Vi
         <KindChips kinds={space.kinds} shown={shownKinds} set={(k) => void saveView({ kinds: k })} />
       </Bar>
       <Bar>
-        <span className="text-muted-foreground text-xs">Edges</span>
+        <span className="text-muted-foreground type-label">Edges</span>
         {RELS.map((r) => {
           const on = rels.includes(r.rel)
           return (
@@ -419,7 +419,7 @@ export function Flow({ w, ws, space, view, picked, pick, changed, setError }: Vi
         >
           unlinked ({unlinked})
         </Toggle>
-        <span className="ml-auto text-muted-foreground text-xs">New links</span>
+        <span className="ml-auto text-muted-foreground type-label">New links</span>
         <Pick
           label="Relation for new links"
           value={newRel}
@@ -485,7 +485,7 @@ export function Flow({ w, ws, space, view, picked, pick, changed, setError }: Vi
                   rx={8}
                   className="fill-muted/40 stroke-border"
                 />
-                <text x={b.x1 - LANE_PAD + 8} y={b.y1 - LANE_PAD * 2 + 15} className="fill-muted-foreground text-xs">
+                <text x={b.x1 - LANE_PAD + 8} y={b.y1 - LANE_PAD * 2 + 15} className="fill-muted-foreground type-label">
                   {clip(groupLabel(g), 40)}
                 </text>
               </g>
@@ -524,13 +524,11 @@ export function Flow({ w, ws, space, view, picked, pick, changed, setError }: Vi
                     className={on ? "fill-card stroke-ring" : "fill-card stroke-border"}
                     strokeWidth={on ? 2 : 1}
                   />
-                  <g data-work-color={k?.color}>
-                    <rect width={4} height={H} rx={2} style={{ fill: "var(--work-color, var(--border))" }} />
-                  </g>
-                  <text x={14} y={22} className="fill-foreground text-sm">
+
+                  <text x={14} y={22} className="fill-foreground type-body">
                     {clip(n.card.title || "Untitled", 24)}
                   </text>
-                  <text x={14} y={40} className="fill-muted-foreground text-xs">
+                  <text x={14} y={40} className="fill-muted-foreground type-label">
                     {clip(sub, 30)}
                   </text>
                   {on && (
@@ -567,17 +565,17 @@ export function Flow({ w, ws, space, view, picked, pick, changed, setError }: Vi
           </g>
         </svg>
         {!nodes.length && (
-          <p className="absolute inset-x-0 top-8 text-center text-muted-foreground text-sm">
+          <p className="absolute inset-x-0 top-8 text-center text-muted-foreground type-body">
             Nothing to draw: choose kinds above, or show the unlinked items.
           </p>
         )}
         {nodes.length > 0 && !edges.length && (
-          <p className="absolute inset-x-0 bottom-3 text-center text-muted-foreground text-xs">
+          <p className="absolute inset-x-0 bottom-3 text-center text-muted-foreground type-label">
             No links yet: select a node, then drag from its dot to another node.
           </p>
         )}
         {sel?.type === "edge" && (
-          <div className="absolute top-2 left-2 flex items-center gap-2 rounded-md border bg-popover px-2 py-1 text-sm shadow-sm">
+          <div className="absolute top-2 left-2 flex items-center gap-2 rounded-md border bg-popover px-2 py-1 type-body shadow-sm">
             <span>
               {(() => {
                 const [from, rel, to] = sel.id.split(">")
@@ -599,7 +597,7 @@ export function Flow({ w, ws, space, view, picked, pick, changed, setError }: Vi
           >
             <Icon name="minus" />
           </Button>
-          <span className="w-10 text-center text-muted-foreground text-xs">{Math.round(vp.k * 100)}%</span>
+          <span className="w-10 text-center text-muted-foreground type-label">{Math.round(vp.k * 100)}%</span>
           <Button
             variant="ghost"
             size="icon-xs"

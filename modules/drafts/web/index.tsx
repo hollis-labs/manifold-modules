@@ -21,7 +21,7 @@ import {
   useSidebarState,
   type ViewProps,
 } from "@hollis-labs/surface-page/sdk"
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardLead, CardTitle, CardWell } from "@/components/ui/card"
@@ -36,7 +36,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { Markdown } from "@/components/ui/markdown"
 import { MessageNotice } from "@/components/ui/message"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Sidebar, SidebarBody, SidebarLayout } from "@/components/ui/sidebar"
+import { Sidebar, SidebarBody, SidebarLayout, SidebarPeekHeader } from "@/components/ui/sidebar"
 import { TextEditor } from "@/components/ui/text-editor"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -90,10 +90,19 @@ function lineRangeOf(m: Mark): { start: number; end: number } | null {
 
 function DraftsView({ win, desk, api }: ViewProps) {
   const id = typeof win.args.id === "string" ? win.args.id : ""
+  const frame = useRef<HTMLDivElement>(null)
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    const el = frame.current
+    if (!el) return
+    const observer = new ResizeObserver(() => setNarrow(el.clientWidth < 860))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
   return (
-    <div className="@container flex h-full min-h-0 flex-col bg-background">
+    <div ref={frame} className="@container flex h-full min-h-0 flex-col bg-background">
       {id ? (
-        <DraftEditor key={id} id={id} win={win} desk={desk} api={api} />
+        <DraftEditor narrow={narrow} key={id} id={id} win={win} desk={desk} api={api} />
       ) : (
         <DraftList desk={desk} api={api} win={win} />
       )}
@@ -186,7 +195,7 @@ function DraftList({ win, desk, api }: ViewProps) {
   )
 }
 
-function DraftEditor({ id, win, desk, api }: ViewProps & { id: string }) {
+function DraftEditor({ id, win, desk, api, narrow }: ViewProps & { id: string; narrow: boolean }) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [mode, setMode] = useState<Mode>((win.state?.mode as Mode) || "review")
   const [text, setText] = useState("")
@@ -202,7 +211,7 @@ function DraftEditor({ id, win, desk, api }: ViewProps & { id: string }) {
   const ref = `drafts:${id}`
   const marks = useMarks(ref)
   const marksSidebar = useSidebarState("drafts.marks", { open: true, sizePx: 360 })
-  const body = useRef<HTMLDivElement>(null)
+  const [reviewBody, setReviewBody] = useState<HTMLDivElement | null>(null)
   const modesAnchor = useAnchor(win, "modes", "Read, Review, Edit and Compare")
   const textAnchor = useAnchor(win, "text", "The draft's text")
   const marksAnchor = useAnchor(win, "marks", "The marks on the draft")
@@ -291,24 +300,55 @@ function DraftEditor({ id, win, desk, api }: ViewProps & { id: string }) {
   const openMarks = useMemo(() => marks.filter((m) => m.status === "open"), [marks])
   const resolvedCount = marks.length - openMarks.length
 
-  const focusMark = useCallback((m: Mark) => {
-    setActiveMarkId(m.id)
-    const range = lineRangeOf(m)
-    if (range && body.current) {
-      const row = body.current.querySelector(`[data-line="${range.start}"]`)
-      row?.scrollIntoView({ block: "center", behavior: "smooth" })
-    }
-  }, [])
+  const activeMark = marks.find((m) => m.id === activeMarkId) ?? openMarks[0] ?? marks[0]
+  const selectedId = activeMark?.id
+  const activeRange = activeMark ? lineRangeOf(activeMark) : null
+  const selectedLine = activeRange?.start
+
+  useEffect(() => {
+    if (selectedId) setActiveMarkId(selectedId)
+  }, [selectedId])
+
+  const revealLine = useCallback(
+    (line?: number) => {
+      const pane = reviewBody?.parentElement
+      const row = reviewBody?.querySelector(`[data-line="${line}"]`)
+      if (!pane || !row) return
+      const viewport = pane.getBoundingClientRect()
+      const bounds = row.getBoundingClientRect()
+      if (bounds.top >= viewport.top && bounds.bottom <= viewport.bottom) return
+      const inset = Math.max(0, (pane.clientHeight - bounds.height) / 2)
+      pane.scrollTop += bounds.top - viewport.top - inset
+    },
+    [reviewBody],
+  )
+
+  useLayoutEffect(() => {
+    const pane = reviewBody?.parentElement
+    if (!pane || !selectedLine) return
+    revealLine(selectedLine)
+    const observer = new ResizeObserver(() => revealLine(selectedLine))
+    observer.observe(pane)
+    return () => observer.disconnect()
+  }, [reviewBody, selectedLine, revealLine])
+
+  const focusMark = useCallback(
+    (m: Mark) => {
+      setActiveMarkId(m.id)
+      revealLine(lineRangeOf(m)?.start)
+    },
+    [revealLine],
+  )
 
   const stepMark = useCallback(
     (delta: 1 | -1) => {
       if (openMarks.length === 0) return
-      const curIdx = openMarks.findIndex((m) => m.id === activeMarkId)
+      const curIdx = openMarks.findIndex((m) => m.id === selectedId)
       const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + openMarks.length) % openMarks.length
       const next = openMarks[nextIdx]
       if (next) focusMark(next)
     },
-    [activeMarkId, focusMark, openMarks],
+    [selectedId, focusMark, openMarks],
   )
 
   useEffect(() => {
@@ -329,7 +369,7 @@ function DraftEditor({ id, win, desk, api }: ViewProps & { id: string }) {
 
   const onSelect = () => {
     const sel = window.getSelection()
-    const root = body.current
+    const root = reviewBody
     if (!sel || !root || sel.isCollapsed || !root.contains(sel.anchorNode)) {
       if (picked) {
         setPicked(null)
@@ -378,12 +418,13 @@ function DraftEditor({ id, win, desk, api }: ViewProps & { id: string }) {
     const l = lineRangeOf(m)
     if (l) for (let i = l.start; i <= l.end; i++) markedLines.add(i)
   }
-  const activeMark = marks.find((m) => m.id === activeMarkId) ?? openMarks[0]
-  const activeRange = activeMark ? lineRangeOf(activeMark) : null
   const fromRev = from || Math.max(1, draft.rev - 1)
   const older = revs
     .filter((r) => r.rev < draft.rev)
     .map((r) => ({ value: String(r.rev), label: `r${r.rev} · ${r.author} · ${r.summary || when(r.created)}` }))
+
+  const markdown = !draft.lang || ["markdown", "md", "text"].includes(draft.lang)
+  let fence = ""
 
   const documentPane = (
     <div ref={textAnchor} className="min-h-0 min-w-0 flex-1 overflow-auto bg-background">
@@ -393,8 +434,16 @@ function DraftEditor({ id, win, desk, api }: ViewProps & { id: string }) {
         </article>
       )}
       {mode === "review" && (
-        <div ref={body} className="max-w-3xl px-4 py-4 type-reading" onMouseUp={onSelect} onKeyUp={onSelect}>
+        <div ref={setReviewBody} className="max-w-3xl px-4 py-4 type-reading" onMouseUp={onSelect} onKeyUp={onSelect}>
           {lines.map((l, i) => {
+            // Preserve one addressable row per source line, including fenced code.
+            const marker = markdown && /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l)
+            if (marker) {
+              if (!fence) fence = marker[1]
+              else if (marker[1].startsWith(fence) && !marker[2].trim()) fence = ""
+            }
+            const heading = markdown && !fence && /^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/.exec(l)
+            const Heading = heading ? (`h${heading[1].length}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6") : null
             const lineNo = i + 1
             const isMarked = markedLines.has(lineNo)
             const isActiveLine = Boolean(activeRange && lineNo >= activeRange.start && lineNo <= activeRange.end)
@@ -409,7 +458,13 @@ function DraftEditor({ id, win, desk, api }: ViewProps & { id: string }) {
                 <span className="w-7 shrink-0 text-right type-label text-muted-foreground/60 tabular-nums select-none">
                   {lineNo}
                 </span>
-                <span className="min-w-0 flex-1 break-words whitespace-pre-wrap text-foreground">{l || " "}</span>
+                {Heading && heading ? (
+                  <Heading className={`min-w-0 flex-1 break-words ${Heading === "h1" ? "type-heading" : "type-title"}`}>
+                    {heading[2].replace(/[ \t]+#+[ \t]*$/, "")}
+                  </Heading>
+                ) : (
+                  <span className="min-w-0 flex-1 break-words whitespace-pre-wrap text-foreground">{l || " "}</span>
+                )}
               </div>
             )
           })}
@@ -474,6 +529,20 @@ function DraftEditor({ id, win, desk, api }: ViewProps & { id: string }) {
         </div>
       )}
     </div>
+  )
+
+  const marksMargin = (
+    <MarksMargin
+      narrow={narrow}
+      anchor={marksAnchor}
+      marks={marks}
+      activeMarkId={activeMark?.id ?? ""}
+      onSelectMark={focusMark}
+      picked={picked}
+      composing={composing}
+      setComposing={setComposing}
+      onMark={() => void mark()}
+    />
   )
 
   return (
@@ -577,46 +646,41 @@ function DraftEditor({ id, win, desk, api }: ViewProps & { id: string }) {
         </div>
       )}
 
-      <SidebarLayout
-        side="right"
-        width="peek"
-        open={marksSidebar.open}
-        onOpenChange={marksSidebar.setOpen}
-        sizePx={marksSidebar.sizePx}
-        onSizeChange={marksSidebar.setSizePx}
-        sidebarTitle="Marks"
-        collapsedHandle={false}
-        narrow="overlay"
-        narrowBelow={860}
-        className="min-h-0 flex-1"
-        sidebar={
-          <MarksMargin
-            anchor={marksAnchor}
-            marks={marks}
-            activeMarkId={activeMark?.id ?? ""}
-            onSelectMark={focusMark}
-            picked={picked}
-            composing={composing}
-            setComposing={setComposing}
-            onMark={() => void mark()}
-          />
-        }
-      >
-        {documentPane}
-      </SidebarLayout>
+      {narrow ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {documentPane}
+          {marksSidebar.open && <div className="h-2/5 min-h-0 border-t border-border">{marksMargin}</div>}
+        </div>
+      ) : (
+        <SidebarLayout
+          side="right"
+          width="peek"
+          open={marksSidebar.open}
+          onOpenChange={marksSidebar.setOpen}
+          sizePx={marksSidebar.sizePx}
+          onSizeChange={marksSidebar.setSizePx}
+          sidebarTitle="Marks"
+          collapsedHandle={false}
+          narrow="overlay"
+          narrowBelow={0}
+          className="min-h-0 flex-1"
+          sidebar={marksMargin}
+        >
+          {documentPane}
+        </SidebarLayout>
+      )}
 
       {/* Pinned bottom review action bar (04-drafts-review, G5) */}
       <FootLine variant="action-bar">
         <FootLineCounts>
-          {openMarks.length > 0 && (
+          {openMarks.length > 0 ? (
             <Badge size="xs" tone="attention" variant="outline">
-              <Badge bare size="xs" tone="attention" aria-hidden="true" />
               {openMarks.length} open
             </Badge>
+          ) : (
+            <span>0 open</span>
           )}
-          <span>
-            {openMarks.length} open · {resolvedCount} resolved
-          </span>
+          <span>{resolvedCount} resolved</span>
         </FootLineCounts>
         <FootLineActions>
           {openMarks.length > 0 && (
@@ -642,6 +706,7 @@ function DraftEditor({ id, win, desk, api }: ViewProps & { id: string }) {
 }
 
 function MarksMargin({
+  narrow,
   anchor,
   marks,
   activeMarkId,
@@ -651,6 +716,7 @@ function MarksMargin({
   setComposing,
   onMark,
 }: {
+  narrow: boolean
   anchor?: (el: HTMLElement | null) => void
   marks: Mark[]
   activeMarkId: string
@@ -668,20 +734,17 @@ function MarksMargin({
 
   return (
     <Sidebar surface="peek" label="Marks margin">
-      <div ref={anchor} className="flex shrink-0 items-center justify-between gap-2 px-4 pt-3 pb-2">
-        <div className="flex items-baseline gap-2 type-chrome">
-          <span className="font-medium text-foreground">
-            {openCount} open {openCount === 1 ? "mark" : "marks"}
-          </span>
-          {resolvedCount > 0 && (
-            <span className="type-label text-muted-foreground tabular-nums">{resolvedCount} resolved</span>
-          )}
-        </div>
-        <Field orientation="horizontal" className="w-auto">
-          <Checkbox id={`${id}-done`} checked={showDone} onCheckedChange={(on) => setShowDone(on === true)} />
-          <FieldLabel htmlFor={`${id}-done`}>Resolved</FieldLabel>
-        </Field>
-      </div>
+      <SidebarPeekHeader
+        ref={anchor}
+        title={`${openCount} open ${openCount === 1 ? "mark" : "marks"}`}
+        meta={resolvedCount ? `${resolvedCount} resolved` : undefined}
+        actions={
+          <Field orientation="horizontal" className="w-auto">
+            <Checkbox id={`${id}-done`} checked={showDone} onCheckedChange={(on) => setShowDone(on === true)} />
+            <FieldLabel htmlFor={`${id}-done`}>Resolved</FieldLabel>
+          </Field>
+        }
+      />
 
       <SidebarBody flush>
         <div className="flex flex-col gap-3 px-4 pb-4">
@@ -724,7 +787,29 @@ function MarksMargin({
           )}
 
           {/* Compact marks index (04-drafts-review, G8) */}
-          {list.length > 0 && (
+          {narrow && list.length > 0 && (
+            <Select
+              value={list.some((m) => m.id === activeMarkId) ? activeMarkId : null}
+              items={list.map((m) => ({ value: m.id, label: m.body }))}
+              onValueChange={(id) => {
+                const mark = list.find((m) => m.id === id)
+                if (mark) onSelectMark(mark)
+              }}
+            >
+              <SelectTrigger size="sm" aria-label="Review mark" className="w-full">
+                <SelectValue placeholder="Choose a mark" />
+              </SelectTrigger>
+              <SelectContent>
+                {list.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {lineRangeOf(m) ? `Line ${lineRangeOf(m)?.start} · ` : ""}
+                    {m.body}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {!narrow && list.length > 0 && (
             <div className="flex flex-col gap-0.5 border-b border-border pb-2">
               {list.map((m) => {
                 const range = lineRangeOf(m)
@@ -734,7 +819,8 @@ function MarksMargin({
                     key={m.id}
                     size="dense"
                     selected={isSelected}
-                    className="cursor-pointer"
+                    as="button"
+                    type="button"
                     onClick={() => onSelectMark(m)}
                   >
                     {range && (
@@ -761,7 +847,7 @@ function MarksMargin({
 
           {/* Mark cards */}
           <div className="flex flex-col gap-2.5">
-            {list.map((m) => (
+            {(narrow ? list.filter((m) => m.id === activeMarkId) : list).map((m) => (
               <MarkCard key={m.id} mark={m} selected={m.id === activeMarkId} onSelect={() => onSelectMark(m)} />
             ))}
           </div>
@@ -848,7 +934,14 @@ function MarkCard({ mark, selected, onSelect }: { mark: Mark; selected: boolean;
 
       {mark.status === "open" && (
         <CardFooter className="gap-1.5 py-1.5" onClick={(e) => e.stopPropagation()}>
-          <Button size="xs" variant="ghost" onClick={() => setReplyOpen((v) => !v)}>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              onSelect()
+              setReplyOpen((v) => !v)
+            }}
+          >
             Reply
           </Button>
           <Button size="xs" variant="ghost" onClick={() => void resolveMark(mark.id)}>

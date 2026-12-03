@@ -105,10 +105,22 @@ function SecretCard({ card, respond, api }: CardProps) {
     <CardFrame
       title={card.title || "A secret is asked for"}
       tone="danger"
-      meta={<Badge variant="destructive">critical</Badge>}
+      meta={<Badge variant="outline">critical</Badge>}
+      footer={
+        open && !refused && form && !sent ? (
+          <CardActions>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={decline}>
+              Decline
+            </Button>
+            <Button size="sm" disabled={busy || !value} onClick={() => void provide()}>
+              Send to {form.origin}
+            </Button>
+          </CardActions>
+        ) : undefined
+      }
       data-slot="card-approvals-secret"
     >
-      <div className="flex flex-col gap-2 text-sm">
+      <div className="flex flex-col gap-2 type-body">
         {str(p.summary) && <p>{str(p.summary)}</p>}
         <p className="text-muted-foreground">
           {str(p.head)} · for {str(p.requested_by)}
@@ -125,8 +137,8 @@ function SecretCard({ card, respond, api }: CardProps) {
           <p className="text-muted-foreground">…</p>
         ) : sent ? (
           <p className="text-muted-foreground">
-            Sent to <span className="font-mono">{form.origin}</span>. Waiting for it to confirm; this card closes when
-            it does.
+            Sent to <span className="type-identifier">{form.origin}</span>. Waiting for it to confirm; this card closes
+            when it does.
             {late && (
               <Button
                 variant="link"
@@ -143,7 +155,7 @@ function SecretCard({ card, respond, api }: CardProps) {
         ) : (
           <>
             <p className="text-muted-foreground">
-              Sent only to <span className="font-mono">{form.origin}</span>, never to this app or its agent.
+              Sent only to <span className="type-identifier">{form.origin}</span>, never to this app or its agent.
             </p>
             <Input
               type="password"
@@ -157,14 +169,6 @@ function SecretCard({ card, respond, api }: CardProps) {
               onKeyDown={(e) => e.key === "Enter" && void provide()}
             />
             {problem && <p className="text-destructive">{problem}</p>}
-            <CardActions>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={decline}>
-                Decline
-              </Button>
-              <Button size="sm" disabled={busy || !value} onClick={() => void provide()}>
-                Send to {form.origin}
-              </Button>
-            </CardActions>
           </>
         )}
       </div>

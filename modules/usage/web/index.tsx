@@ -2,24 +2,17 @@
  * Surface Usage Monitor Module Web UI (`modules/usage/web/index.tsx`).
  *
  * Implements the 05-usage-overview design:
- * - Compact single-line ViewHeader (G2): Usage · Updated summary · Show filter · Refresh · menu
- *   preserving Now (overview), Trends, Intelligence, and Sources views.
+ * - Shared ViewHeader with a visible switch for Overview, Trends, Intelligence and Sources.
  * - OverlayRegion hosting the floating right-hand provider Details OverlayPanel (G15).
  */
 import { Icon, type ModuleWeb, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
 import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/ui/icon-button"
 import { MessageNotice } from "@/components/ui/message"
 import { Spinner } from "@/components/ui/spinner"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ViewHeader } from "@/components/ui/view-header"
 import { OverlayRegion } from "@/components/ui/window-scope"
 import { UsageIntelligenceView } from "./intelligence"
@@ -37,7 +30,7 @@ import {
 type UsageTabId = "now" | "trends" | "intelligence" | "sources"
 
 const TAB_LABELS: Record<UsageTabId, string> = {
-  now: "Usage",
+  now: "Overview",
   trends: "Trends",
   intelligence: "Intelligence",
   sources: "Sources",
@@ -112,35 +105,37 @@ export function UsageMonitorView({ win, desk, api }: ViewProps) {
     <div className="flex h-full min-h-0 flex-col bg-background">
       <ViewHeader
         compact
-        title={tab === "now" ? "Usage" : `Usage · ${TAB_LABELS[tab]}`}
+        title="Usage"
+        controlsAlign="start"
         summary={summary}
+        viewSwitch={
+          <ToggleGroup
+            aria-label="Usage views"
+            size="sm"
+            spacing={0}
+            value={[tab]}
+            onValueChange={([value]) => {
+              if (Object.hasOwn(TAB_LABELS, value)) selectTab(value as UsageTabId)
+            }}
+          >
+            {(Object.keys(TAB_LABELS) as UsageTabId[]).map((id) => (
+              <ToggleGroupItem key={id} value={id}>
+                {TAB_LABELS[id]}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        }
         trailing={
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <IconButton
-                  variant="chrome-icon"
-                  size="icon-sm"
-                  label="Usage views and tools"
-                  icon={<Icon name="ellipsis" size={14} />}
-                />
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuLabel>Usage views</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => selectTab("now")}>Overview (Now)</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => selectTab("trends")}>Trends</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => selectTab("intelligence")}>Intelligence</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => selectTab("sources")}>Sources & Collectors</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => void desk.open("surface.settings", { args: { section: "modules" } })}>
-                Usage settings
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <IconButton
+            label="Usage settings"
+            variant="chrome-icon"
+            size="icon-sm"
+            icon={<Icon name="settings" size={14} />}
+            onClick={() => void desk.open("surface.settings", { args: { section: "modules" } })}
+          />
         }
       >
-        {tab === "now" ? (
+        {tab === "now" && (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -159,10 +154,6 @@ export function UsageMonitorView({ win, desk, api }: ViewProps) {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-        ) : (
-          <Button size="sm" variant="outline" onClick={() => selectTab("now")}>
-            Back to Overview
-          </Button>
         )}
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void loadAll(true)}>
           {busy ? <Spinner className="size-3.5" /> : <Icon name="refresh-cw" size={13} />}

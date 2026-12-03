@@ -350,7 +350,7 @@ export function ScopePicker({
         render={
           <Button
             variant="ghost"
-            size="xs"
+            size="sm"
             className="min-w-0 shrink justify-start"
             data-scope-picker
             title={host ? `Seats on ${host}` : undefined}

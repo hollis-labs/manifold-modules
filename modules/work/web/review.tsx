@@ -29,8 +29,8 @@ interface Draft {
 function NoteBody({ quote, replace, kind, text }: { quote?: string; replace?: string; kind: string; text?: string }) {
   return (
     <>
-      {quote && <div className="work-text text-destructive text-xs">− {quote}</div>}
-      {kind === "suggestion" && <div className="work-text text-success text-xs">+ {replace}</div>}
+      {quote && <div className="work-text text-destructive type-label">− {quote}</div>}
+      {kind === "suggestion" && <div className="work-text text-success type-label">+ {replace}</div>}
       {text && <Markdown className="wrap-anywhere">{text}</Markdown>}
     </>
   )
@@ -140,7 +140,7 @@ export function Review({
   return (
     <Sec title="Review">
       {so && (
-        <div className={`flex items-center gap-1.5 text-sm ${d.stale_sign ? "text-warning" : "text-success"}`}>
+        <div className={`flex items-center gap-1.5 type-body ${d.stale_sign ? "text-warning" : "text-success"}`}>
           <Icon name="badge-check" size={14} />
           <span>
             Signed off {ago(so.at)} at revision {so.rev}
@@ -163,8 +163,8 @@ export function Review({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-1.5 text-sm">
-        <span className="text-muted-foreground text-xs">Rounds go to</span>
+      <div className="flex flex-wrap items-center gap-1.5 type-body">
+        <span className="text-muted-foreground type-label">Rounds go to</span>
         {owners === null ? (
           <>
             <span title="The workspace's owners: Tether addresses">
@@ -210,7 +210,7 @@ export function Review({
       </div>
 
       <div className="flex items-center gap-1.5">
-        <span className="text-muted-foreground text-xs">
+        <span className="text-muted-foreground type-label">
           {d.notes.length
             ? `Draft round: ${d.notes.length} note${d.notes.length === 1 ? "" : "s"}, not sent`
             : "No notes in the draft round"}
@@ -238,7 +238,7 @@ export function Review({
 
       {adding && (
         <div className="flex flex-col gap-1.5 rounded-md border p-2">
-          <div className="flex items-center gap-1.5 text-sm">
+          <div className="flex items-center gap-1.5 type-body">
             <b>{adding.kind === "suggestion" ? "Suggestion" : "Comment"}</b>
             <Pick
               label="Section"
@@ -289,7 +289,7 @@ export function Review({
 
       {d.notes.map((n) => (
         <div key={n.id} className="flex flex-col gap-1 rounded-md border p-2">
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex items-center gap-1.5 type-label">
             <b>{n.kind === "suggestion" ? "Suggestion" : "Comment"}</b>
             {n.section && <span className="text-muted-foreground">{n.section}</span>}
             <span className="text-muted-foreground">on revision {n.item_rev}</span>
@@ -333,10 +333,10 @@ export function Review({
           <Icon name="badge-check" /> {so && !d.stale_sign ? "Sign off again" : "Sign off"}
         </Button>
       </div>
-      {status && <p className="text-muted-foreground text-xs">{status}</p>}
+      {status && <p className="text-muted-foreground type-label">{status}</p>}
 
       {d.rounds.length > 0 && d.changed_since_round && (
-        <p className="text-muted-foreground text-xs">Revised since round {d.rounds[0].round} was sent.</p>
+        <p className="text-muted-foreground type-label">Revised since round {d.rounds[0].round} was sent.</p>
       )}
       {d.rounds.map((r, i) => (
         <RoundBox key={r.round} r={r} open={i === 0} />
@@ -357,10 +357,10 @@ function RoundBox({ r, open }: { r: WorkRound; open: boolean }) {
         }
       />
       <CollapsibleContent className="flex flex-col gap-1.5 p-2 pt-0">
-        {r.problem && <p className="text-warning text-xs">{r.problem}</p>}
+        {r.problem && <p className="text-warning type-label">{r.problem}</p>}
         {r.notes.map((n) => (
           <div key={n.id} className="flex flex-col gap-1 rounded-md border p-2">
-            <div className="flex items-center gap-1.5 text-xs">
+            <div className="flex items-center gap-1.5 type-label">
               <b>{n.kind === "suggestion" ? "Suggestion" : "Comment"}</b>
               {n.section && <span className="text-muted-foreground">{n.section}</span>}
               <Badge variant={n.state === "open" ? "outline" : "secondary"} className="ml-auto">
@@ -369,8 +369,8 @@ function RoundBox({ r, open }: { r: WorkRound; open: boolean }) {
             </div>
             <NoteBody {...n} />
             {n.reply && (
-              <div className="flex gap-1 text-muted-foreground text-xs">
-                ↳ <Markdown className="min-w-0 flex-1 text-xs wrap-anywhere">{n.reply}</Markdown>
+              <div className="flex gap-1 text-muted-foreground type-label">
+                ↳ <Markdown className="min-w-0 flex-1 wrap-anywhere">{n.reply}</Markdown>
               </div>
             )}
           </div>

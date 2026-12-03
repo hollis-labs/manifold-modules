@@ -1,40 +1,9 @@
-/*
- * The Work views' own styles: what utilities cannot say. A kind's colour is one of the theme's
- * tokens (never a literal), drawn as a card's edge and its icon; the canvas plane and the diff.
- */
-.work-root [data-work-color="amber"],
-.work-root [data-work-color="orange"] {
-  --work-color: var(--warning);
-}
-.work-root [data-work-color="blue"] {
-  --work-color: var(--info);
-}
-.work-root [data-work-color="red"],
-.work-root [data-work-color="rose"] {
-  --work-color: var(--destructive);
-}
-.work-root [data-work-color="teal"] {
-  --work-color: var(--chart-2);
-}
-.work-root [data-work-color="violet"],
-.work-root [data-work-color="pink"] {
-  --work-color: var(--chart-3);
-}
-.work-root [data-work-color="green"] {
-  --work-color: var(--success);
-}
-.work-root [data-work-color="slate"],
-.work-root [data-work-color="gray"] {
-  --work-color: var(--muted-foreground);
-}
+/* Work-specific drag targets, diff marks and canvas geometry. */
 .work-kind {
-  color: var(--work-color, var(--muted-foreground));
-}
-.work-card {
-  border-left: 3px solid var(--work-color, var(--border));
+  color: var(--muted-foreground);
 }
 .work-card[data-picked="true"] {
-  outline: 2px solid var(--ring);
+  outline: 1px solid var(--primary);
   outline-offset: -1px;
 }
 .work-drop[data-over="true"] {

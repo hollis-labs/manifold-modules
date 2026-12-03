@@ -4,13 +4,14 @@
  * CardHoverActions, Badge, Button, IconButton, Identifier, DropdownMenu.
  */
 import { Icon } from "@hollis-labs/surface-page/sdk"
-import type { DragEvent, ReactNode } from "react"
+import type { DragEvent, KeyboardEvent, ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHoverActions, CardProgressRing, type CardTone, CardWell } from "@/components/ui/card"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -62,6 +63,8 @@ export interface BoardCardProps {
   selected: boolean
   /** 1-based position when rendered inside the Queued lane. */
   ordinal?: number
+  narrow?: boolean
+  exceptionSendAction?: ReactNode
   listMode?: boolean
   onSelect: (id: string, newWindow?: boolean) => void
   onMove: (id: string, stage: Stage) => void
@@ -82,6 +85,8 @@ export function BoardCard({
   selected,
   ordinal,
   listMode = false,
+  narrow = false,
+  exceptionSendAction,
   onSelect,
   onMove,
   onReorder,
@@ -103,6 +108,18 @@ export function BoardCard({
         ? "complete"
         : "in_progress"
 
+  const handleKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget) return
+    if (event.altKey && onReorder && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault()
+      if (event.key === "ArrowUp" && canMoveUp) onReorder("up")
+      if (event.key === "ArrowDown" && canMoveDown) onReorder("down")
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault()
+      onSelect(w.id)
+    }
+  }
+
   const moveMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -111,18 +128,20 @@ export function BoardCard({
             variant="chrome-icon"
             size="icon-xs"
             label={`Move ${w.title}`}
-            icon={<Icon name="arrow-left-right" size={12} />}
+            icon={<Icon name={narrow ? "ellipsis" : "arrow-left-right"} size={12} />}
             onClick={(e) => e.stopPropagation()}
           />
         }
       />
       <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuLabel>Move to lane</DropdownMenuLabel>
-        {STAGES.filter((s) => s !== w.stage).map((s) => (
-          <DropdownMenuItem key={s} onClick={() => onMove(w.id, s)}>
-            {stageLabel(s)}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Move to lane</DropdownMenuLabel>
+          {STAGES.filter((s) => s !== w.stage).map((s) => (
+            <DropdownMenuItem key={s} onClick={() => onMove(w.id, s)}>
+              {stageLabel(s)}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
         {onReorder && (
           <>
             <DropdownMenuSeparator />
@@ -141,7 +160,8 @@ export function BoardCard({
   const lead =
     ordinal !== undefined ? (
       <span className="inline-flex size-4 shrink-0 items-center justify-center type-label text-foreground tabular-nums">
-        {ordinal}
+        <span className={narrow ? undefined : "group-hover/card:hidden"}>{ordinal}</span>
+        {!narrow && <Icon name="grip-vertical" size={12} className="hidden group-hover/card:block" />}
       </span>
     ) : (
       <CardProgressRing
@@ -166,19 +186,14 @@ export function BoardCard({
         onDragOver={onDragOverItem}
         onDrop={onDropItem}
         onClick={(e) => onSelect(w.id, e.metaKey || e.ctrlKey || e.shiftKey)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault()
-            onSelect(w.id)
-          }
-        }}
+        onKeyDown={handleKey}
         className="group/card relative flex-col items-stretch cursor-pointer"
       >
         <div className="flex min-w-0 items-start gap-2.5">
           <div className="mt-0.5">{lead}</div>
-          <div className="grid min-w-0 flex-1 grid-cols-1 gap-x-4 gap-y-1 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_14rem] @2xl:items-center">
+          <div className="grid min-w-0 flex-1 grid-cols-1 gap-x-4 gap-y-1 @lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(8rem,0.85fr)] @lg:items-start">
             <div className="min-w-0">
-              <div className="truncate type-chrome font-medium text-foreground">{w.title}</div>
+              <div className="type-chrome font-medium wrap-break-word text-foreground">{w.title}</div>
               {w.stage === "in_flight" && (selected || Boolean(w.held)) && (
                 <div className="truncate type-label text-muted-foreground">
                   <Identifier>{w.id}</Identifier>
@@ -204,19 +219,26 @@ export function BoardCard({
             </div>
           </div>
         </div>
-        <CardHoverActions>
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => requestWorkstreamStatus(`ops:${w.id}`, w.title, () => onRequestStatus(w.id))}
-          >
-            <Icon name="message-circle-question-mark" size={12} />
-            Request status
-          </Button>
-          {sendAction}
-          {moveMenu}
-        </CardHoverActions>
-        {inlinePeek && <div className="mt-2 border-t border-border pt-2.5">{inlinePeek}</div>}
+        {!narrow && (
+          <CardHoverActions>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => requestWorkstreamStatus(`ops:${w.id}`, w.title, () => onRequestStatus(w.id))}
+            >
+              <Icon name="message-circle-question-mark" size={12} />
+              Request status
+            </Button>
+            {sendAction}
+            {moveMenu}
+          </CardHoverActions>
+        )}
+        {narrow && <div className="absolute top-1 right-1">{moveMenu}</div>}
+        {inlinePeek && (
+          <div onClick={(e) => e.stopPropagation()} className="mt-2 border-t border-border pt-2.5">
+            {inlinePeek}
+          </div>
+        )}
       </Item>
     )
   }
@@ -226,7 +248,7 @@ export function BoardCard({
       size="sm"
       interactive={!inlinePeek}
       selected={selected}
-      tone={exc.tone === "attention" || exc.tone === "warning" ? exc.tone : undefined}
+      aria-label={w.title}
       role="button"
       tabIndex={0}
       aria-current={selected ? "true" : undefined}
@@ -238,12 +260,7 @@ export function BoardCard({
       onDragOver={onDragOverItem}
       onDrop={onDropItem}
       onClick={(e) => onSelect(w.id, e.metaKey || e.ctrlKey || e.shiftKey)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault()
-          onSelect(w.id)
-        }
-      }}
+      onKeyDown={handleKey}
       className="cursor-pointer"
     >
       <CardContent className="flex flex-col gap-1.5">
@@ -290,7 +307,27 @@ export function BoardCard({
               </span>
               {updatedAge && <span className="shrink-0 tabular-nums">{updatedAge}</span>}
             </div>
+            {narrow && !inlinePeek && exc.label && (
+              <div className="mt-1 self-start" onClick={(event) => event.stopPropagation()}>
+                {exc.tone === "warning" ? (
+                  exceptionSendAction
+                ) : (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      exc.tone === "success"
+                        ? onMove(w.id, "complete")
+                        : requestWorkstreamStatus(`ops:${w.id}`, w.title, () => onRequestStatus(w.id))
+                    }
+                  >
+                    {exc.tone === "success" ? "Mark complete" : "Request status"}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
+          {narrow && moveMenu}
         </div>
 
         {/* Inline peek on narrow viewports (G16) */}
@@ -302,7 +339,7 @@ export function BoardCard({
       </CardContent>
 
       {/* Desktop hover/focus floating action pill */}
-      {!inlinePeek && (
+      {!narrow && !inlinePeek && (
         <CardHoverActions>
           <Button
             size="xs"

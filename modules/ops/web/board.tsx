@@ -14,15 +14,15 @@ import {
   type ViewProps,
   WindowBreadcrumbs,
   type WindowCrumb,
-  WindowPaneHeader,
-  WindowStage,
 } from "@hollis-labs/surface-page/sdk"
-import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { type DragEvent, useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -54,7 +54,7 @@ import { Usage } from "./usage"
 import { WorkstreamView } from "./workstream"
 
 type ActiveLane = "planned" | "queued" | "in_flight" | "landing"
-type FilterMode = "all" | "held" | "no_agent" | "unowned"
+type FilterMode = "all" | "held" | "no_agent" | "stuck" | "unowned" | `owner:${string}`
 
 const ACTIVE_LANES: { id: ActiveLane; label: string }[] = [
   { id: "planned", label: "Planned" },
@@ -62,6 +62,20 @@ const ACTIVE_LANES: { id: ActiveLane; label: string }[] = [
   { id: "in_flight", label: "In flight" },
   { id: "landing", label: "Landing" },
 ]
+
+// The board mounts after the first fetch and remounts when the peek opens.
+function usePaneWidth() {
+  const [width, setWidth] = useState(1280)
+  const ref = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return
+    const measure = () => setWidth(element.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, width] as const
+}
 
 export function Board({ win, desk, api }: ViewProps) {
   const ops = useMemo(() => opsClient(api), [api])
@@ -73,6 +87,8 @@ export function Board({ win, desk, api }: ViewProps) {
     [win.args.workstream_trail],
   )
   const activeSeed = win.args.seed === true
+  const legacyActivity = win.args.layout === "activity" || win.args.layout === "timeline"
+  const showActivity = legacyActivity || win.args.activity_stream === true
   const layout =
     win.args.layout === "fleet"
       ? "fleet"
@@ -82,14 +98,12 @@ export function Board({ win, desk, api }: ViewProps) {
           ? "agents"
           : win.args.layout === "followups"
             ? "followups"
-            : win.args.layout === "activity" || win.args.layout === "timeline"
-              ? "activity"
-              : win.args.layout === "cards" || win.args.layout === "list"
-                ? "list"
-                : "board"
+            : win.args.layout === "cards" || win.args.layout === "list"
+              ? "list"
+              : "board"
 
   const showOffBoard =
-    win.args.show_done === true || win.args.show_settled === true || win.args.dropped === true || layout === "activity"
+    win.args.show_done === true || win.args.show_settled === true || win.args.dropped === true || showActivity
 
   const [data, setData] = useState<BoardData | null>(null)
   const [error, setError] = useState("")
@@ -101,30 +115,8 @@ export function Board({ win, desk, api }: ViewProps) {
   const [offBoardExpanded, setOffBoardExpanded] = useState(false)
 
   const peekSidebar = useSidebarState("ops.peek", { open: true, sizePx: 360 })
-  const containerRef = useRef<HTMLDivElement | null>(null)
-  const boardPaneRef = useRef<HTMLDivElement | null>(null)
-  const [windowWidth, setWindowWidth] = useState(1280)
-  const [boardWidth, setBoardWidth] = useState(1280)
-
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el) return
-    const measure = () => setWindowWidth(el.clientWidth || 1280)
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-
-  useEffect(() => {
-    const el = boardPaneRef.current
-    if (!el) return
-    const measure = () => setBoardWidth(el.clientWidth || 1280)
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
+  const [containerRef, windowWidth] = usePaneWidth()
+  const [boardPaneRef, boardWidth] = usePaneWidth()
 
   const isNarrowWindow = windowWidth < 860
   const useLaneTabs = isNarrowWindow || boardWidth < 886
@@ -133,8 +125,8 @@ export function Board({ win, desk, api }: ViewProps) {
     async (force = false) => {
       try {
         if (force) setBusy(true)
-        // Always include off-board counts when requested or settled toggled.
-        const d = await ops.board(force, showOffBoard || offBoardExpanded)
+        // The collapsed off-board summary counts settled records too.
+        const d = await ops.board(force, layout === "board" || layout === "list" || showOffBoard)
         setData(d)
         setError(d.error ?? "")
       } catch (e) {
@@ -143,7 +135,7 @@ export function Board({ win, desk, api }: ViewProps) {
         setBusy(false)
       }
     },
-    [ops, showOffBoard, offBoardExpanded],
+    [ops, showOffBoard, layout],
   )
   useEffect(() => {
     void load()
@@ -164,11 +156,11 @@ export function Board({ win, desk, api }: ViewProps) {
     desk.report(win.id, {
       kind: "data",
       ref:
-        parent && layout !== "activity" && layout !== "fleet" && layout !== "usage" && layout !== "agents"
+        parent && !showActivity && layout !== "fleet" && layout !== "usage" && layout !== "agents"
           ? `ops:${parent}`
           : "ops",
     })
-  }, [desk, win.id, parent, layout])
+  }, [desk, win.id, parent, layout, showActivity])
 
   const byID = useMemo(() => new Map((data?.workstreams ?? []).map((w) => [w.id, w])), [data])
   const childrenByParent = useMemo(() => {
@@ -185,6 +177,8 @@ export function Board({ win, desk, api }: ViewProps) {
   const level = useMemo(() => (data?.workstreams ?? []).filter((w) => (w.parent ?? "") === parent), [data, parent])
   const matchesFilter = useCallback(
     (w: Card) => {
+      if (filter.startsWith("owner:")) return w.owner === filter.slice(6)
+      if (filter === "stuck") return Boolean(w.held || w.no_live_agent?.length)
       if (filter === "held") return Boolean(w.held)
       if (filter === "no_agent") return (w.no_live_agent?.length ?? 0) > 0
       if (filter === "unowned") return !w.owner
@@ -194,16 +188,13 @@ export function Board({ win, desk, api }: ViewProps) {
   )
 
   const queued = useMemo(
-    () =>
-      (data?.queue ?? [])
-        .map((id) => byID.get(id))
-        .filter((w): w is Card => !!w && (w.parent ?? "") === parent && matchesFilter(w)),
-    [data, byID, parent, matchesFilter],
+    () => (data?.queue ?? []).map((id) => byID.get(id)).filter((w): w is Card => !!w && (w.parent ?? "") === parent),
+    [data, byID, parent],
   )
 
   const inLane = useCallback(
     (s: Stage) => {
-      if (s === "queued") return queued
+      if (s === "queued") return queued.filter(matchesFilter)
       return level
         .filter((w) => w.stage === s && matchesFilter(w))
         .sort((a, b) => {
@@ -285,9 +276,15 @@ export function Board({ win, desk, api }: ViewProps) {
   const isBoardView = layout === "board" || layout === "list"
 
   useEffect(() => {
-    if (activeSeed || !isBoardView || orderedWorkstreams.length === 0) return
+    if (showActivity || isWorkstreamPage || activeSeed || !isBoardView || orderedWorkstreams.length === 0) return
     const onKey = (e: KeyboardEvent) => {
-      if (isOwnerTyping(e)) return
+      if (
+        e.defaultPrevented ||
+        e.altKey ||
+        isOwnerTyping(e) ||
+        (e.target instanceof Element && e.target.closest('[role="menu"], [role="dialog"]'))
+      )
+        return
       if (e.key === "j" || e.key === "ArrowDown") {
         e.preventDefault()
         const idx = activeWorkstream ? orderedWorkstreams.findIndex((w) => w.id === activeWorkstream) : -1
@@ -310,7 +307,17 @@ export function Board({ win, desk, api }: ViewProps) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [activeSeed, activeWorkstream, go, isBoardView, isWorkstreamPage, open, orderedWorkstreams, stepBackWorkstream])
+  }, [
+    showActivity,
+    activeSeed,
+    activeWorkstream,
+    go,
+    isBoardView,
+    isWorkstreamPage,
+    open,
+    orderedWorkstreams,
+    stepBackWorkstream,
+  ])
 
   if (activeSeed) {
     return <SeedView win={win} desk={desk} api={api} onBack={() => go({ seed: undefined, plan: undefined })} />
@@ -367,7 +374,7 @@ export function Board({ win, desk, api }: ViewProps) {
   })
 
   // Summary counts (matches 06-operations-board header: "4 in flight · • 1 held · • 1 without an agent · 3 queued")
-  const inFlightList = inLane("in_flight")
+  const inFlightList = level.filter((w) => w.stage === "in_flight")
   const heldCount = level.filter((w) => Boolean(w.held) && w.stage !== "complete" && w.stage !== "dropped").length
   const noAgentCount = level.filter(
     (w) => (w.no_live_agent?.length ?? 0) > 0 && w.stage !== "complete" && w.stage !== "dropped",
@@ -438,7 +445,7 @@ export function Board({ win, desk, api }: ViewProps) {
     />
   )
 
-  const renderCard = (w: Card, ordinal?: number, listMode = false, idx?: number, totalInQueue?: number) => {
+  const renderCard = (w: Card, ordinal?: number, listMode = false) => {
     const selected = activeWorkstream === w.id
     return (
       <BoardCard
@@ -448,14 +455,20 @@ export function Board({ win, desk, api }: ViewProps) {
         selected={selected}
         ordinal={ordinal}
         listMode={listMode}
+        narrow={isNarrowWindow}
+        exceptionSendAction={
+          isNarrowWindow && w.no_live_agent?.length ? (
+            <WorkstreamActions w={w} ops={ops} refresh={() => void load()} sendLabel="Send to orchestration" />
+          ) : undefined
+        }
         onSelect={(id, newWin) => open(id, newWin)}
         onMove={move}
         onReorder={ordinal !== undefined ? (dir) => void act(() => ops.reorder(w.id, { dir })) : undefined}
-        canMoveUp={idx !== undefined ? idx > 0 : undefined}
-        canMoveDown={idx !== undefined && totalInQueue !== undefined ? idx < totalInQueue - 1 : undefined}
-        onRequestStatus={(id) => void ops.activity(id, true).then(() => load())}
+        canMoveUp={ordinal !== undefined && ordinal > 1}
+        canMoveDown={ordinal !== undefined && ordinal < queued.length}
+        onRequestStatus={(id) => void act(() => ops.activity(id, true))}
         sendAction={<WorkstreamActions w={w} ops={ops} refresh={() => void load()} />}
-        inlinePeek={isNarrowWindow && selected && !isWorkstreamPage ? renderPeek(w, true) : undefined}
+        inlinePeek={isNarrowWindow && selected ? renderPeek(w, true) : undefined}
         onDragOverItem={ordinal !== undefined ? (e) => e.preventDefault() : undefined}
         onDropItem={ordinal !== undefined ? (e) => dropInQueue(e, w.id) : undefined}
       />
@@ -486,30 +499,26 @@ export function Board({ win, desk, api }: ViewProps) {
     </div>
   )
 
-  const fullPageWorkstream = activeWorkstream && isWorkstreamPage && (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <WindowPaneHeader
-        title={activeCard?.title || `ops:${activeWorkstream}`}
-        icon="radar"
-        onBack={stepBackWorkstream}
-        onPopOut={() => void desk.run("ops.open", { id: activeWorkstream })}
-        popOutTitle="Pop out workstream into its own window"
-        onClose={closeWorkstreamPane}
-      />
-      <div className="min-h-0 flex-1 overflow-hidden">
-        <WorkstreamView
-          win={{ ...win, args: { ...win.args, id: activeWorkstream } }}
-          desk={desk}
-          api={api}
-          onBack={stepBackWorkstream}
-          onOpenWorkstream={(nextId, newWin) => open(nextId, newWin)}
-        />
-      </div>
-    </div>
-  )
+  const showingWorkstream = Boolean(activeWorkstream && isWorkstreamPage)
+  const closeDialog = () => {
+    if (showingWorkstream) go({ workstream_page: undefined })
+    else go({ activity_stream: undefined, ...(legacyActivity ? { layout: "board" } : {}) })
+  }
 
-  const filterLabel =
-    filter === "held" ? "Held" : filter === "no_agent" ? "No agent" : filter === "unowned" ? "Unowned" : "Filter"
+  const owners = [
+    ...new Set(level.flatMap((w) => (w.owner && ACTIVE_LANES.some((lane) => lane.id === w.stage) ? [w.owner] : []))),
+  ].sort()
+  const filterLabel = filter.startsWith("owner:")
+    ? filter.slice(6)
+    : filter === "stuck"
+      ? "Stuck"
+      : filter === "held"
+        ? "Held"
+        : filter === "no_agent"
+          ? "No agent"
+          : filter === "unowned"
+            ? "Unowned"
+            : "Filter"
 
   const boardContent = (
     <div ref={boardPaneRef} className="@container flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
@@ -517,7 +526,16 @@ export function Board({ win, desk, api }: ViewProps) {
         <NewForm
           parent={parent}
           done={() => setMaking(false)}
-          create={(w) => act(() => ops.create(w)).then(() => setMaking(false))}
+          create={async (w) => {
+            try {
+              await ops.create(w)
+              setMaking(false)
+              setError("")
+              await load()
+            } catch (e) {
+              setError(message(e))
+            }
+          }}
         />
       )}
 
@@ -570,9 +588,7 @@ export function Board({ win, desk, api }: ViewProps) {
                   <span className="type-label text-muted-foreground tabular-nums">{list.length}</span>
                 </div>
                 <div className="flex flex-col">
-                  {list.map((w, idx) =>
-                    renderCard(w, lane.id === "queued" ? idx + 1 : undefined, true, idx, list.length),
-                  )}
+                  {list.map((w) => renderCard(w, lane.id === "queued" ? queued.indexOf(w) + 1 : undefined, true))}
                 </div>
               </section>
             )
@@ -614,7 +630,9 @@ export function Board({ win, desk, api }: ViewProps) {
                     <span className="ml-auto type-label text-muted-foreground">starts top first</span>
                   )}
                   {lane.id === "in_flight" && (laneHeld > 0 || laneNoAgent > 0) && (
-                    <span className="ml-auto inline-flex items-center gap-2 type-label text-muted-foreground tabular-nums">
+                    <span
+                      className={`${useLaneTabs ? "" : "ml-auto"} inline-flex items-center gap-2 type-label text-muted-foreground tabular-nums`}
+                    >
                       {laneHeld > 0 && (
                         <span className="inline-flex items-center gap-1">
                           <Badge bare size="xs" tone="attention" aria-hidden="true" />
@@ -645,12 +663,10 @@ export function Board({ win, desk, api }: ViewProps) {
                         : `No ${lane.label.toLowerCase()} workstreams.`}
                     </div>
                   ) : (
-                    list.map((w, idx) =>
-                      renderCard(w, lane.id === "queued" ? idx + 1 : undefined, false, idx, list.length),
-                    )
+                    list.map((w) => renderCard(w, lane.id === "queued" ? queued.indexOf(w) + 1 : undefined))
                   )}
                   {lane.id === "landing" && !useLaneTabs && offBoardSection}
-                  {useLaneTabs && lane.id === "in_flight" && queued[0] && (
+                  {useLaneTabs && lane.id !== "queued" && queued[0] && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -675,76 +691,78 @@ export function Board({ win, desk, api }: ViewProps) {
 
   return (
     <div ref={containerRef} className="flex h-full min-h-0 flex-col bg-background">
-      {!fullPageWorkstream && (
-        <ViewHeader
-          compact
-          title={isBoardView ? "Operations" : `Operations · ${stageLabel(layout)}`}
-          breadcrumbs={headerCrumbs.length > 1 ? <WindowBreadcrumbs crumbs={headerCrumbs} /> : undefined}
-          summary={summaryNode}
-          viewSwitch={
-            isBoardView ? (
-              <ToggleGroup
-                size="sm"
-                spacing={0}
-                value={[layout]}
-                onValueChange={(v: string[]) => v[0] && go({ layout: v[0] })}
-                aria-label="Board display"
-              >
-                <ToggleGroupItem value="board">
-                  <Icon name="columns-3" size={13} />
-                  Board
-                </ToggleGroupItem>
-                <ToggleGroupItem value="list">
-                  <Icon name="list" size={13} />
-                  List
-                </ToggleGroupItem>
-              </ToggleGroup>
-            ) : (
-              <Button size="xs" variant="outline" onClick={() => go({ layout: "board" })}>
+      <ViewHeader
+        compact
+        narrowSummaryRow={isBoardView}
+        title={isBoardView ? "Operations" : `Operations · ${stageLabel(layout)}`}
+        breadcrumbs={headerCrumbs.length > 1 ? <WindowBreadcrumbs crumbs={headerCrumbs} /> : undefined}
+        summary={summaryNode}
+        viewSwitch={
+          isBoardView ? (
+            <ToggleGroup
+              size="sm"
+              spacing={0}
+              value={[layout]}
+              onValueChange={(v: string[]) => v[0] && go({ layout: v[0] })}
+              aria-label="Board display"
+            >
+              <ToggleGroupItem value="board">
                 <Icon name="columns-3" size={13} />
-                Back to Board
-              </Button>
-            )
-          }
-          primaryAction={
-            isBoardView
-              ? {
-                  id: "new-workstream",
-                  label: "New workstream",
-                  icon: <Icon name="plus" size={13} />,
-                  onSelect: () => setMaking((v) => !v),
-                }
-              : undefined
-          }
-          trailing={
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <IconButton
-                    variant="chrome-icon"
-                    size="icon-sm"
-                    label="Operations menu"
-                    icon={<Icon name="ellipsis" size={14} />}
-                  />
-                }
-              />
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem disabled={busy} onClick={() => void load(true)}>
-                  <Icon name="refresh-cw" size={13} />
-                  Refresh operations
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => go({ seed: true })}>
-                  <Icon name="sprout" size={13} />
-                  Seed from tracker
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
+                Board
+              </ToggleGroupItem>
+              <ToggleGroupItem value="list">
+                <Icon name="list" size={13} />
+                List
+              </ToggleGroupItem>
+            </ToggleGroup>
+          ) : (
+            <Button size="xs" variant="outline" onClick={() => go({ layout: "board" })}>
+              <Icon name="columns-3" size={13} />
+              Back to Board
+            </Button>
+          )
+        }
+        primaryAction={
+          isBoardView
+            ? {
+                id: "new-workstream",
+                label: "New workstream",
+                icon: <Icon name="plus" size={13} />,
+                onSelect: () => {
+                  setMaking((v) => !v)
+                  setActiveLane("planned")
+                },
+              }
+            : undefined
+        }
+        trailing={
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <IconButton
+                  variant="chrome-icon"
+                  size="icon-sm"
+                  label="Operations menu"
+                  icon={<Icon name="ellipsis" size={14} />}
+                />
+              }
+            />
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={busy} onClick={() => void load(true)}>
+                <Icon name="refresh-cw" size={13} />
+                Refresh operations
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => go({ seed: true })}>
+                <Icon name="sprout" size={13} />
+                Seed from tracker
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
                 <DropdownMenuLabel>Operations views</DropdownMenuLabel>
                 <DropdownMenuItem onClick={() => go({ layout: "board", view_workstream: undefined })}>
                   Board
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => go({ layout: "activity", view_workstream: undefined })}>
-                  Activity stream
-                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => go({ activity_stream: true })}>Activity stream</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => go({ layout: "fleet", view_workstream: undefined })}>
                   Fleet telemetry
                 </DropdownMenuItem>
@@ -757,33 +775,45 @@ export function Board({ win, desk, api }: ViewProps) {
                 <DropdownMenuItem onClick={() => go({ layout: "followups", view_workstream: undefined })}>
                   Follow-ups{(data?.followups.length ?? 0) > 0 ? ` (${data?.followups.length})` : ""}
                 </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          }
-        >
-          {isBoardView && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button size="sm" variant={filter === "all" ? "outline" : "secondary"}>
-                    <Icon name="list-filter" size={13} />
-                    {filterLabel}
-                  </Button>
-                }
-              />
-              <DropdownMenuContent align="end">
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      >
+        {isBoardView && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button size="sm" variant={filter === "all" ? "outline" : "secondary"}>
+                  <Icon name="list-filter" size={13} />
+                  {filterLabel}
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end">
+              <DropdownMenuGroup>
                 <DropdownMenuLabel>Filter workstreams</DropdownMenuLabel>
                 <DropdownMenuItem onClick={() => setFilter("all")}>All workstreams</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setFilter("stuck")}>Stuck: held or no agent</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setFilter("held")}>Held ({heldCount})</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setFilter("no_agent")}>
                   Without an agent ({noAgentCount})
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setFilter("unowned")}>Unowned</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </ViewHeader>
-      )}
+              </DropdownMenuGroup>
+              {owners.length > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuGroup>
+                {owners.length > 0 && <DropdownMenuLabel>Owner</DropdownMenuLabel>}
+                {owners.map((owner) => (
+                  <DropdownMenuItem key={owner} onClick={() => setFilter(`owner:${owner}`)}>
+                    {owner}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </ViewHeader>
 
       {error && layout !== "agents" && (
         <div className="flex shrink-0 items-center justify-between border-b bg-destructive/10 px-3 py-1.5">
@@ -795,9 +825,7 @@ export function Board({ win, desk, api }: ViewProps) {
       )}
 
       <OverlayRegion className="flex min-h-0 flex-1 flex-col">
-        {fullPageWorkstream ? (
-          fullPageWorkstream
-        ) : layout === "fleet" ? (
+        {layout === "fleet" ? (
           <Fleet win={win} desk={desk} api={api} />
         ) : layout === "usage" ? (
           <Usage win={win} desk={desk} api={api} />
@@ -814,20 +842,6 @@ export function Board({ win, desk, api }: ViewProps) {
             ops={ops}
             onOpenWorkstream={(wsId, newWin) => open(wsId, newWin)}
             onRefresh={() => void load()}
-          />
-        ) : layout === "activity" ? (
-          <WindowStage
-            list={
-              <BoardActivity
-                win={win}
-                desk={desk}
-                api={api}
-                workstreams={data.workstreams}
-                onOpenWorkstream={(wsId, newWin) => open(wsId, newWin)}
-              />
-            }
-            listWidthClass="md:w-[48%] lg:w-[50%]"
-            aside={activeCard ? renderPeek(activeCard, false) : undefined}
           />
         ) : activeCard && !isNarrowWindow ? (
           <SidebarLayout
@@ -851,6 +865,52 @@ export function Board({ win, desk, api }: ViewProps) {
           boardContent
         )}
       </OverlayRegion>
+      {(showingWorkstream || showActivity) && (
+        <Dialog
+          scope="window"
+          open
+          onOpenChange={(next) => {
+            if (!next) closeDialog()
+          }}
+        >
+          <DialogContent width="workspace">
+            <DialogHeader className="flex-row items-center gap-2">
+              {showingWorkstream && workstreamTrail.length > 0 && (
+                <IconButton
+                  label="Previous workstream"
+                  icon={<Icon name="arrow-left" size={14} />}
+                  onClick={stepBackWorkstream}
+                />
+              )}
+              <DialogTitle>{showingWorkstream ? "Workstream details" : "Activity stream"}</DialogTitle>
+            </DialogHeader>
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {showingWorkstream ? (
+                <WorkstreamView
+                  key={activeWorkstream}
+                  win={{ ...win, args: { ...win.args, id: activeWorkstream } }}
+                  desk={desk}
+                  api={api}
+                  onBack={stepBackWorkstream}
+                  onOpenWorkstream={(id, newWindow) => open(id, newWindow, true)}
+                />
+              ) : data ? (
+                <BoardActivity
+                  win={win}
+                  desk={desk}
+                  api={api}
+                  workstreams={data.workstreams}
+                  onOpenWorkstream={(id, newWindow) => open(id, newWindow, true)}
+                />
+              ) : error ? (
+                <MessageNotice tone="error">{error}</MessageNotice>
+              ) : (
+                <Spinner />
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

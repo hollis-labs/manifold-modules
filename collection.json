@@ -51,7 +51,9 @@
         "empty",
         "item",
         "markdown",
-        "toggle-group"
+        "timeline",
+        "toggle-group",
+        "view-header"
       ]
     },
     {
@@ -66,7 +68,8 @@
         "markdown",
         "spinner",
         "toggle",
-        "tooltip"
+        "tooltip",
+        "view-header"
       ]
     },
     {
@@ -76,7 +79,8 @@
       "registryItems": [
         "button",
         "input",
-        "label"
+        "label",
+        "view-header"
       ]
     },
     {
@@ -89,7 +93,8 @@
         "collapsible",
         "empty",
         "item",
-        "tooltip"
+        "tooltip",
+        "view-header"
       ]
     },
     {
@@ -99,12 +104,13 @@
       "registryItems": [
         "badge",
         "button",
-        "collapsible",
+        "code-output",
         "conversation",
         "dialog",
         "dropdown-menu",
         "empty",
         "field",
+        "foot-line",
         "icon-button",
         "identifier",
         "input",
@@ -112,20 +118,23 @@
         "item",
         "kbd",
         "key-value-strip",
+        "markdown",
         "message",
         "meta-line",
+        "overlay-panel",
         "popover",
-        "progress",
         "prompt-input",
         "resizable",
         "risk-badge",
         "section-label",
         "select",
+        "sidebar",
         "spinner",
         "text",
-        "toggle",
+        "timeline",
         "tooltip",
-        "view-header"
+        "view-header",
+        "window-scope"
       ]
     },
     {
@@ -144,7 +153,8 @@
         "separator",
         "textarea",
         "toggle-group",
-        "tooltip"
+        "tooltip",
+        "view-header"
       ]
     },
     {
@@ -158,8 +168,10 @@
         "empty",
         "input",
         "select",
+        "sidebar",
         "textarea",
-        "toggle-group"
+        "toggle-group",
+        "view-header"
       ]
     },
     {
@@ -167,19 +179,25 @@
       "package": "github.com/hollis-labs/manifold-modules/modules/drafts",
       "web": "modules/drafts/web/index.tsx",
       "registryItems": [
+        "badge",
         "button",
+        "card",
         "checkbox",
         "empty",
         "field",
+        "foot-line",
+        "icon-button",
         "input",
         "item",
         "kbd",
         "markdown",
+        "message",
         "select",
+        "sidebar",
         "text-editor",
         "textarea",
         "toggle-group",
-        "tooltip"
+        "view-header"
       ]
     },
     {
@@ -189,12 +207,22 @@
       "registryItems": [
         "breadcrumb",
         "button",
+        "card",
+        "checkbox",
+        "dropdown-menu",
         "empty",
+        "foot-line",
+        "icon-button",
+        "identifier",
         "input",
+        "input-group",
+        "item",
+        "kbd",
         "markdown",
-        "select",
-        "table",
-        "tooltip"
+        "message",
+        "sidebar",
+        "skeleton",
+        "view-header"
       ]
     },
     {
@@ -205,13 +233,15 @@
         "badge",
         "button",
         "empty",
+        "foot-line",
         "input",
         "item",
         "kbd",
         "markdown",
         "switch",
         "textarea",
-        "toggle-group"
+        "toggle-group",
+        "view-header"
       ]
     },
     {
@@ -222,11 +252,14 @@
         "badge",
         "button",
         "empty",
+        "foot-line",
         "input",
         "item",
         "markdown",
+        "sidebar",
         "textarea",
-        "toggle-group"
+        "toggle-group",
+        "view-header"
       ]
     },
     {
@@ -238,15 +271,18 @@
         "card",
         "dialog",
         "empty",
+        "foot-line",
         "input",
         "input-group",
         "item",
         "markdown",
+        "sidebar",
         "text-editor",
         "textarea",
         "toggle",
         "toggle-group",
-        "tooltip"
+        "tooltip",
+        "view-header"
       ]
     },
     {
@@ -256,21 +292,32 @@
       "registryItems": [
         "badge",
         "button",
+        "card",
         "checkbox",
+        "dialog",
+        "dropdown-menu",
         "empty",
+        "foot-line",
+        "icon-button",
         "identifier",
         "input",
+        "item",
         "label",
+        "lane-tabs",
         "markdown",
         "message",
         "progress",
+        "segmented-meter",
         "select",
+        "sidebar",
         "spinner",
         "table",
         "tabs",
         "textarea",
+        "timeline",
         "toggle-group",
-        "view-header"
+        "view-header",
+        "window-scope"
       ]
     },
     {
@@ -288,11 +335,13 @@
         "button",
         "dialog",
         "empty",
+        "foot-line",
         "input",
         "item",
         "markdown",
         "select",
-        "toggle-group"
+        "toggle-group",
+        "view-header"
       ]
     },
     {
@@ -302,13 +351,16 @@
       "registryItems": [
         "badge",
         "button",
+        "card",
+        "collapsible",
         "dialog",
         "empty",
         "input",
         "item",
         "markdown",
-        "meta-line",
+        "overlay-panel",
         "select",
+        "sidebar",
         "spinner",
         "table",
         "tabs",
@@ -324,10 +376,12 @@
       "registryItems": [
         "button",
         "empty",
+        "foot-line",
         "input",
         "item",
         "markdown",
-        "textarea"
+        "textarea",
+        "view-header"
       ]
     },
     {
@@ -337,7 +391,8 @@
       "registryItems": [
         "button",
         "empty",
-        "terminal"
+        "terminal",
+        "view-header"
       ]
     },
     {
@@ -353,7 +408,9 @@
       "registryItems": [
         "badge",
         "button",
+        "card",
         "empty",
+        "foot-line",
         "icon-button",
         "identifier",
         "input",
@@ -362,6 +419,7 @@
         "progress",
         "section-label",
         "select",
+        "sidebar",
         "spinner",
         "textarea",
         "toggle-group",
@@ -375,16 +433,24 @@
       "registryItems": [
         "badge",
         "button",
+        "card",
         "dialog",
+        "dropdown-menu",
+        "empty",
+        "icon-button",
         "identifier",
         "input",
-        "meta-line",
+        "item",
+        "message",
+        "overlay-panel",
         "progress",
         "section-label",
+        "segmented-meter",
         "select",
         "spinner",
-        "tabs",
-        "view-header"
+        "toggle-group",
+        "view-header",
+        "window-scope"
       ]
     },
     {
@@ -398,7 +464,9 @@
         "item",
         "markdown",
         "select",
-        "textarea"
+        "sidebar",
+        "textarea",
+        "view-header"
       ]
     },
     {
@@ -408,20 +476,23 @@
       "registryItems": [
         "badge",
         "button",
+        "card",
         "checkbox",
         "collapsible",
         "dropdown-menu",
         "empty",
         "input",
         "item",
+        "lane-tabs",
         "markdown",
-        "scroll-area",
         "select",
+        "sidebar",
         "spinner",
         "tabs",
         "textarea",
         "toggle",
-        "toggle-group"
+        "toggle-group",
+        "view-header"
       ]
     },
     {
@@ -438,10 +509,12 @@
         "item",
         "markdown",
         "select",
+        "sidebar",
         "switch",
         "tabs",
         "text-editor",
-        "textarea"
+        "textarea",
+        "view-header"
       ]
     },
     {
@@ -457,6 +530,7 @@
         "drop-zone",
         "dropdown-menu",
         "empty",
+        "foot-line",
         "icon-button",
         "identifier",
         "input",
@@ -467,6 +541,7 @@
         "progress",
         "section-label",
         "select",
+        "sidebar",
         "spinner",
         "textarea",
         "toggle-group",

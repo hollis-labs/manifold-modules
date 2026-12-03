@@ -25,6 +25,7 @@ import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { ViewHeader } from "@/components/ui/view-header"
 
 type Status = "requested" | "in progress" | "ready for review" | "changes requested" | "approved" | "merged" | "closed"
 
@@ -173,7 +174,7 @@ function Jobs({ desk, api, win }: ViewProps) {
 
   const open = (j: Job, newWindow = false) => {
     if (newWindow) {
-      void desk.open("design.job", { key: j.id, title: `Design: ${j.title}`, args: { id: j.id } })
+      void desk.open("design.job", { key: j.id, title: "Design job", args: { id: j.id } })
       return
     }
     void desk.setArgs(win.id, { id: j.id })
@@ -181,21 +182,24 @@ function Jobs({ desk, api, win }: ViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 border-b px-3 py-2">
-        <span className="text-sm font-semibold">Design jobs</span>
-        <span className="text-xs text-muted-foreground">Ask the agent for a design change to start one.</span>
-        <ToggleGroup
-          size="sm"
-          spacing={0}
-          className="ml-auto"
-          value={[all ? "all" : "open"]}
-          onValueChange={(v: string[]) => v[0] && setAll(v[0] === "all")}
-        >
-          <ToggleGroupItem value="open">Open</ToggleGroupItem>
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-        </ToggleGroup>
-      </div>
-      {error && <p className="px-3 py-2 text-sm text-destructive">{error}</p>}
+      <ViewHeader
+        compact
+        title="Design jobs"
+        controlsAlign="start"
+        summary={`${jobs.length} ${jobs.length === 1 ? "job" : "jobs"}`}
+        viewSwitch={
+          <ToggleGroup
+            size="sm"
+            spacing={0}
+            value={[all ? "all" : "open"]}
+            onValueChange={(v: string[]) => v[0] && setAll(v[0] === "all")}
+          >
+            <ToggleGroupItem value="open">Open</ToggleGroupItem>
+            <ToggleGroupItem value="all">All</ToggleGroupItem>
+          </ToggleGroup>
+        }
+      />
+      {error && <p className="px-3 py-2 type-body text-destructive">{error}</p>}
       <div className="min-h-0 flex-1 overflow-auto p-2">
         {jobs.length === 0 ? (
           <Empty>
@@ -223,12 +227,12 @@ function Jobs({ desk, api, win }: ViewProps) {
               >
                 <ItemContent>
                   <ItemTitle>{j.title}</ItemTitle>
-                  <ItemDescription className="font-mono text-xs">
+                  <ItemDescription>
                     {j.id} · {j.branch}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
-                  <span className="text-xs text-muted-foreground">{when(j.updated)}</span>
+                  <span className="type-label text-muted-foreground">{when(j.updated)}</span>
                   <StatusBadge status={j.status} />
                   <Tip label="Open in new window">
                     <Button
@@ -383,8 +387,8 @@ function JobPane({ win, desk, api, onBack }: ViewProps & { onBack?: () => void }
       .finally(() => setBusy(""))
   }
 
-  if (!id) return <p className="p-4 text-sm text-muted-foreground">No job given.</p>
-  if (!job) return <p className="p-4 text-sm text-muted-foreground">{error || "Reading the job…"}</p>
+  if (!id) return <p className="p-4 type-body text-muted-foreground">No job given.</p>
+  if (!job) return <p className="p-4 type-body text-muted-foreground">{error || "Reading the job…"}</p>
 
   const open = marks.filter((m) => m.status === "open")
   const settledJob = ["approved", "merged", "closed"].includes(job.status)
@@ -411,20 +415,27 @@ function JobPane({ win, desk, api, onBack }: ViewProps & { onBack?: () => void }
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
-      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        {onBack && (
-          <Button size="xs" variant="ghost" onClick={onBack}>
-            <Icon name="arrow-left" />
-            All jobs
-          </Button>
-        )}
-        <span className="min-w-0 truncate text-sm font-semibold">{job.title}</span>
-        <StatusBadge status={job.status} />
-        <span className="font-mono text-xs text-muted-foreground @max-lg:hidden">
-          {job.branch}
-          {job.progress.head ? ` @ ${job.progress.head.slice(0, 7)}` : ""}
-        </span>
-        {/* Wraps in a narrow window, so Send notes, Approve and Details are always in reach. */}
+      <ViewHeader
+        compact
+        title={job.title}
+        leading={
+          onBack && (
+            <Button size="xs" variant="ghost" onClick={onBack}>
+              <Icon name="arrow-left" />
+              All jobs
+            </Button>
+          )
+        }
+        summary={
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <StatusBadge status={job.status} />
+            <span className="type-identifier type-label text-muted-foreground @max-lg:hidden">
+              {job.branch}
+              {job.progress.head ? ` @ ${job.progress.head.slice(0, 7)}` : ""}
+            </span>
+          </span>
+        }
+      >
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {onBack && (
             <Tip label="Open job in new window">
@@ -432,9 +443,7 @@ function JobPane({ win, desk, api, onBack }: ViewProps & { onBack?: () => void }
                 size="icon-sm"
                 variant="ghost"
                 aria-label="Open job in new window"
-                onClick={() =>
-                  void desk.open("design.job", { key: job.id, title: `Design: ${job.title}`, args: { id: job.id } })
-                }
+                onClick={() => void desk.open("design.job", { key: job.id, title: "Design job", args: { id: job.id } })}
               >
                 <Icon name="external-link" />
               </Button>
@@ -506,9 +515,9 @@ function JobPane({ win, desk, api, onBack }: ViewProps & { onBack?: () => void }
             Details{note.body.trim() ? " (note unsent)" : ""}
           </Button>
         </div>
-      </header>
+      </ViewHeader>
       {(outcome || job.merge_warning || job.approval_owed || job.update_received) && (
-        <div className="flex flex-col gap-0.5 border-b px-3 py-1 text-xs text-muted-foreground">
+        <div className="flex flex-col gap-0.5 border-b px-3 py-1 type-label text-muted-foreground">
           {job.merge_warning && <p className="font-medium text-destructive">{job.merge_warning}</p>}
           {job.approval_owed && <p>Waiting for GitHub to show this commit; you are asked to approve on your own.</p>}
           {job.update_received && (
@@ -554,7 +563,7 @@ function JobPane({ win, desk, api, onBack }: ViewProps & { onBack?: () => void }
               {job.progress.head ? ` @ ${job.progress.head.slice(0, 7)}` : ""}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <div className="flex flex-col gap-1 type-label text-muted-foreground">
             <p>{approveHint}</p>
             {job.status === "closed" && job.closed_reason && <p>Closed: {job.closed_reason}</p>}
             {job.merge_warning && <p className="font-medium text-destructive">{job.merge_warning}</p>}
@@ -580,7 +589,7 @@ function JobPane({ win, desk, api, onBack }: ViewProps & { onBack?: () => void }
             <>
               <Separator />
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">Done with it, or no longer wanted?</span>
+                <span className="type-label text-muted-foreground">Done with it, or no longer wanted?</span>
                 <Button
                   size="sm"
                   variant="destructive"
@@ -609,7 +618,7 @@ function Section({ title, children, extra }: { title: string; children: ReactNod
   return (
     <section className="flex flex-col gap-2 p-3">
       <div className="flex items-center gap-2">
-        <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+        <h3 className="type-label font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
         <div className="ml-auto">{extra}</div>
       </div>
       {children}
@@ -634,14 +643,14 @@ function Previews({ job, api, onSaved }: { job: Job; api: ViewProps["api"]; onSa
         placeholder="Branch preview URL"
         value={preview}
         onChange={(e) => setPreview(e.target.value)}
-        className="h-7 font-mono text-xs"
+        controlSize="xs"
       />
       <Input
         aria-label="Preview of the base"
         placeholder="Base preview URL (optional)"
         value={base}
         onChange={(e) => setBase(e.target.value)}
-        className="h-7 font-mono text-xs"
+        controlSize="xs"
       />
       {dirty && (
         <Button
@@ -659,7 +668,7 @@ function Previews({ job, api, onSaved }: { job: Job; api: ViewProps["api"]; onSa
           Save
         </Button>
       )}
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {error && <p className="type-label text-destructive">{error}</p>}
     </Section>
   )
 }
@@ -699,14 +708,14 @@ function Notes({
   return (
     <Section
       title={`Notes (${marks.length})`}
-      extra={resolved > 0 ? <span className="text-xs text-muted-foreground">{resolved} sent</span> : undefined}
+      extra={resolved > 0 ? <span className="type-label text-muted-foreground">{resolved} sent</span> : undefined}
     >
       {marks.map((m) => {
         const a = (m.anchor ?? {}) as { section?: string; component?: string }
         return (
           <Item key={m.id} variant="muted" size="xs">
             <ItemContent>
-              <ItemDescription className="text-xs">
+              <ItemDescription>
                 {a.section ?? "general"}
                 {a.component ? ` / ${a.component}` : ""}
               </ItemDescription>
@@ -730,7 +739,7 @@ function Notes({
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) add()
         }}
-        className="min-h-16 text-sm"
+        className="min-h-16"
       />
       <div className="flex gap-2">
         <Input
@@ -738,7 +747,8 @@ function Notes({
           placeholder="component (optional)"
           value={component}
           onChange={(e) => setComponent(e.target.value)}
-          className="h-7 flex-1 text-xs"
+          controlSize="xs"
+          className="flex-1"
         />
         <Button size="sm" variant="secondary" disabled={!body.trim()} onClick={add}>
           Pin note
@@ -759,7 +769,7 @@ function Changes({ job }: { job: JobView }) {
             href={p.pr.url}
             target="_blank"
             rel="noreferrer"
-            className="text-xs text-primary underline-offset-2 hover:underline"
+            className="type-label text-primary underline-offset-2 hover:underline"
           >
             #{p.pr.number} {p.pr.state}
             {p.pr.draft ? " (draft)" : ""}
@@ -767,14 +777,14 @@ function Changes({ job }: { job: JobView }) {
         ) : undefined
       }
     >
-      {p.problem && <p className="text-xs text-muted-foreground">{p.problem}</p>}
+      {p.problem && <p className="type-label text-muted-foreground">{p.problem}</p>}
       {p.head_message && (
-        <p className="text-xs">
-          <span className="font-mono text-muted-foreground">{p.head?.slice(0, 7)}</span> {p.head_message}
+        <p className="type-label">
+          <span className="type-identifier text-muted-foreground">{p.head?.slice(0, 7)}</span> {p.head_message}
           <span className="text-muted-foreground"> · {when(p.head_date)}</span>
         </p>
       )}
-      <ul className="flex flex-col gap-0.5 font-mono text-xs">
+      <ul className="flex flex-col gap-0.5 type-identifier type-label">
         {p.files.map((f) => (
           <li key={f} className="truncate" title={f}>
             {f}
@@ -789,7 +799,7 @@ function Rounds({ job }: { job: Job }) {
   return (
     <Section title={`Rounds (${job.rounds.length})`}>
       {job.rounds.map((r) => (
-        <div key={r.n} className="flex flex-col gap-0.5 text-xs">
+        <div key={r.n} className="flex flex-col gap-0.5 type-label">
           <span className="text-muted-foreground">
             Round {r.n} · {when(r.created)}
             {r.sent ? "" : " · not sent"}
@@ -812,19 +822,19 @@ function Replies({ job }: { job: Job }) {
     ].filter(Boolean)
   return (
     <Section title={`From the Designer (${job.replies?.length ?? 0})`}>
-      <p className="text-xs text-muted-foreground">
+      <p className="type-label text-muted-foreground">
         {job.task_id ? `Task ${job.task_id}: ${job.task_status || "not read yet"}` : "No task"}
         {job.task_checked ? ` · checked ${when(job.task_checked)}` : ""}
         {job.inbox_checked ? ` · mail checked ${when(job.inbox_checked)}` : ""}
       </p>
-      {job.task_comment && <p className="line-clamp-4 whitespace-pre-wrap text-xs">{job.task_comment}</p>}
+      {job.task_comment && <p className="line-clamp-4 whitespace-pre-wrap type-label">{job.task_comment}</p>}
       {(job.replies ?? []).map((r) => (
-        <div key={r.message_id} className="flex flex-col gap-0.5 text-xs">
+        <div key={r.message_id} className="flex flex-col gap-0.5 type-label">
           <span className="text-muted-foreground">
             {when(r.sent || r.received)}
             {set(r).length > 0 ? ` · set ${set(r).join(", ")}` : ""}
           </span>
-          <Markdown className="line-clamp-6 text-xs">{r.body}</Markdown>
+          <Markdown className="line-clamp-6">{r.body}</Markdown>
           {r.note && <p className="whitespace-pre-wrap text-muted-foreground">{r.note}</p>}
           {r.ignored && <p className="whitespace-pre-wrap text-muted-foreground">Not taken: {r.ignored}</p>}
         </div>

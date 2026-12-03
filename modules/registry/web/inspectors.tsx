@@ -2,7 +2,7 @@ import { Icon, type ModuleAPI, RecordBody } from "@hollis-labs/surface-page/sdk"
 import { useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Markdown } from "@/components/ui/markdown"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -105,154 +105,152 @@ export function FieldsInspectorModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[86vh] overflow-y-auto overflow-x-hidden overscroll-x-none sm:max-w-3xl lg:max-w-4xl">
+      <DialogContent width="lg">
         <DialogHeader>
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" size="xs" tone="info">
-              STRUCTURED FIELDS & PAYLOAD
-            </Badge>
-            <span className="type-chrome text-muted-foreground">registry:{b.id}</span>
-          </div>
-          <DialogTitle className="">Fields & Raw Record · {b.name}</DialogTitle>
+          <DialogTitle>{b.name} · Fields and raw record</DialogTitle>
           <DialogDescription>
-            Click any field value below to edit it inline, add a structured attribute, or inspect the raw Registry JSON
-            envelope.
+            <span className="wrap-anywhere type-identifier">registry:{b.id}</span>
           </DialogDescription>
         </DialogHeader>
+        <DialogBody>
+          <Tabs defaultValue="inline-fields" className="min-w-0">
+            <TabsList variant="line" className="w-full justify-start">
+              <TabsTrigger value="inline-fields">
+                <Icon name="sliders-horizontal" className="size-3.5" />
+                Fields ({entries.length})
+              </TabsTrigger>
+              <TabsTrigger value="record-body">
+                <Icon name="list-tree" className="size-3.5" />
+                Metadata
+              </TabsTrigger>
+              <TabsTrigger value="raw-json">
+                <Icon name="code-xml" className="size-3.5" />
+                Raw JSON
+              </TabsTrigger>
+            </TabsList>
 
-        <Tabs defaultValue="inline-fields" className="mt-1">
-          <TabsList variant="line" className="w-full justify-start border-b border-border/60">
-            <TabsTrigger value="inline-fields">
-              <Icon name="sliders-horizontal" className="size-3.5" />
-              Inline Structured Fields ({entries.length})
-            </TabsTrigger>
-            <TabsTrigger value="record-body">
-              <Icon name="list-tree" className="size-3.5" />
-              Record Envelope & Metadata
-            </TabsTrigger>
-            <TabsTrigger value="raw-json">
-              <Icon name="code-xml" className="size-3.5" />
-              Raw JSON
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="inline-fields" className="flex flex-col gap-3 pt-3">
-            <Table className="table-fixed">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-1/3">Field Key</TableHead>
-                  <TableHead>Value (Click to edit inline)</TableHead>
-                  <TableHead className="w-20 text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {entries.map(([k, v]) => {
-                  const isEditing = editingKey === k
-                  const formatted = typeof v === "string" ? v : JSON.stringify(v)
-                  return (
-                    <TableRow key={k}>
-                      <TableCell className="align-top   text-cyan-300">{k}</TableCell>
-                      <TableCell className="align-top  break-all whitespace-pre-wrap">
-                        {isEditing ? (
-                          <div className="flex items-center gap-1.5">
-                            <Input
-                              value={editVal}
-                              onChange={(e) => setEditVal(e.target.value)}
-                              controlSize="xs"
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") commitField(k, editVal)
-                                if (e.key === "Escape") setEditingKey(null)
+            <TabsContent value="inline-fields" className="flex flex-col gap-3 pt-3">
+              <Table className="table-fixed">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-1/3">Field</TableHead>
+                    <TableHead>Value</TableHead>
+                    <TableHead className="w-12 text-right">
+                      <span className="sr-only">Action</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {entries.map(([k, v]) => {
+                    const isEditing = editingKey === k
+                    const formatted = typeof v === "string" ? v : JSON.stringify(v)
+                    return (
+                      <TableRow key={k}>
+                        <TableCell className="align-top">
+                          <span className="whitespace-normal wrap-anywhere">{k}</span>
+                        </TableCell>
+                        <TableCell className="align-top  break-all whitespace-pre-wrap">
+                          {isEditing ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Input
+                                value={editVal}
+                                onChange={(e) => setEditVal(e.target.value)}
+                                controlSize="xs"
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") commitField(k, editVal)
+                                  if (e.key === "Escape") setEditingKey(null)
+                                }}
+                              />
+                              <Button size="xs" onClick={() => commitField(k, editVal)}>
+                                Save
+                              </Button>
+                              <Button size="xs" variant="ghost" onClick={() => setEditingKey(null)}>
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-foreground">{formatted}</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="align-top text-right">
+                          {!isEditing ? (
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              onClick={() => {
+                                setEditingKey(k)
+                                setEditVal(formatted)
                               }}
-                            />
-                            <Button size="xs" onClick={() => commitField(k, editVal)}>
-                              Save
+                              aria-label={`Edit ${k}`}
+                            >
+                              <Icon name="pencil" className="size-3" />
                             </Button>
-                            <Button size="xs" variant="ghost" onClick={() => setEditingKey(null)}>
-                              Cancel
-                            </Button>
-                          </div>
-                        ) : (
-                          <span className="text-foreground">{formatted}</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="align-top text-right">
-                        {!isEditing ? (
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            onClick={() => {
-                              setEditingKey(k)
-                              setEditVal(formatted)
-                            }}
-                            title={`Edit ${k}`}
-                          >
-                            <Icon name="pencil" className="size-3" />
-                          </Button>
-                        ) : null}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
 
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/20 p-2.5">
-              <span className="type-label text-muted-foreground uppercase">+ Add Field:</span>
-              <Input
-                value={newKey}
-                onChange={(e) => setNewKey(e.target.value)}
-                placeholder="field_name (e.g. endpoint, tier)"
-                className="w-44"
-                controlSize="xs"
-              />
-              <Input
-                value={newVal}
-                onChange={(e) => setNewVal(e.target.value)}
-                placeholder="Field value or JSON"
-                className="min-w-48 flex-1"
-                controlSize="xs"
-              />
-              <Button
-                size="xs"
-                disabled={!newKey.trim()}
-                onClick={() => {
-                  commitField(newKey.trim(), newVal)
-                  setNewKey("")
-                  setNewVal("")
-                }}
-              >
-                <Icon name="plus" className="size-3" />
-                Add Attribute
-              </Button>
-            </div>
-          </TabsContent>
+              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                <span className="type-label text-muted-foreground uppercase">+ Add Field:</span>
+                <Input
+                  value={newKey}
+                  onChange={(e) => setNewKey(e.target.value)}
+                  placeholder="field_name (e.g. endpoint, tier)"
+                  className="w-44"
+                  controlSize="xs"
+                />
+                <Input
+                  value={newVal}
+                  onChange={(e) => setNewVal(e.target.value)}
+                  placeholder="Field value or JSON"
+                  className="min-w-48 flex-1"
+                  controlSize="xs"
+                />
+                <Button
+                  size="xs"
+                  disabled={!newKey.trim()}
+                  onClick={() => {
+                    commitField(newKey.trim(), newVal)
+                    setNewKey("")
+                    setNewVal("")
+                  }}
+                >
+                  <Icon name="plus" className="size-3" />
+                  Add Attribute
+                </Button>
+              </div>
+            </TabsContent>
 
-          <TabsContent value="record-body" className="flex flex-col gap-3 pt-3">
-            <div className="grid grid-cols-2 gap-2 rounded-lg border border-border/70 bg-muted/20 p-3 type-chrome sm:grid-cols-4">
-              <div>
-                <span className="text-muted-foreground">Key</span>
-                <p className="truncate text-foreground">{b.key ?? b.id}</p>
+            <TabsContent value="record-body" className="flex flex-col gap-3 pt-3">
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/20 p-3 type-chrome sm:grid-cols-4">
+                <div>
+                  <span className="text-muted-foreground">Key</span>
+                  <p className="truncate text-foreground">{b.key ?? b.id}</p>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Authority</span>
+                  <p className="truncate text-foreground">{b.authority ?? "registry"}</p>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Revision ID</span>
+                  <p className="truncate text-foreground">{b.revision_id ?? "working"}</p>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Version Token</span>
+                  <p className="truncate text-foreground">{b.version_token ?? "draft"}</p>
+                </div>
               </div>
-              <div>
-                <span className="text-muted-foreground">Authority</span>
-                <p className="truncate text-foreground">{b.authority ?? "registry"}</p>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Revision ID</span>
-                <p className="truncate text-foreground">{b.revision_id ?? "working"}</p>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Version Token</span>
-                <p className="truncate text-foreground">{b.version_token ?? "draft"}</p>
-              </div>
-            </div>
-            <RecordBody body={payloadJson} />
-          </TabsContent>
+              <RecordBody body={payloadJson} />
+            </TabsContent>
 
-          <TabsContent value="raw-json" className="pt-3">
-            <Markdown>{`\`\`\`json\n${rawJson}\n\`\`\``}</Markdown>
-          </TabsContent>
-        </Tabs>
+            <TabsContent value="raw-json" className="pt-3">
+              <Markdown>{`\`\`\`json\n${rawJson}\n\`\`\``}</Markdown>
+            </TabsContent>
+          </Tabs>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   )
@@ -366,7 +364,7 @@ export function SchemaInspectorModal({
         </DialogHeader>
 
         <Tabs defaultValue="fields" className="mt-1">
-          <TabsList variant="line" className="w-full justify-start border-b border-border/60">
+          <TabsList variant="line" className="w-full justify-start">
             <TabsTrigger value="fields">Schema Fields ({props.length})</TabsTrigger>
             <TabsTrigger value="edges">Allowed Graph Edges ({out.length + into.length})</TabsTrigger>
             <TabsTrigger value="json">Raw Schema JSON</TabsTrigger>
@@ -447,8 +445,8 @@ function EdgeSpecsTable({ specs, side }: { specs: EdgeSpec[]; side: "SourceKinds
       <TableBody>
         {specs.map((s) => (
           <TableRow key={`${side}-${s.Type}`}>
-            <TableCell className="  text-cyan-300">{s.Type}</TableCell>
-            <TableCell className="  text-muted-foreground">{s.Inverse || "—"}</TableCell>
+            <TableCell>{s.Type}</TableCell>
+            <TableCell>{s.Inverse || "—"}</TableCell>
             <TableCell className="">{s[side]?.join(", ") ?? "any kind"}</TableCell>
           </TableRow>
         ))}
@@ -524,7 +522,7 @@ export function HistoryAndGovernanceModal({
         </DialogHeader>
 
         <Tabs defaultValue={detail ? initialTab : "diagnostics"} className="mt-1">
-          <TabsList variant="line" className="w-full justify-start border-b border-border/60">
+          <TabsList variant="line" className="w-full justify-start">
             {detail ? (
               <TabsTrigger value="history">
                 <Icon name="rotate-ccw-clock" className="size-3.5" />
@@ -569,7 +567,7 @@ export function HistoryAndGovernanceModal({
               </Table>
 
               {revisions.length >= 2 ? (
-                <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+                <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 p-3">
                   <span className="type-chrome text-muted-foreground uppercase">Compare Revisions</span>
                   <div className="flex items-center gap-2">
                     <Select value={from} onValueChange={(v) => setFrom(String(v ?? ""))} items={items}>
@@ -652,7 +650,7 @@ export function HistoryAndGovernanceModal({
 
           <TabsContent value="review" className="flex flex-col gap-3 pt-3">
             {detail?.brief.review ? (
-              <div className="rounded-lg border border-border/70 bg-muted/20 p-3">
+              <div className="rounded-lg border border-border bg-muted/20 p-3">
                 <span className="type-chrome text-foreground uppercase">
                   Active Record Review State · {detail.brief.id}
                 </span>
@@ -686,7 +684,7 @@ export function HistoryAndGovernanceModal({
                   {overview.reviews.map((r) => (
                     <div
                       key={r.id}
-                      className="flex items-center justify-between rounded-md border border-border/60 bg-card/40 px-3 py-2"
+                      className="flex items-center justify-between rounded-md border border-border bg-card px-3 py-2"
                     >
                       <div className="flex min-w-0 flex-col">
                         <span className="truncate type-chrome">{r.name}</span>
@@ -714,21 +712,21 @@ export function HistoryAndGovernanceModal({
           <TabsContent value="diagnostics" className="flex flex-col gap-3 pt-3">
             {d ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-lg border border-border/70 bg-card/40 p-3">
+                <div className="rounded-lg border border-border bg-card p-3">
                   <span className="type-meta text-muted-foreground uppercase">Gateway Status</span>
                   <div className="mt-1">
                     <Badge variant={d.ready ? "default" : "destructive"}>{d.ready ? "READY" : "NOT READY"}</Badge>
                   </div>
                 </div>
-                <div className="rounded-lg border border-border/70 bg-card/40 p-3">
+                <div className="rounded-lg border border-border bg-card p-3">
                   <span className="type-meta text-muted-foreground uppercase">Storage Engine</span>
                   <p className="mt-1 type-body">{d.storage ?? "sqlite"}</p>
                 </div>
-                <div className="rounded-lg border border-border/70 bg-card/40 p-3">
+                <div className="rounded-lg border border-border bg-card p-3">
                   <span className="type-meta text-muted-foreground uppercase">Registered Schemas</span>
                   <p className="mt-1 type-body">{d.schemas?.length ?? 0}</p>
                 </div>
-                <div className="rounded-lg border border-border/70 bg-card/40 p-3">
+                <div className="rounded-lg border border-border bg-card p-3">
                   <span className="type-meta text-muted-foreground uppercase">Last Write Snapshot</span>
                   <p className="mt-1 type-body">
                     {overview.as_of && !overview.as_of.startsWith("1970") ? ago(overview.as_of) : "working copy"}
