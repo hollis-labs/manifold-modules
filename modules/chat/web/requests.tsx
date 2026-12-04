@@ -1,4 +1,6 @@
 import type { RequestRenderProps, RequestSourceDefinition } from "@hollis-labs/surface-page/sdk"
+import { CodeOutput } from "@/components/ui/code-output"
+import { Markdown } from "@/components/ui/markdown"
 import { SectionLabel } from "@/components/ui/section-label"
 import { createSeatApprovalRequests, type SeatApproval } from "./request-model"
 
@@ -9,13 +11,13 @@ function SeatApprovalBody({ item }: RequestRenderProps) {
       <h2 className="type-body text-foreground">{item.title}</h2>
       {sa.description && <p className="text-muted-foreground type-chrome">{sa.description}</p>}
       {sa.input !== undefined && (
-        <div className="rounded-md border border-border/80 bg-muted/35 p-3">
-          <div className="mb-1">
-            <SectionLabel>Tool Input</SectionLabel>
-          </div>
-          <pre className="type-identifier overflow-x-auto text-foreground type-chrome whitespace-pre-wrap">
-            {typeof sa.input === "string" ? sa.input : JSON.stringify(sa.input, null, 2)}
-          </pre>
+        <div className="flex min-w-0 flex-col gap-1">
+          <SectionLabel>Tool input</SectionLabel>
+          {typeof sa.input === "string" ? (
+            <CodeOutput label="Tool input">{sa.input}</CodeOutput>
+          ) : (
+            <Markdown>{`~~~json\n${JSON.stringify(sa.input, null, 2)}\n~~~`}</Markdown>
+          )}
         </div>
       )}
     </div>

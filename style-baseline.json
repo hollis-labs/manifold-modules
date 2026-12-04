@@ -90,7 +90,6 @@
         "text-red-500": 1
       },
       "raw-variable": {
-        "bg-[var(--color-muted)]": 1,
         "border-[var(--color-border)]": 2,
         "text-[var(--color-muted-foreground)]": 3
       }
@@ -336,40 +335,6 @@
       },
       "icon-name": {
         "Button:icon": 1
-      }
-    },
-    "modules/usage/web/intelligence.tsx": {
-      "component-restyle": {
-        "Badge:bg-destructive/10": 1,
-        "Badge:bg-destructive/15": 2,
-        "Badge:bg-muted/40": 1,
-        "Badge:bg-primary/10": 1,
-        "Badge:bg-primary/15": 1,
-        "Badge:bg-success/15": 1,
-        "Badge:bg-warning/10": 1,
-        "Badge:bg-warning/15": 2,
-        "Badge:border-border": 1,
-        "Badge:border-destructive/45": 1,
-        "Badge:border-destructive/50": 2,
-        "Badge:border-primary/40": 2,
-        "Badge:border-success/40": 1,
-        "Badge:border-warning/45": 3,
-        "Badge:h-4.5": 1,
-        "Badge:h-5": 1,
-        "Badge:px-1.5": 1,
-        "Badge:px-2": 1,
-        "Badge:text-destructive": 2,
-        "Badge:text-muted-foreground": 1,
-        "Badge:text-primary": 1,
-        "Badge:text-success": 1,
-        "Badge:text-warning": 2
-      }
-    },
-    "modules/usage/web/trends.tsx": {
-      "raw-variable": {
-        "var(--color-chart-2)": 1,
-        "var(--color-muted-foreground)": 1,
-        "var(--color-primary)": 1
       }
     },
     "modules/viewer/web/index.tsx": {
