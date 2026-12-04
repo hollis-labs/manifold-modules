@@ -14,7 +14,9 @@ using this collection requires no running Registry service.
 
 ## Use from an app
 
-Choose an exact collection version in the app's `go.mod`. For example, importing
+Collection v0.2.0 requires Surface v0.30.0. Pin the collection and Surface in the
+app's `go.mod`, use the matching 0.30.0 Surface npm packages and install registry
+items from the v0.30.0 tag. For example, importing
 `github.com/hollis-labs/manifold-modules/modules/notes` registers Notes. Unselected
 modules are not imported into the app binary. Preserve app-local modules and
 settings when adopting shared modules.
