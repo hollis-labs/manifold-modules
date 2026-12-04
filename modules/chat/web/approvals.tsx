@@ -126,7 +126,17 @@ async function answerCard(c: ServerCard, a: Answer) {
   })
 }
 
-export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
+export function ApprovalsOverlay({
+  api,
+  settlement,
+}: {
+  api: ModuleAPI
+  settlement?: {
+    ready?: boolean
+    subjects: ReadonlySet<string>
+    setSettled(subject: string, settled: boolean): Promise<void>
+  }
+}) {
   const autoOpen = useSetting<boolean>("chat.approvals_auto_open") ?? true
   const snoozeMin = useSetting<number>("chat.approvals_snooze_minutes") ?? 10
   const names = (useSetting<Record<string, string>>("chat.seat_names") ?? {}) as Record<string, string>
@@ -217,9 +227,9 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
   const items = useMemo(
     () =>
       [...seatItems.filter((a) => a.session !== inFront).map((a) => fromSeat(a, names)), ...cards.map(fromCard)].filter(
-        (i) => !dismissed.has(i.key),
+        (i) => settlement?.ready !== false && !dismissed.has(i.key) && !settlement?.subjects.has(i.key),
       ),
-    [seatItems, cards, dismissed, names, inFront],
+    [seatItems, cards, dismissed, names, inFront, settlement?.subjects, settlement?.ready],
   )
   // What the chat in front shows inline counts as seen: leaving that chat does not open the
   // queue over the next window; the button says it is waiting.
@@ -265,6 +275,19 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
     [api, loadSeats, loadCards],
   )
 
+  async function settle(rows: Item[]) {
+    if (!settlement || busy) return
+    setBusy(true)
+    setError("")
+    try {
+      for (const row of rows) await settlement.setSettled(row.key, true)
+    } catch {
+      setError("Could not settle all selected approvals. Try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const snooze = () => {
     snoozedUntil.current = Date.now() + Math.max(1, snoozeMin) * 60_000
     setOpen(false)
@@ -308,7 +331,13 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
           </DialogHeader>
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
             {items.map((i) => (
-              <Row key={i.key} item={i} busy={busy} onAnswer={(a) => void answer([i], a)} />
+              <Row
+                key={i.key}
+                item={i}
+                busy={busy}
+                onSettle={settlement ? () => void settle([i]) : undefined}
+                onAnswer={(a) => void answer([i], a)}
+              />
             ))}
           </div>
           {error && <p className="type-chrome text-red-500">{error}</p>}
@@ -355,9 +384,11 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
                 variant="ghost"
                 disabled={busy}
                 title="Hide these without answering; each stays in its own chat"
-                onClick={() => setDismissed((d) => new Set([...d, ...items.map((i) => i.key)]))}
+                onClick={() =>
+                  settlement ? void settle(items) : setDismissed((d) => new Set([...d, ...items.map((i) => i.key)]))
+                }
               >
-                Dismiss all
+                {settlement ? "Settle all" : "Dismiss all"}
               </Button>
             </div>
             <div className="flex gap-1.5">
@@ -378,7 +409,17 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
   )
 }
 
-function Row({ item, busy, onAnswer }: { item: Item; busy: boolean; onAnswer: (a: Answer) => void }) {
+function Row({
+  item,
+  busy,
+  onAnswer,
+  onSettle,
+}: {
+  item: Item
+  busy: boolean
+  onSettle?: () => void
+  onAnswer: (a: Answer) => void
+}) {
   const [show, setShow] = useState(false)
   const input = item.input === undefined ? "" : JSON.stringify(item.input, null, 2)
   return (
@@ -402,6 +443,11 @@ function Row({ item, busy, onAnswer }: { item: Item; busy: boolean; onAnswer: (a
         {input && (
           <Button size="xs" variant="ghost" onClick={() => setShow((v) => !v)}>
             {show ? "Hide input" : "Show input"}
+          </Button>
+        )}
+        {onSettle && (
+          <Button size="xs" variant="ghost" disabled={busy} onClick={onSettle}>
+            Settle
           </Button>
         )}
         <Button size="xs" variant="ghost" disabled={busy} onClick={() => onAnswer("deny")}>
