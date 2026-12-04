@@ -64,23 +64,37 @@ import {
   Conversation,
   ConversationContent,
   ConversationEmptyState,
+  ConversationLane,
+  ConversationLayout,
   ConversationScrollButton,
   ConversationViewport,
 } from "@/components/ui/conversation"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { FootLine, FootLineActions, FootLineCounts } from "@/components/ui/foot-line"
 import { IconButton } from "@/components/ui/icon-button"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
-import { Item } from "@/components/ui/item"
+import { NavigationBranch, NavigationRow } from "@/components/ui/item"
 import { Kbd } from "@/components/ui/kbd"
 import { MessageNotice } from "@/components/ui/message"
 import { MetaLine } from "@/components/ui/meta-line"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { PromptInput, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
+import { PromptInput, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "@/components/ui/prompt-input"
 import { SectionLabel } from "@/components/ui/section-label"
+import {
+  Sidebar,
+  SidebarBody,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarLayout,
+  SidebarSubgroupLabel,
+  SidebarToggle,
+} from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ViewHeader } from "@/components/ui/view-header"
-import { ActivityLine, isFolded } from "./activity"
+import { OverlayRegion } from "@/components/ui/window-scope"
+import { ActivityLine, ActivityOverlay, type ContextChip, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
 import { LOCAL_PREFIX, LOCAL_SEATS, localSeats, setForwardSeats } from "./forward"
 import {
@@ -96,7 +110,7 @@ import {
 import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
 import { seatApprovalRequests } from "./requests"
 import { movePin, orderRoster, parsePins } from "./roster"
-import { RosterSplit, rosterStartWidth } from "./roster-split"
+import { ROSTER_MAX, ROSTER_MIN } from "./roster-split"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
 
 type State = "stopped" | "starting" | "idle" | "running" | "stalled" | "waiting" | "crashed"
@@ -165,30 +179,37 @@ interface SeatsReply {
 
 const WIRE_BASE = "/api/m/chat/h/chat/v1"
 const POLL_MS = 4000
-/** Narrower than this (CSS pixels of the window, not the screen), the chat shows one pane. */
-const SLIM_PX = 560
+/** Narrower than this (CSS pixels of the window), the roster opens as an OverlayPanel drawer (G7/G17). */
+const SLIM_PX = 640
 
-// A state's colour comes from the theme, and means the same here as everywhere else: green is
-// ready, cyan is the agent working, magenta is the agent waiting on the owner, yellow needs a
-// look, red is broken.
+// Routine healthy states stay neutral (G10); state colours mark active work, waiting, or trouble.
 const stateTone: Record<State, string> = {
-  stopped: "bg-muted-foreground/50",
+  stopped: "border border-muted-foreground/60 bg-transparent",
   starting: "bg-warning animate-pulse motion-reduce:animate-none",
-  idle: "bg-success",
-  running: "bg-chart-2 animate-pulse motion-reduce:animate-none",
+  idle: "bg-muted-foreground/55",
+  running: "bg-info animate-pulse motion-reduce:animate-none",
   stalled: "bg-warning",
-  waiting: "bg-chart-3",
+  waiting: "bg-attention",
   crashed: "bg-destructive",
 }
 const stateBadgeTone = {
   stopped: "neutral",
   starting: "warning",
-  idle: "success",
+  idle: "neutral",
   running: "info",
   stalled: "warning",
   waiting: "attention",
   crashed: "destructive",
 } as const
+const stateLabel: Record<State, string> = {
+  stopped: "Stopped",
+  starting: "Starting",
+  idle: "Idle",
+  running: "Running",
+  stalled: "Stalled",
+  waiting: "Waiting",
+  crashed: "Crashed",
+}
 const stateSays: Record<State, string> = {
   stopped: "Stopped",
   starting: "Starting",
@@ -210,12 +231,27 @@ function StateDot({ state }: { state: State }) {
   )
 }
 
-/** The state said once, as a word with its dot (the session header). */
+const stateTextTone: Record<State, string> = {
+  stopped: "text-muted-foreground",
+  starting: "text-warning",
+  idle: "text-muted-foreground",
+  running: "text-info",
+  stalled: "text-warning",
+  waiting: "text-attention",
+  crashed: "text-destructive",
+}
+
+/** The state said once inline as a quiet dot + word (01-agent-chat header, G10). */
 function StateBadge({ state }: { state: State }) {
+  const tone = stateBadgeTone[state]
   return (
-    <Badge size="xs" tone={stateBadgeTone[state]} dot title={stateSays[state] ?? state}>
-      {state}
-    </Badge>
+    <span
+      title={stateSays[state] ?? state}
+      className={`inline-flex shrink-0 items-center gap-1.5 type-label ${stateTextTone[state] ?? "text-muted-foreground"}`}
+    >
+      <Badge bare size="xs" tone={tone} aria-hidden="true" />
+      <span>{stateLabel[state] ?? state}</span>
+    </span>
   )
 }
 
@@ -438,7 +474,9 @@ function ChatView({ win, desk, api }: ViewProps) {
   const [details, setDetails] = useState<Seat | null>(null)
   // Read once: the panel takes its width when it mounts, and the owner's drag keeps it from then on.
   const savedRosterWidth = useSetting<number>("chat.roster_width")
-  const [rosterWidth] = useState(() => rosterStartWidth(savedRosterWidth))
+  const [rosterWidth] = useState(() =>
+    savedRosterWidth && savedRosterWidth >= ROSTER_MIN ? Math.min(savedRosterWidth, ROSTER_MAX) : undefined,
+  )
   const pins = parsePins(useSetting<string>("chat.pinned_seats"))
   const recentMin = useSetting<number>("chat.recent_minutes") ?? 15
   const now = Date.now()
@@ -493,7 +531,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     wasRoster.current = showRoster
   }, [slim, showRoster, runtime])
 
-  const rowProps = (s: Seat) => ({
+  const rowProps = (s: Seat, leadTag?: boolean) => ({
     api,
     seat: s,
     selected,
@@ -503,7 +541,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     onPin: togglePin,
     onHide: () => toggleHide(s.seat),
     onDetails: () => setDetails(s),
-    tag: org.lead === s.seat ? "Lead" : undefined,
+    tag: leadTag || org.lead === s.seat || s.kind === "lead" ? "Lead" : undefined,
     onRename: (name: string) => renameSeat(s.seat, name),
     onChanged: reload,
     pinned: pins.includes(s.seat),
@@ -513,15 +551,92 @@ function ChatView({ win, desk, api }: ViewProps) {
 
   useEffect(() => {
     desk.report(win.id, { kind: "chat", ref: selected ? `chat:${selected}` : "chat:seats" })
-    void desk.setTitle(win.id, seat && session ? `Chat · ${seat.name}` : "Agent chat")
-  }, [desk, win.id, selected, seat, session])
+    void desk.setTitle(win.id, "Agents")
+  }, [desk, win.id, selected])
+
+  // The owner can fold the roster away on desktop, or open it as an overlay drawer when narrow.
+  const [rosterOpen, setRosterOpen] = useState(true)
+  const [collapsedDivs, setCollapsedDivs] = useState<Record<string, boolean>>({})
+  const toggleDiv = (id: string) => setCollapsedDivs((prev) => ({ ...prev, [id]: !prev[id] }))
+  const runningCount = useMemo(
+    () => every.filter((s) => s.sessions.some((sess) => sess.state === "running")).length,
+    [every],
+  )
+  const waitingCount = useMemo(
+    () => every.filter((s) => s.sessions.some((sess) => sess.state === "waiting")).length,
+    [every],
+  )
+
+  // Agency -> Division (with count) -> Cell -> Agents grouping when org structure is available.
+  const hierarchy = useMemo(() => {
+    if (!org.supported || org.agencies.length === 0) return null
+    if (org.scope === "unassigned" || org.scope.startsWith("cell:")) return null
+    const bySeat = new Map(roster.rest.map((s) => [s.seat, s]))
+    const placed = new Set<string>()
+    for (const a of org.agencies) {
+      for (const d of a.divisions) {
+        for (const m of d.members ?? []) placed.add(m)
+        for (const c of d.cells ?? []) {
+          for (const m of c.members ?? []) placed.add(m)
+        }
+      }
+    }
+    const unassigned = roster.rest.filter((s) => !placed.has(s.seat))
+    const filterAgencyId = org.scope.startsWith("agency:") ? org.scope.slice("agency:".length) : ""
+    const filterDivId = org.scope.startsWith("division:") ? org.scope.slice("division:".length) : ""
+    const agenciesToShow = filterAgencyId
+      ? org.agencies.filter((a) => a.id === filterAgencyId)
+      : filterDivId
+        ? org.agencies.filter((a) => a.divisions.some((d) => d.id === filterDivId))
+        : org.agencies
+    const foldUnassignedIntoSingle = org.scope === "all" && agenciesToShow.length === 1
+
+    const groups = agenciesToShow
+      .map((agency) => {
+        const directSeats = foldUnassignedIntoSingle ? unassigned : []
+        const divisions = agency.divisions
+          .filter((d) => !filterDivId || d.id === filterDivId)
+          .map((d) => {
+            const seen = new Set<string>()
+            const direct: Seat[] = []
+            for (const id of d.members ?? []) {
+              const s = bySeat.get(id)
+              if (s && !seen.has(id)) {
+                seen.add(id)
+                direct.push(s)
+              }
+            }
+            const cells = (d.cells ?? [])
+              .map((c) => {
+                const members: Seat[] = []
+                const ordered = c.lead ? [c.lead, ...(c.members ?? []).filter((m) => m !== c.lead)] : (c.members ?? [])
+                for (const id of ordered) {
+                  const s = bySeat.get(id)
+                  if (s && !seen.has(id)) {
+                    seen.add(id)
+                    members.push(s)
+                  }
+                }
+                return { id: c.id, name: c.name, lead: c.lead, members }
+              })
+              .filter((c) => c.members.length > 0)
+            const count = direct.length + cells.reduce((sum, c) => sum + c.members.length, 0)
+            return { id: d.id, name: d.name, direct, cells, count }
+          })
+          .filter((d) => d.count > 0)
+        const count = directSeats.length + divisions.reduce((sum, d) => sum + d.count, 0)
+        return { id: agency.id, name: agency.name, showHeader: !filterDivId, directSeats, divisions, count }
+      })
+      .filter((a) => a.count > 0)
+
+    const leftover = foldUnassignedIntoSingle ? [] : org.scope === "all" ? unassigned : []
+    return { groups, leftover }
+  }, [org.supported, org.agencies, org.scope, roster.rest])
 
   const rosterEl = (
-    <aside className="flex size-full min-h-0 flex-col">
-      {/* The same height and rule as the session header beside it, so one line runs across the window. */}
-      <div
-        className={`flex h-10 shrink-0 items-center border-b border-border pr-1.5 ${org.supported ? "gap-1 pl-1.5" : "gap-2 pl-3"}`}
-      >
+    <Sidebar label="Agent seats">
+      {/* Same 40px height and hairline as ViewHeader compact beside it so one line runs across. */}
+      <SidebarHeader>
         {org.supported ? (
           <RosterScopeControls org={org} host={reply?.host ?? ""} onManage={openManager} />
         ) : (
@@ -530,30 +645,33 @@ function ChatView({ win, desk, api }: ViewProps) {
             <span className="min-w-0 flex-1 truncate type-label text-muted-foreground">{reply ? reply.host : ""}</span>
           </>
         )}
-        <IconButton
-          type="button"
-          variant="chrome-icon"
-          size="icon-xs"
-          title="Refresh"
-          onClick={() => void refreshAll(reload, org.reload)}
-          label="Refresh the roster"
-          icon={<Icon name="refresh-cw" size={12} />}
-        />
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {waitingCount > 0 && (
+            <Badge size="xs" tone="attention" dot>
+              {waitingCount} need you
+            </Badge>
+          )}
+          <IconButton
+            type="button"
+            variant="chrome-icon"
+            size="icon-xs"
+            title="Refresh"
+            onClick={() => void refreshAll(reload, org.reload)}
+            label="Refresh the roster"
+            icon={<Icon name="refresh-cw" size={12} />}
+          />
+        </div>
+      </SidebarHeader>
+      <SidebarBody>
         {error && (
           <MessageNotice tone="error" className="px-2 py-1">
             {error}
           </MessageNotice>
         )}
-        {roster.lead && <SeatRow {...rowProps(roster.lead)} recent={roster.recent.has(roster.lead.seat)} />}
+        {roster.lead && <SeatRow {...rowProps(roster.lead, true)} recent={roster.recent.has(roster.lead.seat)} />}
         {roster.pinned.length > 0 && (
-          <div
-            className="flex flex-col gap-px"
-            onDragOver={(e: DragEvent) => dragging && e.preventDefault()}
-            onDrop={() => dropOn(null)}
-          >
-            <RosterLabel>Pinned</RosterLabel>
+          <SidebarGroup onDragOver={(e: DragEvent) => dragging && e.preventDefault()} onDrop={() => dropOn(null)}>
+            <SidebarGroupLabel>Pinned</SidebarGroupLabel>
             {roster.pinned.map((s) => (
               <div
                 key={s.seat}
@@ -570,30 +688,103 @@ function ChatView({ win, desk, api }: ViewProps) {
                 <SeatRow {...rowProps(s)} />
               </div>
             ))}
-            {roster.rest.length > 0 && <RosterLabel>All seats</RosterLabel>}
-          </div>
+          </SidebarGroup>
         )}
-        {roster.rest.map((s) => (
-          <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
-        ))}
+        {hierarchy ? (
+          <>
+            {hierarchy.groups.map((agency) => (
+              <SidebarGroup key={agency.id} data-slot="roster-agency">
+                {agency.showHeader && (
+                  <div className="flex min-h-6 items-center justify-between gap-2 px-1.5">
+                    <span className="min-w-0 flex-1 truncate type-chrome text-foreground">{agency.name}</span>
+                    <span className="shrink-0 type-label text-muted-foreground tabular-nums">
+                      {agency.count} {agency.count === 1 ? "agent" : "agents"}
+                    </span>
+                  </div>
+                )}
+                {agency.directSeats.map((s) => (
+                  <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+                ))}
+                {agency.divisions.map((div) => {
+                  const expanded = !collapsedDivs[div.id]
+                  return (
+                    <SidebarGroup key={div.id} data-slot="roster-division">
+                      <SidebarGroupLabel
+                        collapsible
+                        expanded={expanded}
+                        onToggle={() => toggleDiv(div.id)}
+                        count={div.count}
+                      >
+                        {div.name}
+                      </SidebarGroupLabel>
+                      {expanded && (
+                        <>
+                          {div.direct.map((s) => (
+                            <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+                          ))}
+                          {div.cells.map((cell) => (
+                            <div key={cell.id} data-slot="roster-cell" className="flex flex-col gap-0.5">
+                              <SidebarSubgroupLabel>{cell.name}</SidebarSubgroupLabel>
+                              {cell.members.map((s) => (
+                                <SeatRow
+                                  key={s.seat}
+                                  {...rowProps(s, cell.lead === s.seat)}
+                                  recent={roster.recent.has(s.seat)}
+                                />
+                              ))}
+                            </div>
+                          ))}
+                        </>
+                      )}
+                    </SidebarGroup>
+                  )
+                })}
+              </SidebarGroup>
+            ))}
+            {hierarchy.leftover.length > 0 && (
+              <SidebarGroup>
+                <SidebarGroupLabel count={hierarchy.leftover.length}>Unassigned</SidebarGroupLabel>
+                {hierarchy.leftover.map((s) => (
+                  <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+                ))}
+              </SidebarGroup>
+            )}
+          </>
+        ) : (
+          roster.rest.length > 0 && (
+            <SidebarGroup>
+              {roster.pinned.length > 0 && <SidebarGroupLabel>All seats</SidebarGroupLabel>}
+              {roster.rest.map((s) => (
+                <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
+              ))}
+            </SidebarGroup>
+          )
+        )}
         {reply && every.length === 0 && (
           <p className="px-2 py-1 type-chrome text-muted-foreground">No seats on this host.</p>
         )}
         <RosterOrgNotes org={org} hasSeats={!!reply && every.length > 0} onManage={openManager} />
-        {hidden.length > 0 && (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="mt-1  justify-start gap-2  text-muted-foreground"
-            onClick={() => setShowHidden((v) => !v)}
-          >
-            <span className="grid size-4 place-items-center">
-              <Icon name={showHidden ? "eye-off" : "eye"} size={12} />
+      </SidebarBody>
+      <SidebarFooter>
+        <FootLine variant="pane">
+          <FootLineCounts>
+            <span>
+              {hidden.length > 0
+                ? `${hidden.length} hidden${runningCount > 0 ? ` · ${runningCount} running` : ""}`
+                : runningCount > 0
+                  ? `${every.length} seats · ${runningCount} running`
+                  : `${every.length} ${every.length === 1 ? "seat" : "seats"}`}
             </span>
-            {showHidden ? "Hide hidden seats" : `${hidden.length} hidden ${hidden.length === 1 ? "seat" : "seats"}`}
-          </Button>
-        )}
-      </div>
+          </FootLineCounts>
+          {hidden.length > 0 && (
+            <FootLineActions>
+              <Button variant="ghost" size="xs" onClick={() => setShowHidden((v) => !v)}>
+                {showHidden ? "Hide" : "Show"}
+              </Button>
+            </FootLineActions>
+          )}
+        </FootLine>
+      </SidebarFooter>
       <SeatDetails
         api={api}
         seat={details}
@@ -602,12 +793,11 @@ function ChatView({ win, desk, api }: ViewProps) {
         onChanged={reload}
         onSelect={select}
       />
-    </aside>
+    </Sidebar>
   )
-  // The owner can fold the roster away to give the conversation the whole window.
-  const [rosterCollapsed, setRosterCollapsed] = useState(false)
+
   const threadEl = (
-    <main className="flex size-full min-w-0 flex-col">
+    <main className="flex size-full min-w-0 flex-col bg-background">
       {org.managing ? (
         <OrgManager
           api={api}
@@ -634,64 +824,59 @@ function ChatView({ win, desk, api }: ViewProps) {
           desk={desk}
           seat={seat}
           session={session}
-          rosterCollapsed={rosterCollapsed}
-          onToggleRoster={() => setRosterCollapsed((v) => !v)}
           onChanged={reload}
           onSelect={select}
-          onBack={slim ? () => setShowRoster(true) : undefined}
           scopeNote={org.outside(seat.seat)}
+          attentionCount={waitingCount}
+          showAttentionCount={slim || !rosterOpen}
         />
       ) : (
-        <ConversationEmptyState
-          icon={<Icon name="messages-square" size={28} />}
-          title="Pick a seat"
-          description="A continuity seat keeps one long-running session; a concurrent seat can run several."
-        />
+        <div className="flex h-full min-h-0 flex-col">
+          <ViewHeader compact leading={<SidebarToggle />} title="Agent chat" />
+          <ConversationEmptyState
+            icon={<Icon name="messages-square" size={28} />}
+            title="Pick a seat"
+            description="A continuity seat keeps one long-running session; a concurrent seat can run several."
+          />
+        </div>
       )}
     </main>
   )
 
-  // A slim window (a phone, a narrow tile) has room for one of them: the roster, or the chat
-  // with a way back to the roster.
-  if (slim) {
-    return (
-      <div ref={rootRef} className="h-full min-h-0 type-body">
-        {(org.managing || (session && seat)) && !showRoster ? threadEl : rosterEl}
-      </div>
-    )
-  }
   return (
     <div ref={rootRef} className="h-full min-h-0 type-body">
-      {/* The roster's width is the owner's: only their drag (or arrow keys) on the divider is
-          kept, as the live setting chat.roster_width; a resize of the window never is. */}
-      <RosterSplit
-        roster={rosterEl}
-        thread={threadEl}
-        collapsed={rosterCollapsed}
-        width={rosterWidth}
-        onKeep={(px) => void setSetting("chat.roster_width", px).catch(() => {})}
-      />
+      <SidebarLayout
+        side="left"
+        width="md"
+        open={slim ? showRoster : rosterOpen}
+        onOpenChange={(next) => {
+          if (slim) setShowRoster(next)
+          else setRosterOpen(next)
+        }}
+        sizePx={rosterWidth}
+        onSizeChange={(px) => void setSetting("chat.roster_width", px).catch(() => {})}
+        narrow="overlay"
+        narrowBelow={SLIM_PX}
+        sidebarTitle="Agent seats"
+        shortcut
+        collapsedHandle={false}
+        sidebar={rosterEl}
+        className="h-full"
+      >
+        {threadEl}
+      </SidebarLayout>
     </div>
   )
 }
 
-/** A group's label in the roster. */
-function RosterLabel({ children }: { children: string }) {
-  return (
-    <div className="px-2 pt-2 pb-1 first:pt-1">
-      <SectionLabel>{children}</SectionLabel>
-    </div>
-  )
-}
+const statePriority: State[] = ["running", "waiting", "crashed", "stalled", "starting", "idle", "stopped"]
 
-// One row shape for a seat and for a session: a 16px lead (the state, or the seat's icon), the
-// name, and on the right when it last said something. The row's actions take the time's place
-// while the pointer or the keyboard is in the row, so nothing moves.
-const rowBase = "flex-nowrap"
-const rowTime =
-  "pointer-events-none absolute right-2 type-label group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:opacity-0"
-const rowActs =
-  "absolute right-1 flex items-center opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-popup-open]]:opacity-100"
+function aggregateSeatState(sessions: Session[]): State | undefined {
+  for (const st of statePriority) {
+    if (sessions.some((s) => s.state === st)) return st
+  }
+  return undefined
+}
 
 function SeatRow({
   api,
@@ -756,15 +941,32 @@ function SeatRow({
     else if (latest) onSelect(latest.id)
     else if (continuity || canAdd) onOpen(seat.seat)
   }
+  const aggState = !continuity && seat.sessions.length > 0 ? aggregateSeatState(seat.sessions) : undefined
+  const rowState: State | undefined = seat.error ? "crashed" : (only?.state ?? aggState)
   const lead = seat.error ? (
-    <Icon name="triangle-exclamation-point" size={13} className="text-destructive" />
-  ) : only ? (
-    <StateDot state={only.state} />
+    <StateDot state="crashed" />
+  ) : rowState ? (
+    <StateDot state={rowState} />
   ) : (
     <Icon name={continuity ? "user-round" : "users-round"} size={13} className="text-muted-foreground" />
   )
+  const exceptionState: State | undefined = seat.error
+    ? "crashed"
+    : only && (only.state === "crashed" || only.state === "stalled" || only.state === "waiting")
+      ? only.state
+      : undefined
+  const exceptionLabel =
+    exceptionState === "waiting" ? "Waiting on you" : exceptionState ? stateLabel[exceptionState] : ""
+  const exceptionReason = seat.error || only?.last_error || ""
+  const rowAge = only
+    ? only.state === "stopped" && since(only.last_event_at, now)
+      ? `stopped · ${since(only.last_event_at, now)}`
+      : since(only.last_event_at, now)
+    : latest
+      ? since(latest.last_event_at, now)
+      : ""
   return (
-    <div className={`flex flex-col gap-px ${hidden ? "opacity-60" : ""}`}>
+    <div className={`flex flex-col ${hidden ? "opacity-60" : ""}`}>
       {renamingSeat ? (
         <div className="flex h-7 items-center gap-2 px-2">
           <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
@@ -778,51 +980,37 @@ function SeatRow({
           />
         </div>
       ) : (
-        <div className="group/row relative flex items-center">
-          <Item
-            as="button"
-            size="dense"
-            type="button"
-            disabled={!!seat.error || busy}
-            selected={active}
-            aria-current={active}
-            onClick={() => {
-              if (!seat.error && !busy) openSeat()
-            }}
-            className={`${rowBase} ${continuity ? "pr-9" : "pr-14"} `}
-            title={seat.error || seat.summary}
-          >
-            <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
-            <span className="min-w-0 flex-1 truncate font-medium">{seat.name}</span>
-            {tag && <Badge variant="outline">{tag}</Badge>}
-          </Item>
-          {only && (
-            <span className={`${rowTime} ${recent ? "text-chart-2" : "text-muted-foreground"}`}>
-              {since(only.last_event_at, now)}
-            </span>
-          )}
-          <div className={`${rowActs} ${canAdd ? "!opacity-100" : ""}`}>
-            {canAdd && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                type="button"
-                disabled={busy}
-                className="size-6 text-muted-foreground"
-                title={`New session with ${seat.name}`}
-                aria-label={`New session with ${seat.name}`}
-                onClick={() => onOpen(seat.seat)}
-              >
-                {busy ? <Spinner className="size-3" /> : <Icon name="plus" size={13} />}
-              </Button>
-            )}
-            <span
-              className={
-                canAdd
-                  ? "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-popup-open]]:opacity-100"
-                  : ""
-              }
-            >
+        <NavigationRow
+          lead={lead}
+          disabled={busy}
+          selected={active}
+          title={seat.error || seat.summary}
+          onClick={() => (seat.error ? onDetails() : openSeat())}
+          meta={rowAge && <span className={recent ? "text-foreground" : undefined}>{rowAge}</span>}
+          detail={
+            exceptionState && (
+              <>
+                <span className={stateTextTone[exceptionState]}>{exceptionLabel}</span>
+                {exceptionReason && ` · ${exceptionReason}`}
+              </>
+            )
+          }
+          actions={
+            <>
+              {canAdd && (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  type="button"
+                  disabled={busy}
+                  className="size-6 text-muted-foreground"
+                  title={`New session with ${seat.name}`}
+                  aria-label={`New session with ${seat.name}`}
+                  onClick={() => onOpen(seat.seat)}
+                >
+                  {busy ? <Spinner className="size-3" /> : <Icon name="plus" size={13} />}
+                </Button>
+              )}
               <SeatMenu
                 seat={seat}
                 pinned={pinned}
@@ -832,24 +1020,20 @@ function SeatRow({
                 onDetails={onDetails}
                 onRename={() => setRenamingSeat(true)}
               />
-            </span>
-          </div>
-        </div>
-      )}
-      {seat.error && (
-        <p className="truncate pr-2 pb-1 pl-8 type-label text-destructive" title={seat.error}>
-          {seat.error}
-        </p>
+            </>
+          }
+        >
+          <span className="min-w-0 truncate">{seat.name}</span>
+          {tag && <span className="shrink-0 type-label text-muted-foreground">{tag.toLowerCase()}</span>}
+        </NavigationRow>
       )}
       {!continuity && seat.sessions.length > 0 && (
-        // The sessions hang from a guide line under the seat's icon.
-        <div className="ml-[15px] flex flex-col gap-px border-l border-border pl-1.5">
-          {seat.sessions.map((s) =>
-            renaming === s.id ? (
-              <div key={s.id} className="flex h-[26px] items-center gap-2 px-2">
-                <span className="grid size-4 shrink-0 place-items-center">
-                  <StateDot state={s.state} />
-                </span>
+        // The sessions hang from a guide line under the seat's state dot (01-agent-chat).
+        <NavigationBranch>
+          {seat.sessions.map((s) => {
+            const age = since(s.last_event_at, now)
+            return renaming === s.id ? (
+              <div key={s.id} className="flex h-7 items-center gap-2 px-1.5">
                 <RenameField
                   value={s.title ?? ""}
                   onSave={(t) => void rename(s.id, t)}
@@ -857,32 +1041,29 @@ function SeatRow({
                 />
               </div>
             ) : (
-              <div key={s.id} className="group/row relative flex items-center">
-                <Item
-                  as="button"
-                  size="dense"
-                  type="button"
-                  selected={s.id === selected}
-                  aria-current={s.id === selected}
-                  onClick={() => onSelect(s.id)}
-                  onDoubleClick={() => setRenaming(s.id)}
-                  className={`${rowBase} pr-9`}
-                >
-                  <span className="grid size-4 shrink-0 place-items-center">
-                    <StateDot state={s.state} />
-                  </span>
-                  <span className={`min-w-0 flex-1 truncate ${s.title ? "" : "text-muted-foreground"}`}>
-                    {s.title || "Untitled session"}
-                  </span>
-                </Item>
-                <span className={`${rowTime} text-muted-foreground`}>{since(s.last_event_at, now)}</span>
-                <div className={rowActs}>
+              <NavigationRow
+                key={s.id}
+                secondary
+                selected={s.id === selected}
+                onClick={() => onSelect(s.id)}
+                onDoubleClick={() => setRenaming(s.id)}
+                meta={
+                  <>
+                    {s.state === "running" && <Badge bare size="xs" tone="info" aria-hidden="true" />}
+                    <span>{age ? `${s.state} · ${age}` : "new"}</span>
+                  </>
+                }
+                actions={
                   <SessionMenu canArchive onRename={() => setRenaming(s.id)} onArchive={() => void archive(s.id)} />
-                </div>
-              </div>
-            ),
-          )}
-        </div>
+                }
+              >
+                <span className={`min-w-0 flex-1 truncate ${s.title ? "" : "text-muted-foreground"}`}>
+                  {s.title || "Untitled session"}
+                </span>
+              </NavigationRow>
+            )
+          })}
+        </NavigationBranch>
       )}
     </div>
   )
@@ -895,12 +1076,11 @@ function SessionPane({
   desk,
   seat,
   session,
-  rosterCollapsed,
-  onToggleRoster,
   onChanged,
   onSelect,
-  onBack,
   scopeNote,
+  attentionCount = 0,
+  showAttentionCount = false,
 }: {
   store: ConversationStore
   queue: SessionQueue
@@ -908,20 +1088,72 @@ function SessionPane({
   desk: Desk
   seat: Seat
   session: Session
-  rosterCollapsed: boolean
-  onToggleRoster: () => void
   onChanged: () => Promise<void>
   onSelect: (id: string) => void
-  /** Set in a slim window: back to the roster. */
-  onBack?: () => void
   /** "Outside Build cell": the roster's scope leaves this agent out. */
   scopeNote?: string
+  attentionCount?: number
+  showAttentionCount?: boolean
 }) {
   const [searching, setSearching] = useState(false)
+  const [activityOpen, setActivityOpen] = useState(false)
+  const [contextChips, setContextChips] = useState<ContextChip[]>([])
   const [focus, setFocus] = useState("")
   const [renaming, setRenaming] = useState(false)
   const [turnsDone, setTurnsDone] = useState(0)
   useEffect(() => store?.onRunEnd(() => setTurnsDone((n) => n + 1)), [store])
+
+  const attachContext = useCallback((chip: Omit<ContextChip, "id">) => {
+    const id = `${chip.kind}:${chip.ref}`
+    setContextChips((prev) => (prev.some((c) => c.id === id) ? prev : [...prev, { ...chip, id }]))
+  }, [])
+  const removeContext = useCallback((id: string) => {
+    setContextChips((prev) => prev.filter((c) => c.id !== id))
+  }, [])
+  const clearContext = useCallback(() => setContextChips([]), [])
+
+  const handleCiteDragOver = useCallback((e: DragEvent) => {
+    if (e.dataTransfer.types.includes("application/x-surface-cite")) {
+      e.preventDefault()
+      e.dataTransfer.dropEffect = "copy"
+    }
+  }, [])
+
+  const handleCiteDrop = useCallback(
+    (e: DragEvent) => {
+      const raw = e.dataTransfer.getData("application/x-surface-cite")
+      if (!raw) return
+      e.preventDefault()
+      try {
+        const parsed = JSON.parse(raw) as {
+          kind?: string
+          canonical?: string
+          raw?: string
+          ref?: string
+          label?: string
+        }
+        const ref = parsed.ref || parsed.raw || parsed.canonical || ""
+        if (!ref) return
+        const kind = parsed.kind || "ref"
+        const chip = makeContextChip(kind, ref, parsed.label)
+        attachContext(chip)
+      } catch {
+        // ignore malformed drag payload
+      }
+    },
+    [attachContext],
+  )
+
+  useEffect(() => {
+    const onAttach = (e: Event) => {
+      const detail = (e as CustomEvent<{ kind?: string; ref?: string; canonical?: string; label?: string }>).detail
+      const ref = detail?.ref || detail?.canonical || ""
+      if (!ref) return
+      attachContext(makeContextChip(detail?.kind || "ref", ref, detail?.label))
+    }
+    window.addEventListener("surface:chat-attach-context", onAttach)
+    return () => window.removeEventListener("surface:chat-attach-context", onAttach)
+  }, [attachContext])
 
   const [logs, setLogs] = useState<string[] | null>(null)
   const [acting, setActing] = useState("")
@@ -957,50 +1189,77 @@ function SessionPane({
     setLogs(r.lines)
   }, [api, session.id, logs])
 
+  const modelSummary = [seat.model || seat.adapter, seat.effort].filter(Boolean).join(" · ")
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="@container/chat flex h-full min-h-0 flex-col bg-background">
       <div className="@container/head shrink-0">
-        <ViewHeader title={seat.name} description={titled ? session.title || "Untitled session" : undefined}>
-          {onBack ? (
-            <IconButton size="icon-xs" label="Back to the seats" icon={<Icon name="chevron-left" />} onClick={onBack} />
-          ) : (
-            <IconButton
-              size="icon-xs"
-              label={rosterCollapsed ? "Show the seats" : "Hide the seats"}
-              icon={<Icon name={rosterCollapsed ? "panel-left-open" : "panel-left-close"} />}
-              aria-pressed={!rosterCollapsed}
-              onClick={onToggleRoster}
-            />
-          )}
-          <StateBadge state={session.state} />
+        <ViewHeader
+          compact
+          leading={
+            <div className="flex items-center gap-0.5">
+              <SidebarToggle />
+              {showAttentionCount && attentionCount > 0 && (
+                <span
+                  data-slot="roster-attention-count"
+                  className="type-identifier type-label text-attention tabular-nums"
+                  title={`${attentionCount} need you`}
+                >
+                  {attentionCount}
+                  <span className="sr-only"> need you</span>
+                </span>
+              )}
+            </div>
+          }
+          title={seat.name}
+          summary={
+            <span className="inline-flex min-w-0 max-w-full items-center gap-2">
+              {titled && (
+                <span className="min-w-0 truncate type-body" title={session.title || "Untitled session"}>
+                  {session.title || "Untitled session"}
+                </span>
+              )}
+              <StateBadge state={session.state} />
+            </span>
+          }
+          trailing={
+            <>
+              <IconButton
+                size="icon-xs"
+                variant="chrome-icon"
+                label="Search this chat"
+                icon={<Icon name="search" size={13} />}
+                aria-pressed={searching}
+                onClick={() => setSearching((v) => !v)}
+              />
+              <SessionActions
+                local={!!seat.local}
+                running={!stopped}
+                continuity={seat.shape === "continuity"}
+                disabled={!!acting}
+                onAct={(verb) => void act(verb)}
+                onRename={() => setRenaming(true)}
+                onLogs={() => void showLogs()}
+                onPopOut={() => void desk.open("chat", { key: session.id, args: { session: session.id } })}
+              />
+            </>
+          }
+        >
           {!seat.local && stopped && (
             <Button size="xs" variant="outline" disabled={!!acting} onClick={() => void act("start")}>
-              <Icon name="play" />
+              <Icon name="play" size={12} />
               Start
             </Button>
           )}
+          {modelSummary && (
+            <span className="inline-flex shrink-0 items-center gap-1 type-label text-muted-foreground">
+              <Icon name="cpu" size={12} />
+              <span className="type-identifier">{modelSummary}</span>
+            </span>
+          )}
+          {scopeNote && <MetaLine items={[scopeNote]} />}
           {!seat.local && <UsageMeter api={api} session={session.id} seat={seat.seat} refresh={turnsDone} />}
           {!seat.local && <AskToggle api={api} session={session.id} ask={!!session.ask} onChanged={onChanged} />}
-          <IconButton
-            size="icon-xs"
-            label="Search this chat"
-            icon={<Icon name="search" />}
-            aria-pressed={searching}
-            onClick={() => setSearching((v) => !v)}
-          />
-          <SessionActions
-            local={!!seat.local}
-            running={!stopped}
-            continuity={seat.shape === "continuity"}
-            disabled={!!acting}
-            onAct={(verb) => void act(verb)}
-            onRename={() => setRenaming(true)}
-            onLogs={() => void showLogs()}
-            onPopOut={() => void desk.open("chat", { key: session.id, args: { session: session.id } })}
-          />
-          <MetaLine
-            items={[[seat.model || seat.adapter, seat.effort].filter(Boolean).join(" · "), scopeNote].filter(Boolean)}
-          />
         </ViewHeader>
         {renaming && (
           <div className="px-3 py-2">
@@ -1045,9 +1304,38 @@ function SessionPane({
         </div>
       )}
       {store && searching && <SearchBar store={store} onJump={setFocus} onClose={() => setSearching(false)} />}
-      {store && <Thread store={store} session={session.id} seatName={seat.name} focus={focus} />}
-      {store && <ActivityLine store={store} />}
-      {store && <Composer store={store} queue={queue} session={session.id} seatName={seat.name} />}
+      <ConversationLayout>
+        <OverlayRegion className="relative flex min-h-0 flex-1 flex-col">
+          {store && <Thread store={store} session={session.id} seatName={seat.name} focus={focus} />}
+          {store && <ActivityOverlay store={store} open={activityOpen} onOpenChange={setActivityOpen} />}
+        </OverlayRegion>
+        <ConversationLane>
+          {store && (
+            <ActivityLine
+              store={store}
+              open={activityOpen}
+              onOpenChange={setActivityOpen}
+              onStop={store.stop}
+              contextChips={contextChips}
+              onRemoveContext={removeContext}
+              onDragOver={handleCiteDragOver}
+              onDrop={handleCiteDrop}
+            />
+          )}
+          {store && (
+            <Composer
+              store={store}
+              queue={queue}
+              session={session.id}
+              seatName={seat.name}
+              contextChips={contextChips}
+              onClearContext={clearContext}
+              onDragOver={handleCiteDragOver}
+              onDrop={handleCiteDrop}
+            />
+          )}
+        </ConversationLane>
+      </ConversationLayout>
     </div>
   )
 }
@@ -1110,49 +1398,57 @@ const Thread = memo(function Thread({
   return (
     <Conversation className="min-h-0 flex-1">
       <ConversationViewport ref={viewportRef}>
-        {/* One column at a readable measure, centred in a wide window. */}
-        <ConversationContent ref={contentRef} className="mx-auto w-full max-w-[58rem] gap-2 px-5 py-4">
-          {!loaded && (
-            <div className="grid flex-1 place-items-center py-16">
-              <Spinner />
-            </div>
-          )}
-          <div ref={top} />
-          {more && (
-            <div className="flex justify-center">
-              <Button size="xs" variant="ghost" disabled={loadingOlder} onClick={() => void older()}>
-                {loadingOlder ? <Spinner className="size-3" /> : <Icon name="chevrons-up" size={12} />} Older messages
-              </Button>
-            </div>
-          )}
-          {loaded && ids.length === 0 && (
-            <ConversationEmptyState
-              icon={<Icon name="message-circle" size={24} />}
-              title="Say hello"
-              description="The seat's agent answers here."
-            />
-          )}
-          {ids.map((id, idx) => (
-            <Row
-              key={id}
-              store={store}
-              id={id}
-              session={session}
-              seatName={seatName}
-              isLatest={idx === ids.length - 1}
-              onSendReply={(text) => void store.send(text)}
-            />
-          ))}
-          {error && (
-            <MessageNotice tone="error">
-              {error}
-              {/Take over/.test(error) && (
-                <Button size="xs" variant="outline" className="ml-2" onClick={() => void store.takeover()}>
-                  Take over
-                </Button>
+        {/* Full-width column (G6): prose keeps readable measure, code wells and stubs use full width. */}
+        <ConversationContent ref={contentRef} className="w-full p-0">
+          <ConversationLane>
+            <div
+              data-slot="chat-stream-column"
+              className="relative flex w-full min-w-0 flex-col gap-conversation-turn pt-3 pb-2"
+            >
+              {!loaded && (
+                <div className="grid flex-1 place-items-center py-16">
+                  <Spinner />
+                </div>
               )}
-            </MessageNotice>
-          )}
+              <div ref={top} className="absolute top-0" />
+              {more && (
+                <div className="flex justify-center">
+                  <Button size="xs" variant="ghost" disabled={loadingOlder} onClick={() => void older()}>
+                    {loadingOlder ? <Spinner className="size-3" /> : <Icon name="chevrons-up" size={12} />} Older
+                    messages
+                  </Button>
+                </div>
+              )}
+              {loaded && ids.length === 0 && (
+                <ConversationEmptyState
+                  icon={<Icon name="message-circle" size={24} />}
+                  title="Say hello"
+                  description="The seat's agent answers here."
+                />
+              )}
+              {ids.map((id, idx) => (
+                <Row
+                  key={id}
+                  store={store}
+                  id={id}
+                  session={session}
+                  seatName={seatName}
+                  isLatest={idx === ids.length - 1}
+                  onSendReply={(text) => void store.send(text)}
+                />
+              ))}
+              {error && (
+                <MessageNotice tone="error">
+                  {error}
+                  {/Take over/.test(error) && (
+                    <Button size="xs" variant="outline" className="ml-2" onClick={() => void store.takeover()}>
+                      Take over
+                    </Button>
+                  )}
+                </MessageNotice>
+              )}
+            </div>
+          </ConversationLane>
         </ConversationContent>
       </ConversationViewport>
       {!atBottom && <ConversationScrollButton onClick={scrollToBottom} />}
@@ -1201,7 +1497,7 @@ const Row = memo(function Row({
       data-item={id}
       data-row={side}
       data-turn-start={started ? "" : undefined}
-      className="group/msg relative rounded data-[row=user]:mt-4 data-[row=user]:first:mt-0 data-turn-start:mt-4 data-turn-start:first:mt-0 [[data-row=agent]+&:not([data-turn-start])_[data-slot=message-head]]:hidden data-[row=note]:px-0.5"
+      className="group/msg relative rounded [[data-row=agent]+&:not([data-turn-start])_[data-slot=message-head]]:hidden data-[row=note]:px-0.5"
     >
       {started && (
         <div data-slot="turn-started-by">
@@ -1355,7 +1651,6 @@ function startedBy(seatName: string, start: AgentStart): string {
 const onMac = () =>
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const sendNowKey = () => (onMac() ? "⌘⏎" : "Ctrl⏎")
-const sendNowWords = () => (onMac() ? "⌘Enter" : "Ctrl+Enter")
 
 /**
  * What the agent runs in the background, as one quiet line: a dot and a count. It never holds
@@ -1419,133 +1714,27 @@ function queueReason(refusal: QueueRefusal | null, seatName: string): string {
   }
 }
 
-/**
- * One queued message: a chip with its text on one line (the whole of it in the tooltip). Tab
- * reaches it; Enter edits it, Delete or Backspace removes it. Edit and Remove come out over the
- * chip's trailing end, on its own surface, on hover and on focus (always on touch): they cover the
- * tail of its text and never move anything else. The text keeps room enough that the clock still
- * shows beside them. In a narrow composer they are one menu that is always shown.
- */
-function QueuedChip({
-  text,
-  onEdit,
-  onRemove,
-  onSendNow,
-}: {
-  text: string
-  onEdit: () => void
-  onRemove: () => void
-  /** Only where the host takes a message into the running run (capabilities.steer). */
-  onSendNow?: () => void
-}) {
-  // Edit and Remove put the keyboard's place themselves; only a menu closed with nothing chosen returns it to its trigger.
-  const acted = useRef(false)
-  const act = (fn: () => void) => () => {
-    acted.current = true
-    fn()
-  }
-  return (
-    <span data-slot="queued-message" className="group/chip inline-flex max-w-full min-w-0 items-center gap-0.5">
-      <span className="relative inline-flex max-w-full min-w-0">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Badge
-                size="xs"
-                variant="secondary"
-                tabIndex={0}
-                role="button"
-                aria-label={`Queued message: ${text}`}
-                aria-keyshortcuts="Enter Delete Backspace"
-                className="min-w-0 max-w-full"
-                onKeyDown={(e) => {
-                  if (e.target !== e.currentTarget) return
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault()
-                    onEdit()
-                  } else if (e.key === "Delete" || e.key === "Backspace") {
-                    e.preventDefault()
-                    onRemove()
-                  }
-                }}
-              />
-            }
-          >
-            {/* As tall as the actions, so they fit on the chip without changing its size. */}
-            <span className="inline-flex h-6 min-w-0 items-center gap-1">
-              <Icon name="clock" size={10} />
-              <span className={`${onSendNow ? "min-w-24" : "min-w-16"} max-w-64 truncate`}>{text}</span>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent className="whitespace-pre-wrap wrap-break-word">{text}</TooltipContent>
-        </Tooltip>
-        <Badge
-          size="xs"
-          variant="secondary"
-          data-chip-actions=""
-          className="absolute inset-y-0 right-0 hidden @md/composer:group-focus-within/chip:flex @md/composer:group-hover/chip:flex @md/composer:pointer-coarse:flex"
-        >
-          {onSendNow && (
-            <IconButton
-              type="button"
-              size="icon-xs"
-              label="Send now"
-              icon={<Icon name="send-horizontal" size={10} />}
-              onClick={onSendNow}
-            />
-          )}
-          <IconButton
-            type="button"
-            size="icon-xs"
-            label="Edit queued message"
-            icon={<Icon name="pencil" size={10} />}
-            onClick={onEdit}
-          />
-          <IconButton
-            type="button"
-            size="icon-xs"
-            label="Remove queued message"
-            icon={<Icon name="x" size={10} />}
-            onClick={onRemove}
-          />
-        </Badge>
-      </span>
-      <span data-slot="queued-message-menu" className="inline-flex @md/composer:hidden">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <IconButton
-                type="button"
-                size="icon-xs"
-                label="Queued message actions"
-                icon={<Icon name="ellipsis" size={10} />}
-              />
-            }
-          />
-          <DropdownMenuContent
-            align="end"
-            finalFocus={() => {
-              const returnToTrigger = !acted.current
-              acted.current = false
-              return returnToTrigger
-            }}
-          >
-            {onSendNow && (
-              <DropdownMenuItem onClick={act(onSendNow)}>
-                <Icon name="send-horizontal" size={13} /> Send now
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onClick={act(onEdit)}>
-              <Icon name="pencil" size={13} /> Edit
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={act(onRemove)}>
-              <Icon name="x" size={13} /> Remove
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </span>
-    </span>
-  )
+function makeContextChip(kind: string, ref: string, label?: string): Omit<ContextChip, "id"> {
+  const k = kind.toLowerCase()
+  const isNote = k.includes("note") || k.includes("document")
+  const isFile = k === "path" || k.includes("file")
+  const kindLabel = isNote
+    ? "Note"
+    : isFile
+      ? "File"
+      : k.includes("task")
+        ? "Task"
+        : k.includes("workstream")
+          ? "Workstream"
+          : kind.split(".")[0]?.replace(/^./, (c) => c.toUpperCase()) || "Ref"
+  const icon = isNote ? "file-text" : isFile ? "file-code" : k.includes("task") ? "list-checks" : "link-2"
+  return { kind, kindLabel, label: label || ref, ref, icon }
+}
+
+function appendContextRefs(text: string, chips: ContextChip[]): string {
+  const missing = chips.map((c) => c.ref).filter((r) => r && !text.includes(r))
+  if (missing.length === 0) return text
+  return text ? `${text}\n\n${missing.join(" ")}` : missing.join(" ")
 }
 
 function Composer({
@@ -1553,11 +1742,19 @@ function Composer({
   queue: sessionQueue,
   session,
   seatName,
+  contextChips = [],
+  onClearContext,
+  onDragOver,
+  onDrop,
 }: {
   store: ConversationStore
   queue: SessionQueue
   session: string
   seatName: string
+  contextChips?: ContextChip[]
+  onClearContext?: () => void
+  onDragOver?: (e: DragEvent) => void
+  onDrop?: (e: DragEvent) => void
 }) {
   const busy = useChatBusy(store)
   // The host takes a message into the running run: Send now is offered, and only then.
@@ -1576,9 +1773,10 @@ function Composer({
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const text = shared.get().trim()
+    const text = appendContextRefs(shared.get().trim(), contextChips)
     if (!text) return
     setDraft("")
+    onClearContext?.()
     sessionQueue.enqueue(text)
     // Read the store, not this render: a send accepted a moment ago already made the agent busy.
     if (!store.get().run) void sessionQueue.flush()
@@ -1586,9 +1784,10 @@ function Composer({
 
   /** While the agent works: into its run now, without stopping it. Held in the queue until the host takes it. */
   const sendNow = () => {
-    const text = shared.get().trim()
+    const text = appendContextRefs(shared.get().trim(), contextChips)
     if (!text) return
     setDraft("")
+    onClearContext?.()
     void sessionQueue.sendNow(sessionQueue.enqueue(text))
   }
   const offerNow = busy && steer
@@ -1608,50 +1807,30 @@ function Composer({
       t.setSelectionRange(next.length, next.length)
     })
   }
-  /** Out of the queue; the keyboard's place moves to the next chip, or to the message. */
+  /** Out of the queue; the keyboard's place moves to the next queued item, or to the message. */
   const removeChip = (id: string, index: number) => {
     sessionQueue.remove(id)
     requestAnimationFrame(() => {
-      const left = chips.current?.querySelectorAll<HTMLElement>('[data-slot="queued-message"] [role="button"]')
+      const left = chips.current?.querySelectorAll<HTMLElement>('[data-slot="queued-message"] button')
       const next = left?.[Math.min(index, left.length - 1)]
       ;(next ?? textarea.current)?.focus()
     })
   }
 
   return (
-    // A reference dragged from anywhere on the desk drops into the message as its reference.
-    <div
-      className="border-t border-border px-5 py-2.5"
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes("application/x-surface-cite")) {
-          e.preventDefault()
-          e.dataTransfer.dropEffect = "copy"
-        }
-      }}
-      onDrop={(e) => {
-        const raw = e.dataTransfer.getData("application/x-surface-cite")
-        if (!raw) return
-        e.preventDefault()
-        try {
-          const parsed = JSON.parse(raw) as { ref?: string }
-          if (parsed.ref) {
-            setDraft(draft ? `${draft} ${parsed.ref}` : parsed.ref)
-          }
-        } catch {
-          // ignore malformed drag payload
-        }
-      }}
-    >
-      <div className="@container/composer mx-auto flex w-full max-w-[58rem] flex-col gap-2">
+    // A reference dragged from anywhere on the desk attaches as a context chip above the composer.
+    // Dock sits in the same column as the stream with no separate frame (01-agent-chat).
+    <div className="shrink-0 pt-1.5 pb-3" onDragOver={onDragOver} onDrop={onDrop}>
+      <div className="@container/composer flex w-full flex-col gap-2">
         {background && background.length > 0 && <BackgroundLine tasks={background} />}
         {waitingPiece && (
           <div
             data-slot="composer-waiting-piece"
             className="flex items-center gap-1.5 px-0.5 type-label text-muted-foreground"
           >
-            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-chart-3" />
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-attention" />
             <span className="min-w-0 truncate">
-              Waiting on you: <strong className="font-semibold text-chart-3">{waitingPiece.label}</strong>
+              Waiting on you: <strong className="font-semibold text-attention">{waitingPiece.label}</strong>
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-1">
               <Kbd size="xs">⌥1–⌥9</Kbd>
@@ -1661,8 +1840,8 @@ function Composer({
           </div>
         )}
         {approval && (
-          <div className="flex items-center gap-2 rounded-sm border border-chart-3/35 bg-chart-3/10 px-2.5 py-1.5 type-chrome">
-            <Icon name="shield-question-mark" size={13} className="shrink-0 text-chart-3" />
+          <div className="flex items-center gap-2 rounded-md border border-attention/35 bg-attention/10 px-2.5 py-1.5 type-chrome">
+            <Icon name="shield-question-mark" size={13} className="shrink-0 text-attention" />
             <span className="min-w-0 flex-1 truncate">
               Approve <b>{approval.tool || "tool call"}</b>
               {approval.description ? `: ${approval.description}` : ""}
@@ -1681,42 +1860,71 @@ function Composer({
           </div>
         )}
         {queue.length > 0 && (
-          <div data-slot="composer-queue" className="flex flex-wrap items-center gap-1">
-            <ul ref={chips} aria-label="Queued messages" className="contents">
+          <div data-slot="composer-queue" className="flex flex-col gap-1 py-0.5">
+            <ul ref={chips} aria-label="Queued messages" className="flex flex-col gap-1">
               {queue.map((q, index) => (
-                <li key={q.id} className="contents">
-                  <QueuedChip
-                    text={q.text}
-                    onEdit={() => edit(q.id)}
-                    onRemove={() => removeChip(q.id, index)}
-                    onSendNow={steer ? () => void sessionQueue.sendNow(q.id) : undefined}
-                  />
+                <li key={q.id} data-slot="queued-message" className="flex min-w-0 items-start gap-2">
+                  <span className="grid size-4 shrink-0 place-items-center pt-0.5 text-muted-foreground">
+                    <Icon name="clock" size={13} />
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <span className="line-clamp-2 max-w-[72ch] type-body text-foreground wrap-anywhere">
+                            {q.text}
+                          </span>
+                        }
+                      />
+                      <TooltipContent className="whitespace-pre-wrap wrap-break-word">{q.text}</TooltipContent>
+                    </Tooltip>
+                    {index === queue.length - 1 && (
+                      <span
+                        data-slot="composer-queue-reason"
+                        role="status"
+                        className="type-label text-muted-foreground"
+                      >
+                        {queueReason(refusal, seatName)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {steer && (
+                      <Button type="button" size="xs" variant="ghost" onClick={() => void sessionQueue.sendNow(q.id)}>
+                        Send now
+                      </Button>
+                    )}
+                    <Button type="button" size="xs" variant="ghost" onClick={() => edit(q.id)}>
+                      Edit
+                    </Button>
+                    <Button type="button" size="xs" variant="ghost" onClick={() => removeChip(q.id, index)}>
+                      Remove
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
-            <span data-slot="composer-queue-reason" role="status" className="type-chrome text-muted-foreground">
-              {queueReason(refusal, seatName)}
-            </span>
             {refusal?.reason === "elsewhere" ? (
-              // Retry cannot succeed while another window holds the input: take it, then the queue sends.
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={async () => {
-                  if (await store.takeover()) await sessionQueue.flush()
-                }}
-              >
-                Take over
-              </Button>
+              <div className="pl-6">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={async () => {
+                    if (await store.takeover()) await sessionQueue.flush()
+                  }}
+                >
+                  Take over
+                </Button>
+              </div>
             ) : (
-              // A message the agent could not take now goes by itself when it finishes: a retry
-              // could only be refused again.
               refusal &&
               refusal.reason !== "unsupported" && (
-                <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
-                  Retry
-                </Button>
+                <div className="pl-6">
+                  <Button type="button" size="xs" variant="outline" onClick={() => void sessionQueue.flush()}>
+                    Retry
+                  </Button>
+                </div>
               )
             )}
           </div>
@@ -1730,7 +1938,7 @@ function Composer({
               !busy
                 ? `Message ${seatName}…`
                 : steer
-                  ? `${seatName} is working. Enter queues; ${sendNowWords()} sends now.`
+                  ? `Steer ${seatName}…`
                   : `${seatName} is working. Enter queues your message.`
             }
             onChange={(e) => setDraft(e.target.value)}
@@ -1743,21 +1951,23 @@ function Composer({
               handleComposerSmallPieceShortcut(e)
             }}
           />
-          {offerNow && draft.trim() && (
-            <IconButton
-              type="button"
-              size="icon-xs"
-              label="Send now"
-              shortcut={sendNowKey()}
-              icon={<Icon name="send-horizontal" size={12} />}
-              onClick={sendNow}
+          <PromptInputFooter>
+            <div className="flex items-center gap-0.5">
+              {offerNow && draft.trim() && (
+                <Button type="button" size="xs" variant="ghost" onClick={sendNow}>
+                  <Icon name="send-horizontal" size={12} />
+                  Send now
+                  <Kbd size="xs">{sendNowKey()}</Kbd>
+                </Button>
+              )}
+            </div>
+            <PromptInputSubmit
+              status={busy && !draft.trim() ? "streaming" : "ready"}
+              queueCount={queue.length}
+              onStop={store.stop}
+              disabled={!busy && !draft.trim()}
             />
-          )}
-          <PromptInputSubmit
-            status={busy && !draft.trim() ? "streaming" : "ready"}
-            onStop={store.stop}
-            disabled={!busy && !draft.trim()}
-          />
+          </PromptInputFooter>
         </PromptInput>
       </div>
     </div>

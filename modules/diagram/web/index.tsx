@@ -29,8 +29,10 @@ import {
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Sidebar, SidebarBody, SidebarHeader, SidebarPeekHeader } from "@/components/ui/sidebar"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ViewHeader } from "@/components/ui/view-header"
 import { buildSvg, download, svgToPng } from "./export"
 import { type Direction, fromBody, tidy } from "./layout"
 import {
@@ -101,7 +103,7 @@ function Pick<T extends string>({
 }) {
   return (
     <div className={className ?? "flex min-w-0 flex-1 flex-col gap-1"}>
-      {label && <span className="text-xs text-muted-foreground">{label}</span>}
+      {label && <span className="type-label text-muted-foreground">{label}</span>}
       <Select<string>
         value={value as string}
         onValueChange={(v) => onChange(String(v ?? "") as T | "")}
@@ -125,7 +127,7 @@ function Pick<T extends string>({
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="type-label text-muted-foreground">{label}</span>
       {children}
     </div>
   )
@@ -565,7 +567,7 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
   return (
     <div
       ref={root}
-      className="flex h-full min-h-0 bg-background outline-none"
+      className="@container/diagram flex h-full min-h-0 bg-background outline-none"
       tabIndex={-1}
       onKeyDown={(e) => {
         const t = e.target as HTMLElement
@@ -584,70 +586,89 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
       }}
     >
       {listOpen && (
-        <nav className="flex w-64 shrink-0 flex-col border-r">
-          <header className="flex items-center gap-1 border-b px-2 py-1.5">
-            <span className="text-sm font-semibold">Diagrams</span>
-            <span className="ml-auto" />
-            <NewMenu onCreate={(t) => void create(t)} />
-            {doc && (
-              <Button variant="ghost" size="icon-xs" aria-label="Hide the list" onClick={() => setListOpen(false)}>
-                <Icon name="x" />
-              </Button>
-            )}
-          </header>
-          <div className="min-h-0 flex-1 overflow-auto p-1">
-            {list.map((d) => (
-              <div key={d.id} className="group flex items-center gap-1">
-                <Button
-                  variant={d.id === id ? "secondary" : "ghost"}
-                  size="sm"
-                  className="min-w-0 flex-1 justify-between"
-                  onClick={() => open(d.id)}
-                >
-                  <span className="truncate">{d.title}</span>
-                  <span
-                    className="text-xs text-muted-foreground"
-                    title={inCaster(d.id) ? `caster://collab/${d.id}` : undefined}
+        <div className="w-full shrink-0 border-r border-border @2xl/diagram:w-64">
+          <Sidebar label="Diagrams">
+            <SidebarHeader>
+              <span className="type-title">Diagrams</span>
+              <span className="ml-auto" />
+              <NewMenu onCreate={(t) => void create(t)} />
+              {doc && (
+                <Button variant="ghost" size="icon-xs" aria-label="Hide the list" onClick={() => setListOpen(false)}>
+                  <Icon name="x" />
+                </Button>
+              )}
+            </SidebarHeader>
+            <SidebarBody>
+              {list.map((d) => (
+                <div key={d.id} className="group flex items-center gap-1">
+                  <Button
+                    variant={d.id === id ? "secondary" : "ghost"}
+                    size="sm"
+                    className="min-w-0 flex-1 justify-between"
+                    onClick={() => open(d.id)}
                   >
-                    {inCaster(d.id) ? "Caster · " : ""}r{d.rev}
-                  </span>
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Delete ${d.title}`}
-                  onClick={() => void removeDoc(d)}
-                >
-                  <Icon name="trash" />
-                </Button>
-              </div>
-            ))}
-            {!list.length && (
-              <p className="p-3 text-xs text-muted-foreground">
-                No diagrams yet. Start one with +, or ask the agent to draw how something fits together.
-              </p>
-            )}
-          </div>
-        </nav>
+                    <span className="truncate">{d.title}</span>
+                    <span
+                      className="type-label text-muted-foreground"
+                      title={inCaster(d.id) ? `caster://collab/${d.id}` : undefined}
+                    >
+                      {inCaster(d.id) ? "Caster · " : ""}r{d.rev}
+                    </span>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Delete ${d.title}`}
+                    onClick={() => void removeDoc(d)}
+                  >
+                    <Icon name="trash" />
+                  </Button>
+                </div>
+              ))}
+              {!list.length && (
+                <p className="p-3 type-label text-muted-foreground">
+                  No diagrams yet. Start one with +, or ask the agent to draw how something fits together.
+                </p>
+              )}
+            </SidebarBody>
+          </Sidebar>
+        </div>
       )}
 
       {doc ? (
-        <section className="flex min-w-0 flex-1 flex-col">
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2 py-1.5">
-            <Button
-              variant={listOpen ? "secondary" : "ghost"}
-              size="icon-sm"
-              aria-label="Diagrams"
-              aria-pressed={listOpen}
-              onClick={() => setListOpen((o) => !o)}
-            >
-              <Icon name="panel-left" />
-            </Button>
-            <Input className="h-8 w-56" value={title} aria-label="Title" onChange={(e) => setTitle(e.target.value)} />
-            <span className="text-xs text-muted-foreground">
-              r{doc.rev} · {dia.nodes.length} nodes · {dia.edges.length} edges
-            </span>
-            <span className="ml-auto" />
+        <section className={`min-w-0 flex-1 flex-col ${listOpen ? "hidden @2xl/diagram:flex" : "flex"}`}>
+          <ViewHeader
+            compact
+            leading={
+              <Button
+                variant={listOpen ? "secondary" : "ghost"}
+                size="icon-sm"
+                aria-label="Diagrams"
+                aria-pressed={listOpen}
+                onClick={() => setListOpen((o) => !o)}
+              >
+                <Icon name="panel-left" />
+              </Button>
+            }
+            title={
+              <Input
+                controlSize="xs"
+                className="w-full max-w-56"
+                value={title}
+                aria-label="Title"
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            }
+            summary={`r${doc.rev} · ${dia.nodes.length} nodes · ${dia.edges.length} edges`}
+            primaryAction={{
+              id: "save",
+              label: "Save",
+              icon: <Icon name="save" />,
+              disabled: !dirty,
+              onSelect: () => void save(),
+            }}
+          />
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-2 py-1">
             <ToggleGroup
               size="sm"
               spacing={0}
@@ -740,13 +761,10 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
                 <DropdownMenuItem onClick={() => void exportAs("png", 3)}>PNG, 3×</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button size="sm" disabled={!dirty} title="Save a new revision (⌘S)" onClick={() => void save()}>
-              <Icon name="save" /> Save
-            </Button>
           </div>
 
           {comparing && (
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 type-label">
               <span>Compare</span>
               <Pick
                 label=""
@@ -763,7 +781,7 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
             </div>
           )}
 
-          <div className="flex min-h-0 flex-1">
+          <div className="@container/canvas flex min-h-0 flex-1 flex-col @3xl/diagram:flex-row">
             <div className="relative min-w-0 flex-1">
               <svg
                 ref={svg}
@@ -819,7 +837,7 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
                 <Button variant="ghost" size="icon-xs" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.2)}>
                   <Icon name="minus" />
                 </Button>
-                <span className="w-10 text-center text-xs tabular-nums">{Math.round(view.k * 100)}%</span>
+                <span className="w-10 text-center type-label tabular-nums">{Math.round(view.k * 100)}%</span>
                 <Button variant="ghost" size="icon-xs" aria-label="Zoom in" onClick={() => zoomBy(1.2)}>
                   <Icon name="plus" />
                 </Button>
@@ -829,7 +847,7 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
               </div>
               {status.text && (
                 <p
-                  className={`absolute right-2 bottom-2 rounded-md border bg-popover px-2 py-1 text-xs ${status.tone === "warn" ? "text-destructive" : "text-muted-foreground"}`}
+                  className={`absolute right-2 bottom-2 rounded-md border bg-popover px-2 py-1 type-label ${status.tone === "warn" ? "text-destructive" : "text-muted-foreground"}`}
                 >
                   {status.text}
                 </p>
@@ -837,48 +855,57 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
             </div>
 
             {side && (
-              <aside className="flex w-72 shrink-0 flex-col gap-3 overflow-auto border-l p-3">
-                <header className="flex items-center">
-                  <span className="text-sm font-semibold">{node ? "Node" : edge ? "Edge" : "Lane"}</span>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="ml-auto"
-                    aria-label="Close"
-                    onClick={() => setSel(null)}
-                  >
-                    <Icon name="x" />
-                  </Button>
-                </header>
-                {node && (
-                  <NodeInspector node={node} dia={dia} setDia={setDia} patch={patchNode} toneColour={pal.tones} />
-                )}
-                {edge && <EdgeInspector edge={edge} patch={patchEdge} />}
-                {group && (
-                  <>
-                    <Field label="Label">
-                      <Input value={group.label} onChange={(e) => patchGroup(group.id, { label: e.target.value })} />
-                    </Field>
-                    <Field label="Subtitle">
-                      <Input
-                        value={group.subtitle ?? ""}
-                        onChange={(e) => patchGroup(group.id, { subtitle: e.target.value || undefined })}
-                      />
-                    </Field>
-                    <Pick<Tone>
-                      label="Tone"
-                      value={group.tone ?? ""}
-                      options={[{ value: "", label: "(none)" }, ...TONES.map((t) => ({ value: t, label: t }))]}
-                      onChange={(v) => patchGroup(group.id, { tone: v || undefined })}
-                    />
-                  </>
-                )}
-                {(node || edge) && (
-                  <Button variant="outline" size="sm" className="mt-auto" onClick={removeSel}>
-                    <Icon name="trash" /> Delete the {node ? "node" : "edge"}
-                  </Button>
-                )}
-              </aside>
+              <div className="h-2/5 min-h-0 shrink-0 border-t border-border @3xl/diagram:h-auto @3xl/diagram:w-72 @3xl/diagram:border-t-0 @3xl/diagram:border-l">
+                <Sidebar surface="peek" label="Inspector">
+                  <SidebarPeekHeader
+                    title={node ? "Node" : edge ? "Edge" : "Lane"}
+                    actions={
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="ml-auto"
+                        aria-label="Close"
+                        onClick={() => setSel(null)}
+                      >
+                        <Icon name="x" />
+                      </Button>
+                    }
+                  />
+                  <SidebarBody inset="peek" className="gap-3">
+                    {node && (
+                      <NodeInspector node={node} dia={dia} setDia={setDia} patch={patchNode} toneColour={pal.tones} />
+                    )}
+                    {edge && <EdgeInspector edge={edge} patch={patchEdge} />}
+                    {group && (
+                      <>
+                        <Field label="Label">
+                          <Input
+                            value={group.label}
+                            onChange={(e) => patchGroup(group.id, { label: e.target.value })}
+                          />
+                        </Field>
+                        <Field label="Subtitle">
+                          <Input
+                            value={group.subtitle ?? ""}
+                            onChange={(e) => patchGroup(group.id, { subtitle: e.target.value || undefined })}
+                          />
+                        </Field>
+                        <Pick<Tone>
+                          label="Tone"
+                          value={group.tone ?? ""}
+                          options={[{ value: "", label: "(none)" }, ...TONES.map((t) => ({ value: t, label: t }))]}
+                          onChange={(v) => patchGroup(group.id, { tone: v || undefined })}
+                        />
+                      </>
+                    )}
+                    {(node || edge) && (
+                      <Button variant="outline" size="sm" className="mt-auto" onClick={removeSel}>
+                        <Icon name="trash" /> Delete the {node ? "node" : "edge"}
+                      </Button>
+                    )}
+                  </SidebarBody>
+                </Sidebar>
+              </div>
             )}
           </div>
         </section>
@@ -918,7 +945,7 @@ function NewMenu({ onCreate, label }: { onCreate: (t: Template) => void; label?:
           <DropdownMenuItem key={t.id} onClick={() => onCreate(t)}>
             <span className="flex flex-col">
               <span className="font-medium">{t.label}</span>
-              <span className="text-xs text-muted-foreground">{t.about}</span>
+              <span className="type-label text-muted-foreground">{t.about}</span>
             </span>
           </DropdownMenuItem>
         ))}
@@ -1018,7 +1045,7 @@ function NodeInspector({
           }}
         />
       </Field>
-      <span className="flex items-center gap-2 text-sm">
+      <span className="flex items-center gap-2 type-body">
         <Checkbox
           checked={!!node.highlight}
           aria-label="Highlight"
@@ -1056,7 +1083,7 @@ function NodeInspector({
           onChange={(e) => patch(node.id, { note: e.target.value || undefined })}
         />
       </Field>
-      <code className="text-xs text-muted-foreground">{node.id}</code>
+      <code className="type-label text-muted-foreground">{node.id}</code>
     </>
   )
 }
@@ -1091,7 +1118,7 @@ function EdgeInspector({ edge, patch }: { edge: DEdge; patch: (id: string, chang
           onChange={(v) => patch(edge.id, { toSide: v || undefined })}
         />
       </div>
-      <span className="flex items-center gap-2 text-sm">
+      <span className="flex items-center gap-2 type-body">
         <Checkbox
           checked={!!edge.both}
           aria-label="Both ways"
@@ -1100,7 +1127,7 @@ function EdgeInspector({ edge, patch }: { edge: DEdge; patch: (id: string, chang
         Both ways
       </span>
       <div className="flex items-center gap-2">
-        <code className="text-xs text-muted-foreground">
+        <code className="type-label text-muted-foreground">
           {edge.from} → {edge.to}
         </code>
         <Button

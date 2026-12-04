@@ -1,7 +1,6 @@
 /**
  * Surface Registry — Operational Information System, System Wiki & Knowledge Graph.
  *
- * Adapted with the Operations dashboard's Evolved Blade Runner aesthetic:
  * - Synthesizes Registry records, relationships, and cross-system correlations (Ops workstreams,
  *   Torque projects/tasks, Cerberus fleet hosts, Tether agents, and Caster docs) into an
  *   information service and wiki dossier.
@@ -17,22 +16,32 @@ import {
   Icon,
   type ModuleWeb,
   ObjectActionsMenu,
+  useSidebarState,
   type ViewProps,
 } from "@hollis-labs/surface-page/sdk"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardLead } from "@/components/ui/card"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Item, ItemGroup } from "@/components/ui/item"
 import { Markdown } from "@/components/ui/markdown"
-import { MetaLine } from "@/components/ui/meta-line"
+import {
+  OverlayPanel,
+  OverlayPanelBody,
+  OverlayPanelContent,
+  OverlayPanelHeader,
+  OverlayPanelTitle,
+} from "@/components/ui/overlay-panel"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Sidebar, SidebarBody, SidebarLayout, SidebarToggle } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ViewHeader } from "@/components/ui/view-header"
-import { KnowledgeGraphCanvas, RegistryKindLineArt } from "./emblems"
+import { KnowledgeGraphCanvas } from "./emblems"
 import { EntityCard } from "./entity-card"
 import {
   ago,
@@ -90,7 +99,6 @@ function ObjectLinkChip({
   onNavigate?: (id: string) => void
 }) {
   const cleanId = id.trim().replace(/^registry:/, "")
-  const kind = cleanId.includes(":") ? cleanId.split(":")[0] : ""
   const humanName = formatHumanObjectName(cleanId, catalogById)
   const isNavigableRegistryKind =
     /^(project|tool|agent|agency|skill|document|workstream|correlation|service|config|knowledge|mcp_server|launch_profile|host):/.test(
@@ -98,7 +106,6 @@ function ObjectLinkChip({
     )
 
   if (isNavigableRegistryKind && onNavigate) {
-    const meta = getKindMeta(kind)
     return (
       <Button
         size="xs"
@@ -107,9 +114,6 @@ function ObjectLinkChip({
         title={`${humanName} (registry:${cleanId}) — Click to open record`}
         className="max-w-full min-w-0 justify-start gap-1"
       >
-        <span
-          className={`size-1.5 shrink-0 rounded-full ${meta.tone.includes("cyan") ? "bg-cyan-400" : meta.tone.includes("emerald") ? "bg-emerald-400" : meta.tone.includes("amber") ? "bg-amber-400" : "bg-violet-400"}`}
-        />
         <span className="min-w-0 truncate">{humanName}</span>
       </Button>
     )
@@ -117,7 +121,7 @@ function ObjectLinkChip({
 
   return (
     <span
-      className="inline-block max-w-full min-w-0 truncate rounded border border-border/50 bg-background/40 px-1.5 py-0.5 type-chrome text-foreground"
+      className="inline-block max-w-full min-w-0 truncate rounded border border-border bg-background px-1.5 py-0.5 type-chrome text-foreground"
       title={id}
     >
       {humanName}
@@ -155,7 +159,7 @@ function KnowledgeExplorerRail({
   onOpenSchema: (k: string) => void
   catalogById: Map<string, Brief>
 }) {
-  const [domainsCollapsed, setDomainsCollapsed] = useState(false)
+  const [domainsCollapsed, setDomainsCollapsed] = useState(true)
   const countByKind = useMemo(() => {
     const m = new Map<string, number>()
     for (const k of overview.kinds) m.set(k.kind, k.count)
@@ -163,66 +167,9 @@ function KnowledgeExplorerRail({
   }, [overview.kinds])
 
   return (
-    <aside className="flex h-96 min-h-0 w-full shrink-0 flex-col overflow-hidden border-b md:h-full md:w-72 md:border-b-0 md:border-r border-border/70 bg-card/20">
-      {/* Domain Ontology Clusters (Scrollable so all 4 clusters are always accessible) */}
-      <div className="flex shrink-0 flex-col gap-1.5 border-b border-border/70 p-2">
-        <div className="flex items-center justify-between px-1">
-          <Button
-            size="xs"
-            variant="ghost"
-            className="gap-1 tracking-wider uppercase"
-            onClick={() => setDomainsCollapsed((c) => !c)}
-            title={domainsCollapsed ? "Expand Knowledge Domains" : "Collapse Knowledge Domains"}
-          >
-            <Icon name={domainsCollapsed ? "chevron-right" : "chevron-down"} className="size-3" />
-            Knowledge Domains ({DOMAIN_CLUSTERS.length})
-          </Button>
-          <Button size="xs" variant={kind === "" ? "secondary" : "ghost"} onClick={() => onSelectKind("")}>
-            All ({overview.total})
-          </Button>
-        </div>
-
-        {!domainsCollapsed ? (
-          <div className="flex max-h-24 flex-col md:max-h-60 gap-1.5 overflow-y-auto overscroll-y-contain pr-0.5">
-            {DOMAIN_CLUSTERS.map((cluster) => (
-              <div
-                key={cluster.id}
-                className="flex shrink-0 flex-col gap-1 rounded-md border border-border/60 bg-background/50 p-1.5"
-              >
-                <div className="flex items-center gap-1.5 px-0.5">
-                  <Icon name={cluster.icon} className="size-3 shrink-0 text-muted-foreground" />
-                  <span className="truncate type-label text-foreground">{cluster.title}</span>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {cluster.kinds.map((k) => {
-                    const count = countByKind.get(k) ?? 0
-                    const active = kind === k
-                    const meta = getKindMeta(k)
-                    return (
-                      <Button
-                        key={k}
-                        size="xs"
-                        variant={active ? "secondary" : "ghost"}
-                        className={`h-5 gap-1 px-1.5  ${
-                          active ? "border border-cyan-500/40 bg-cyan-500/15 text-cyan-200" : "text-muted-foreground"
-                        }`}
-                        onClick={() => onSelectKind(active ? "" : k)}
-                        title={`${meta.plural}: ${meta.description}`}
-                      >
-                        <span>{meta.label}</span>
-                        <span className="rounded bg-muted/60 px-1 type-meta">{count}</span>
-                      </Button>
-                    )
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : null}
-      </div>
-
+    <Sidebar label="Record library">
       {/* Record Filter & Search */}
-      <div className="flex shrink-0 flex-col gap-1.5 border-b border-border/70 p-2">
+      <div className="flex shrink-0 flex-col gap-1.5 border-b border-border p-2">
         <div className="flex items-center justify-between">
           <span className="type-label text-foreground uppercase">
             {kind ? getKindMeta(kind).plural : "Catalog Index"} ({records.length})
@@ -262,8 +209,62 @@ function KnowledgeExplorerRail({
         </div>
       </div>
 
+      {/* Domain Ontology Clusters (Scrollable so all 4 clusters are always accessible) */}
+      <div className="flex shrink-0 flex-col gap-1.5 border-b border-border p-2">
+        <div className="flex items-center justify-between px-1">
+          <Button
+            size="xs"
+            variant="ghost"
+            className="gap-1 tracking-wider uppercase"
+            onClick={() => setDomainsCollapsed((c) => !c)}
+            title={domainsCollapsed ? "Expand Knowledge Domains" : "Collapse Knowledge Domains"}
+          >
+            <Icon name={domainsCollapsed ? "chevron-right" : "chevron-down"} className="size-3" />
+            Knowledge Domains ({DOMAIN_CLUSTERS.length})
+          </Button>
+          <Button size="xs" variant={kind === "" ? "secondary" : "ghost"} onClick={() => onSelectKind("")}>
+            All ({overview.total})
+          </Button>
+        </div>
+
+        {!domainsCollapsed ? (
+          <div className="flex max-h-48 flex-col gap-1.5 overflow-y-auto overscroll-y-contain pr-0.5">
+            {DOMAIN_CLUSTERS.map((cluster) => (
+              <div
+                key={cluster.id}
+                className="flex shrink-0 flex-col gap-1 rounded-md border border-border bg-background p-1.5"
+              >
+                <div className="flex items-center gap-1.5 px-0.5">
+                  <Icon name={cluster.icon} className="size-3 shrink-0 text-muted-foreground" />
+                  <span className="truncate type-label text-foreground">{cluster.title}</span>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {cluster.kinds.map((k) => {
+                    const count = countByKind.get(k) ?? 0
+                    const active = kind === k
+                    const meta = getKindMeta(k)
+                    return (
+                      <Button
+                        key={k}
+                        size="xs"
+                        variant={active ? "secondary" : "ghost"}
+                        onClick={() => onSelectKind(active ? "" : k)}
+                        title={`${meta.plural}: ${meta.description}`}
+                      >
+                        <span>{meta.label}</span>
+                        <span className="rounded bg-muted/60 px-1 type-meta">{count}</span>
+                      </Button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
       {/* Scannable Record List */}
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain p-1.5">
+      <SidebarBody>
         {loadingRecords && records.length === 0 ? (
           <div className="grid h-24 place-items-center">
             <Spinner />
@@ -294,12 +295,12 @@ function KnowledgeExplorerRail({
               const ownerHuman = r.owner ? formatHumanObjectName(r.owner, catalogById) : ""
               const dotColor =
                 r.lifecycle === "active"
-                  ? "bg-emerald-400"
+                  ? "bg-muted-foreground"
                   : r.lifecycle === "experimental"
-                    ? "bg-amber-400"
+                    ? "bg-warning"
                     : r.lifecycle === "deprecated" || r.lifecycle === "retired"
-                      ? "bg-rose-400"
-                      : "bg-slate-400"
+                      ? "bg-warning"
+                      : "bg-muted-foreground"
               return (
                 <Item
                   as="button"
@@ -311,12 +312,12 @@ function KnowledgeExplorerRail({
                 >
                   <div className="flex w-full min-w-0 items-center text-left justify-between gap-1.5">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <span className={`size-1.5 shrink-0 rounded-full ${dotColor}`} />
+                      <span className={`size-1.5 shrink-0 rounded-full ${dotColor}`} title={r.lifecycle} />
                       <span className="truncate type-chrome text-foreground">{displayTitle}</span>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       {r.isLocalOverlay ? (
-                        <span className="size-1.5 rounded-full bg-cyan-400" title="Modified in local overlay" />
+                        <span className="size-1.5 rounded-full bg-accent" title="Modified in local overlay" />
                       ) : null}
                       {r.edges > 0 ? (
                         <span className="rounded bg-muted/70 px-1 type-meta text-muted-foreground">{r.edges}</span>
@@ -326,7 +327,9 @@ function KnowledgeExplorerRail({
                   <div className="flex w-full min-w-0 items-center text-left justify-between gap-1 type-body text-muted-foreground">
                     <span className="truncate">{r.summary || r.id}</span>
                     {!kind ? (
-                      <span className={`shrink-0 rounded border px-1 py-0 type-meta ${meta.tone}`}>{meta.label}</span>
+                      <Badge size="xs" variant="outline">
+                        {meta.label}
+                      </Badge>
                     ) : ownerHuman ? (
                       <span className="max-w-24 shrink-0 truncate type-meta">{ownerHuman}</span>
                     ) : null}
@@ -336,13 +339,13 @@ function KnowledgeExplorerRail({
             })}
           </ItemGroup>
         )}
-      </div>
-    </aside>
+      </SidebarBody>
+    </Sidebar>
   )
 }
 
 /**
- * Primary Wiki & Operational Dossier View (`w-[92%] max-w-6xl mx-auto`, unboxed layout).
+ * Primary Wiki & Operational Dossier View (`w-full px-4 max-w-6xl mx-auto`, unboxed layout).
  * Supports direct inline editing (toggled by the `pencil` icon or per-section edit icon),
  * search-and-select relationship linking, and icon-gated inspectors.
  */
@@ -501,13 +504,18 @@ function WikiDossierView({
   }, [detail.outgoing, detail.incoming, catalogById])
 
   const domainCluster = DOMAIN_CLUSTERS.find((c) => c.kinds.includes(b.kind)) ?? DOMAIN_CLUSTERS[0]
+  const relations = Object.values(groupedRelations).flat()
+  const documents = relations.filter((relation) => relation.targetKind === "document")
+  const fields = Object.entries(detail.record.payload ?? {}).filter(
+    ([, value]) => typeof value === "string" || typeof value === "number" || typeof value === "boolean",
+  )
   const pendingReview = b.review?.queue_state === "pending"
 
   return (
-    <div className="min-h-0 min-w-0 shrink-0 overflow-x-hidden overscroll-x-none md:flex-1 md:overflow-y-auto">
-      <div className="mx-auto flex w-[92%] max-w-6xl min-w-0 flex-col gap-6 overflow-x-hidden py-5">
+    <div className="min-h-0 min-w-0 shrink-0 overflow-x-hidden overscroll-x-none @md/record:flex-1 @md/record:overflow-y-auto">
+      <div className="mx-auto flex w-full px-4 max-w-6xl min-w-0 flex-col gap-6 overflow-x-hidden py-5">
         {/* 1. Breadcrumb, Back Navigation & Provenance Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5 type-chrome text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5 type-chrome text-muted-foreground">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {canGoBack ? (
               <Button
@@ -521,11 +529,11 @@ function WikiDossierView({
                 <span>Back{backTargetName ? ` to ${backTargetName}` : ""}</span>
               </Button>
             ) : null}
-            <Badge variant="outline" className={`  ${domainCluster.badgeClass}`}>
+            <Badge variant="outline" size="xs">
               {domainCluster.title}
             </Badge>
             <span>›</span>
-            <Badge variant="outline" className={`  ${meta.tone}`}>
+            <Badge variant="outline" size="xs">
               {meta.label}
             </Badge>
             {b.owner ? (
@@ -572,12 +580,14 @@ function WikiDossierView({
         </div>
 
         {/* 2. Dossier Hero Header with Icon-Only Action Bar */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-4 @sm/record:flex-row @sm/record:items-start @sm/record:justify-between">
           <div className="flex min-w-0 flex-1 items-start gap-3.5">
-            <RegistryKindLineArt kind={b.kind} lifecycle={b.lifecycle} size="lg" />
+            <CardLead>
+              <Icon name={getKindMeta(b.kind).icon} />
+            </CardLead>
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               {inlineEditMode ? (
-                <div className="flex flex-col gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/5 p-3">
+                <div className="flex flex-col gap-2 rounded-lg border border-border bg-accent p-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <Input
                       value={draftName}
@@ -603,7 +613,7 @@ function WikiDossierView({
                     onChange={(e) => setDraftSummary(e.target.value)}
                     placeholder="Concise summary and operational role…"
                   />
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="grid grid-cols-1 gap-2 @sm/record:grid-cols-2 @3xl/record:grid-cols-4">
                     <div className="flex flex-col gap-0.5">
                       <span className="type-meta text-muted-foreground uppercase">Owner URN</span>
                       <Input
@@ -654,7 +664,7 @@ function WikiDossierView({
               ) : (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="type-title tracking-tight text-foreground">{humanRecordTitle}</h1>
+                    <h1 className="type-heading text-foreground">{humanRecordTitle}</h1>
                     {b.lifecycle ? <Badge variant={tone(b.lifecycle)}>{b.lifecycle}</Badge> : null}
                     {b.subtype ? (
                       <Badge variant="outline" size="xs">
@@ -666,18 +676,22 @@ function WikiDossierView({
                     </Badge>
                     {pendingReview ? <Badge variant="secondary">review pending</Badge> : null}
                   </div>
-                  {b.summary ? <p className="max-w-3xl type-body text-muted-foreground">{b.summary}</p> : null}
+                  <p className="type-label text-muted-foreground">
+                    {detail.revisions[0]?.sequence ? `Revision ${detail.revisions[0].sequence} · ` : ""}
+                    {b.id}
+                    {b.owner ? ` · owner ${b.owner}` : ""}
+                  </p>
                 </>
               )}
             </div>
           </div>
 
           {/* Icon-Only Inspector & Edit Action Toolbar (per user specification) */}
-          <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border/70 bg-card/50 p-1">
+          <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card p-1">
             <Button
               size="xs"
               variant={inlineEditMode ? "secondary" : "ghost"}
-              className={`size-7 p-0 ${inlineEditMode ? "border border-cyan-500/50 bg-cyan-500/20 text-cyan-200" : ""}`}
+              aria-pressed={inlineEditMode}
               onClick={onToggleInlineEdit}
               title={inlineEditMode ? "Exit inline edit mode" : "Inline edit mode (Title, attributes & wiki sections)"}
               aria-label="Toggle inline edit mode"
@@ -737,291 +751,276 @@ function WikiDossierView({
           </div>
         </div>
 
-        {/* 3. Operational Context & Cross-System Synthesis Strip (4 Ops-Style Telemetry Boxes) */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {/* Box 1: Governance & Ownership */}
-          <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border border-border/70 bg-card/30 p-3">
-            <div className="flex items-center justify-between gap-1">
-              <span className="truncate type-meta tracking-wider text-cyan-400 uppercase">Governance & Ownership</span>
+        <div className="grid min-w-0 gap-6 border-t border-border pt-4 @3xl/record:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <section className="flex min-w-0 flex-col gap-3">
+            <h2 className="type-label type-eyebrow text-muted-foreground">Summary</h2>
+            <p className="max-w-prose type-body">{b.summary || "No summary recorded."}</p>
+            <div className="flex items-center gap-2 border-t border-border pt-3">
+              <h2 className="type-label type-eyebrow text-muted-foreground">Relations</h2>
+              <span className="type-label tabular-nums text-muted-foreground">{relations.length}</span>
+              <Button size="xs" variant="ghost" className="ml-auto" onClick={() => onOpenRelationshipsModal()}>
+                <Icon name="plus" /> Link
+              </Button>
+            </div>
+            <div className="min-w-0 divide-y divide-border">
+              {relations.map((item) => (
+                <RelatedObjectPill key={item.slot} item={item} onNavigate={onSelectRecordId} onRemove={onRemoveEdge} />
+              ))}
+              {!relations.length && <p className="type-body text-muted-foreground">No linked records.</p>}
+            </div>
+          </section>
+          <section className="flex min-w-0 flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="type-label type-eyebrow text-muted-foreground">Fields</h2>
+              <Button size="xs" variant="ghost" onClick={onOpenFieldsModal}>
+                Edit fields
+              </Button>
+            </div>
+            <dl className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-baseline gap-x-3 gap-y-2">
+              {fields.slice(0, 8).map(([name, value]) => (
+                <Fragment key={name}>
+                  <dt className="break-words type-label text-muted-foreground">{name}</dt>
+                  <dd className="line-clamp-2 break-all type-body" title={String(value)}>
+                    {String(value)}
+                  </dd>
+                </Fragment>
+              ))}
+            </dl>
+            {!fields.length && <p className="type-body text-muted-foreground">No scalar fields recorded.</p>}
+            {fields.length > 8 && (
+              <Button size="xs" variant="ghost" className="self-start" onClick={onOpenFieldsModal}>
+                All {fields.length} fields
+              </Button>
+            )}
+            <div className="flex items-center gap-2 border-t border-border pt-3">
+              <h2 className="type-label type-eyebrow text-muted-foreground">Documents</h2>
+              <span className="type-label text-muted-foreground">{documents.length}</span>
               <Button
                 size="xs"
                 variant="ghost"
-                className="shrink-0"
-                onClick={() => onOpenRelationshipsModal("owned_by", "agency")}
-                title="Change or link owner / operator"
-                aria-label="Link owner or operator"
+                className="ml-auto"
+                onClick={() => onOpenRelationshipsModal("documented_by", "document")}
               >
-                <Icon name="link-2" className="size-3" />
+                <Icon name="plus" /> Attach
               </Button>
             </div>
-            <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span className="shrink-0 text-muted-foreground">Owner</span>
-                <div className="flex min-w-0 flex-1 justify-end overflow-hidden">
-                  {b.owner ? (
-                    <ObjectLinkChip id={b.owner} catalogById={catalogById} onNavigate={onSelectRecordId} />
-                  ) : (
-                    <span className="text-muted-foreground">unassigned</span>
-                  )}
-                </div>
-              </div>
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span className="shrink-0 text-muted-foreground">Operator</span>
-                <div className="flex min-w-0 flex-1 justify-end overflow-hidden">
-                  {wiki.operator ? (
-                    <ObjectLinkChip id={wiki.operator} catalogById={catalogById} onNavigate={onSelectRecordId} />
-                  ) : (
-                    <span className="type-label text-muted-foreground">—</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Box 2: Execution & Cross-System Correlations (Ops / Torque) */}
-          <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border border-border/70 bg-card/30 p-3">
-            <div className="flex items-center justify-between gap-1">
-              <span className="truncate type-meta tracking-wider text-emerald-400 uppercase">
-                Ops & Torque Correlation
-              </span>
-              <Button
-                size="xs"
-                variant="ghost"
-                className="shrink-0"
-                onClick={() => onOpenRelationshipsModal("correlates_with", "workstream")}
-                title="Link workstream, correlation, or Torque project/task"
-                aria-label="Link workstream or correlation"
-              >
-                <Icon name="plus" className="size-3" />
-              </Button>
-            </div>
-            <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span className="shrink-0 text-muted-foreground">Torque</span>
-                {wiki.torqueProjectId || wiki.opsTaskId ? (
-                  <span className="min-w-0 truncate type-label text-emerald-300">
-                    <CiteText text={[wiki.torqueProjectId, wiki.opsTaskId].filter(Boolean).join(" · ")} />
-                  </span>
-                ) : (
-                  <span className="type-label text-muted-foreground">none bound</span>
-                )}
-              </div>
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span className="shrink-0 text-muted-foreground">Bindings</span>
-                <span className="truncate type-label text-foreground">
-                  {wiki.correlationBindings.length} active correlation{wiki.correlationBindings.length === 1 ? "" : "s"}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Box 3: Runtime, Repo & Fleet Infrastructure */}
-          <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border border-border/70 bg-card/30 p-3">
-            <div className="flex items-center justify-between gap-1">
-              <span className="truncate type-meta tracking-wider text-amber-400 uppercase">
-                Runtime & Infrastructure
-              </span>
-              <Button
-                size="xs"
-                variant="ghost"
-                className="shrink-0"
-                onClick={() => onOpenRelationshipsModal("deployed_as", "service")}
-                title="Link deployed service or Cerberus host"
-                aria-label="Link deployed service or host"
-              >
-                <Icon name="server" className="size-3" />
-              </Button>
-            </div>
-            <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span className="shrink-0 text-muted-foreground">Source/Bind</span>
-                <span className="min-w-0 truncate type-label text-foreground">
-                  {wiki.repo || wiki.endpoints[0] || humanRecordTitle}
-                </span>
-              </div>
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span className="shrink-0 text-muted-foreground">Interfaces</span>
-                <span className="min-w-0 truncate type-label text-amber-300">
-                  {wiki.interfaces.length > 0
-                    ? wiki.interfaces.join(", ")
-                    : wiki.hostId
-                      ? formatHumanObjectName(wiki.hostId, catalogById)
-                      : (wiki.disposition ?? "standard")}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Box 4: Knowledge Graph Connectivity */}
-          <div className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border border-border/70 bg-card/30 p-3">
-            <div className="flex items-center justify-between gap-1">
-              <span className="truncate type-meta tracking-wider text-violet-400 uppercase">
-                Knowledge Graph Topology
-              </span>
-              <Button
-                size="xs"
-                variant="ghost"
-                className="shrink-0 gap-1"
-                onClick={onSwitchToGraph}
-                title="Open visual Knowledge Graph constellation"
-              >
-                <Icon name="git-fork" className="size-3" />
-                Graph
-              </Button>
-            </div>
-            <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span className="shrink-0 text-muted-foreground">Edges</span>
-                <span className="truncate type-label text-foreground">
-                  {detail.outgoing.length} out · {detail.incoming.length} in
-                </span>
-              </div>
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span className="shrink-0 text-muted-foreground">Revisions</span>
-                <span className="truncate type-label text-muted-foreground">
-                  #{detail.revisions[0]?.sequence ?? 1} ({detail.revisions.length} total)
-                </span>
-              </div>
-            </div>
-          </div>
+            {documents.map((doc) => (
+              <Item key={doc.slot} as="button" size="dense" onClick={() => onSelectRecordId(doc.targetId)}>
+                <Icon name="file-text" />
+                <span className="min-w-0 truncate">{doc.targetName}</span>
+              </Item>
+            ))}
+            {!documents.length && <p className="type-body text-muted-foreground">No documents attached.</p>}
+          </section>
         </div>
-
-        {/* 4. Interactive Related Objects & Correlation Constellation Cards (Search & Select to Add/Edit) */}
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Icon name="git-merge" className="size-4 text-cyan-400" />
-              <h2 className="type-title tracking-wider text-foreground uppercase">
-                Connected Objects & System Correlations
-              </h2>
-              <Badge variant="secondary" size="xs">
-                {detail.outgoing.length + detail.incoming.length + wiki.correlationBindings.length} linked
-              </Badge>
-            </div>
-            <Button size="xs" variant="outline" className="gap-1" onClick={() => onOpenRelationshipsModal()}>
-              <Icon name="plus" className="size-3" />
-              Link Object or Correlation
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {/* Cluster A: Governance & Ownership */}
-            <RelationClusterCard
-              title="Governance & Ownership"
-              subtitle="Owning agency, designated operator agent, and chartered portfolio items"
-              accentClass="text-cyan-400"
-              items={groupedRelations.governance}
-              onAdd={() => onOpenRelationshipsModal("owned_by", "agency")}
-              onNavigate={onSelectRecordId}
-              onRemove={onRemoveEdge}
-            />
-
-            {/* Cluster B: Topology, Services & Runtime */}
-            <RelationClusterCard
-              title="System Topology, Services & Runtime"
-              subtitle="Deployed services, fleet hosts, consumed dependencies & runtime configs"
-              accentClass="text-amber-400"
-              items={groupedRelations.topology}
-              onAdd={() => onOpenRelationshipsModal("consumes", "project")}
-              onNavigate={onSelectRecordId}
-              onRemove={onRemoveEdge}
-            />
-
-            {/* Cluster C: Correlated Workstreams & Execution */}
-            <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/25 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <span className="type-chrome tracking-wider text-emerald-400 uppercase">
-                    Correlated Workstreams & Execution
-                  </span>
-                  <p className="type-body text-muted-foreground">
-                    Cross-system bindings to Operations workstreams, Torque tasks, Cerberus & Caster
-                  </p>
-                </div>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => onOpenRelationshipsModal("correlates_with", "workstream")}
-                  title="Search and link workstream or correlation object"
-                  aria-label="Add correlation or workstream"
-                >
-                  <Icon name="plus" className="size-3.5" />
-                </Button>
-              </div>
-
-              {groupedRelations.correlation.length === 0 && wiki.correlationBindings.length === 0 ? (
-                <div className="flex items-center justify-between rounded-md border border-dashed border-border/60 px-3 py-2 type-chrome text-muted-foreground">
-                  <span>No workstreams or correlation bindings linked yet.</span>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => onOpenRelationshipsModal("correlates_with", "correlation")}
-                  >
-                    + Link Correlation
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  {groupedRelations.correlation.map((item) => (
-                    <RelatedObjectPill
-                      key={item.slot}
-                      item={item}
-                      onNavigate={onSelectRecordId}
-                      onRemove={onRemoveEdge}
-                    />
-                  ))}
-                  {wiki.correlationBindings.map((cb) => (
-                    <div
-                      key={cb.id}
-                      className="group flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-md border border-emerald-500/25 bg-emerald-500/5 px-2.5 py-1.5"
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                        <Badge variant="outline" className="shrink-0" size="xs" tone="success">
-                          {cb.authority}:{cb.kind}
-                        </Badge>
-                        {cb.authority === "registry" ||
-                        cb.ref.startsWith("workstream:") ||
-                        cb.ref.startsWith("project:") ? (
-                          <ObjectLinkChip id={cb.ref} catalogById={catalogById} onNavigate={onSelectRecordId} />
-                        ) : (
-                          <span className="shrink-0 type-chrome text-foreground">
-                            <CiteText text={cb.ref} />
-                          </span>
-                        )}
-                        <span className="min-w-0 truncate type-chrome text-muted-foreground">{cb.label}</span>
-                      </div>
+        <Collapsible>
+          <CollapsibleTrigger render={<Button variant="outline" size="sm" />}>
+            Operational context and bindings
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="mt-3 flex flex-col gap-3">
+              {/* 3. Operational Context & Cross-System Synthesis Strip (4 Ops-Style Telemetry Boxes) */}
+              <div className="grid grid-cols-1 gap-3 @sm/record:grid-cols-2 @3xl/record:grid-cols-4">
+                {/* Box 1: Governance & Ownership */}
+                <Card size="sm">
+                  <CardContent className="flex min-w-0 flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate type-meta tracking-wider text-muted-foreground uppercase">
+                        Governance & Ownership
+                      </span>
                       <Button
                         size="xs"
                         variant="ghost"
-                        className="shrink-0 opacity-70 group-hover:opacity-100"
-                        onClick={() => onRemoveCorrelation(cb.id)}
-                        title="Unlink correlation binding"
-                        aria-label={`Unlink ${cb.label}`}
+                        className="shrink-0"
+                        onClick={() => onOpenRelationshipsModal("owned_by", "agency")}
+                        title="Change or link owner / operator"
+                        aria-label="Link owner or operator"
                       >
-                        <Icon name="x" className="size-3" />
+                        <Icon name="link-2" className="size-3" />
                       </Button>
                     </div>
-                  ))}
+                    <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-muted-foreground">Owner</span>
+                        <div className="flex min-w-0 flex-1 justify-end overflow-hidden">
+                          {b.owner ? (
+                            <ObjectLinkChip id={b.owner} catalogById={catalogById} onNavigate={onSelectRecordId} />
+                          ) : (
+                            <span className="text-muted-foreground">unassigned</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-muted-foreground">Operator</span>
+                        <div className="flex min-w-0 flex-1 justify-end overflow-hidden">
+                          {wiki.operator ? (
+                            <ObjectLinkChip
+                              id={wiki.operator}
+                              catalogById={catalogById}
+                              onNavigate={onSelectRecordId}
+                            />
+                          ) : (
+                            <span className="type-label text-muted-foreground">—</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Box 2: Execution & Cross-System Correlations (Ops / Torque) */}
+                <Card size="sm">
+                  <CardContent className="flex min-w-0 flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate type-meta tracking-wider text-muted-foreground uppercase">
+                        Ops & Torque Correlation
+                      </span>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        className="shrink-0"
+                        onClick={() => onOpenRelationshipsModal("correlates_with", "workstream")}
+                        title="Link workstream, correlation, or Torque project/task"
+                        aria-label="Link workstream or correlation"
+                      >
+                        <Icon name="plus" className="size-3" />
+                      </Button>
+                    </div>
+                    <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-muted-foreground">Torque</span>
+                        {wiki.torqueProjectId || wiki.opsTaskId ? (
+                          <span className="min-w-0 truncate type-label text-foreground">
+                            <CiteText text={[wiki.torqueProjectId, wiki.opsTaskId].filter(Boolean).join(" · ")} />
+                          </span>
+                        ) : (
+                          <span className="type-label text-muted-foreground">none bound</span>
+                        )}
+                      </div>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-muted-foreground">Bindings</span>
+                        <span className="truncate type-label text-foreground">
+                          {wiki.correlationBindings.length} active correlation
+                          {wiki.correlationBindings.length === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Box 3: Runtime, Repo & Fleet Infrastructure */}
+                <Card size="sm">
+                  <CardContent className="flex min-w-0 flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate type-meta tracking-wider text-muted-foreground uppercase">
+                        Runtime & Infrastructure
+                      </span>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        className="shrink-0"
+                        onClick={() => onOpenRelationshipsModal("deployed_as", "service")}
+                        title="Link deployed service or Cerberus host"
+                        aria-label="Link deployed service or host"
+                      >
+                        <Icon name="server" className="size-3" />
+                      </Button>
+                    </div>
+                    <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-muted-foreground">Source/Bind</span>
+                        <span className="min-w-0 truncate type-label text-foreground">
+                          {wiki.repo || wiki.endpoints[0] || humanRecordTitle}
+                        </span>
+                      </div>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-muted-foreground">Interfaces</span>
+                        <span className="min-w-0 truncate type-label text-muted-foreground">
+                          {wiki.interfaces.length > 0
+                            ? wiki.interfaces.join(", ")
+                            : wiki.hostId
+                              ? formatHumanObjectName(wiki.hostId, catalogById)
+                              : (wiki.disposition ?? "standard")}
+                        </span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Box 4: Knowledge Graph Connectivity */}
+                <Card size="sm">
+                  <CardContent className="flex min-w-0 flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate type-meta tracking-wider text-muted-foreground uppercase">
+                        Knowledge Graph Topology
+                      </span>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        className="shrink-0 gap-1"
+                        onClick={onSwitchToGraph}
+                        title="Open visual Knowledge Graph constellation"
+                      >
+                        <Icon name="git-fork" className="size-3" />
+                        Graph
+                      </Button>
+                    </div>
+                    <div className="flex min-w-0 flex-col gap-1.5 type-chrome">
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-muted-foreground">Edges</span>
+                        <span className="truncate type-label text-foreground">
+                          {detail.outgoing.length} out · {detail.incoming.length} in
+                        </span>
+                      </div>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-muted-foreground">Revisions</span>
+                        <span className="truncate type-label text-muted-foreground">
+                          #{detail.revisions[0]?.sequence ?? 1} ({detail.revisions.length} total)
+                        </span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              {wiki.correlationBindings.map((cb) => (
+                <div
+                  key={cb.id}
+                  className="group flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-md border border-border bg-accent px-2.5 py-1.5"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                    <Badge variant="outline" className="shrink-0" size="xs" tone="success">
+                      {cb.authority}:{cb.kind}
+                    </Badge>
+                    {cb.authority === "registry" ||
+                    cb.ref.startsWith("workstream:") ||
+                    cb.ref.startsWith("project:") ? (
+                      <ObjectLinkChip id={cb.ref} catalogById={catalogById} onNavigate={onSelectRecordId} />
+                    ) : (
+                      <span className="shrink-0 type-chrome text-foreground">
+                        <CiteText text={cb.ref} />
+                      </span>
+                    )}
+                    <span className="min-w-0 truncate type-chrome text-muted-foreground">{cb.label}</span>
+                  </div>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="shrink-0 opacity-70 group-hover:opacity-100"
+                    onClick={() => onRemoveCorrelation(cb.id)}
+                    title="Unlink correlation binding"
+                    aria-label={`Unlink ${cb.label}`}
+                  >
+                    <Icon name="x" className="size-3" />
+                  </Button>
                 </div>
-              )}
+              ))}
             </div>
-
-            {/* Cluster D: Agent Fabric, Skills & Documentation */}
-            <RelationClusterCard
-              title="Agent Fabric, Skills & Documentation"
-              subtitle="Architecture specs, SOP runbooks, agent skills, and exposed MCP tools"
-              accentClass="text-violet-400"
-              items={groupedRelations.knowledge}
-              onAdd={() => onOpenRelationshipsModal("documented_by", "document")}
-              onNavigate={onSelectRecordId}
-              onRemove={onRemoveEdge}
-            />
-          </div>
-        </div>
-
+          </CollapsibleContent>
+        </Collapsible>
         {/* 5. Wiki Narrative & Operational Documentation (Inline-Editable Markdown Articles) */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <div className="flex flex-col gap-5 lg:col-span-7">
+        <div className="grid grid-cols-1 gap-5 @3xl/record:grid-cols-12">
+          <div className="flex flex-col gap-5 @3xl/record:col-span-7">
             <WikiMarkdownSection
               title="Overview & Operational Purpose"
               icon="book-open"
@@ -1059,7 +1058,7 @@ function WikiDossierView({
             />
           </div>
 
-          <div className="flex flex-col gap-5 lg:col-span-5">
+          <div className="flex flex-col gap-5 @3xl/record:col-span-5">
             <WikiMarkdownSection
               title="Operational Runbook & Usage"
               icon="terminal"
@@ -1079,111 +1078,46 @@ function WikiDossierView({
             />
 
             {/* Quick Provenance & Metadata Summary Card */}
-            <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/20 p-3.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Icon name="shield-check" className="size-3.5 text-cyan-400" />
-                  <span className="type-chrome tracking-wider text-foreground uppercase">
-                    Attestation & Record Provenance
-                  </span>
+            <Card size="sm">
+              <CardContent className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Icon name="shield-check" className="size-3.5 text-muted-foreground" />
+                    <span className="type-title">Attestation & Record Provenance</span>
+                  </div>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={onOpenFieldsModal}
+                    title="Inspect all structured fields & raw payload"
+                    aria-label="Inspect structured fields"
+                  >
+                    <Icon name="sliders-horizontal" className="size-3" />
+                  </Button>
                 </div>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={onOpenFieldsModal}
-                  title="Inspect all structured fields & raw payload"
-                  aria-label="Inspect structured fields"
-                >
-                  <Icon name="sliders-horizontal" className="size-3" />
-                </Button>
-              </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 type-chrome">
-                <div>
-                  <span className="text-muted-foreground">Canonical URN</span>
-                  <p className="truncate type-body text-foreground">registry:{b.id}</p>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 type-chrome">
+                  <div>
+                    <span className="text-muted-foreground">Canonical URN</span>
+                    <p className="truncate type-body text-foreground">registry:{b.id}</p>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Schema</span>
+                    <p className="truncate type-body text-foreground">{b.schema}</p>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Verified By</span>
+                    <p className="truncate type-body text-foreground">{wiki.verifiedBy ?? "working copy"}</p>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Scope</span>
+                    <p className="truncate type-body text-muted-foreground">{wiki.verificationScope ?? "draft"}</p>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-muted-foreground">Schema</span>
-                  <p className="truncate type-body text-foreground">{b.schema}</p>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Verified By</span>
-                  <p className="truncate type-body text-emerald-300">{wiki.verifiedBy ?? "working copy"}</p>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Scope</span>
-                  <p className="truncate type-body text-muted-foreground">{wiki.verificationScope ?? "draft"}</p>
-                </div>
-              </div>
-            </div>
+              </CardContent>
+            </Card>
           </div>
         </div>
       </div>
-    </div>
-  )
-}
-
-function RelationClusterCard({
-  title,
-  subtitle,
-  accentClass,
-  items,
-  onAdd,
-  onNavigate,
-  onRemove,
-}: {
-  title: string
-  subtitle: string
-  accentClass: string
-  items: {
-    slot: string
-    edgeId: string
-    predicate: string
-    predicateLabel: string
-    targetId: string
-    targetName: string
-    targetKind: string
-    targetSummary?: string
-    direction: "out" | "in"
-    status?: string
-  }[]
-  onAdd: () => void
-  onNavigate: (id: string) => void
-  onRemove: (edgeId: string) => void
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-lg border border-border/70 bg-card/25 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <span className={` type-chrome font-semibold tracking-wider uppercase ${accentClass}`}>{title}</span>
-          <p className="truncate type-body text-muted-foreground">{subtitle}</p>
-        </div>
-        <Button
-          size="xs"
-          variant="ghost"
-          className="shrink-0"
-          onClick={onAdd}
-          title={`Search and link ${title.toLowerCase()}`}
-          aria-label={`Add ${title}`}
-        >
-          <Icon name="plus" className="size-3.5" />
-        </Button>
-      </div>
-
-      {items.length === 0 ? (
-        <div className="flex items-center justify-between rounded-md border border-dashed border-border/60 px-3 py-2 type-chrome text-muted-foreground">
-          <span>No linked objects in this category.</span>
-          <Button size="xs" variant="ghost" onClick={onAdd}>
-            + Search & Link
-          </Button>
-        </div>
-      ) : (
-        <div className="flex min-w-0 flex-col gap-1.5">
-          {items.map((item) => (
-            <RelatedObjectPill key={item.slot} item={item} onNavigate={onNavigate} onRemove={onRemove} />
-          ))}
-        </div>
-      )}
     </div>
   )
 }
@@ -1208,50 +1142,34 @@ function RelatedObjectPill({
   onNavigate: (id: string) => void
   onRemove: (edgeId: string) => void
 }) {
-  const meta = getKindMeta(item.targetKind)
   return (
-    <div className="group flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5 transition-colors hover:border-cyan-500/40">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-        <Badge variant="outline" className="shrink-0" size="xs">
-          {item.predicateLabel}
-        </Badge>
-        <Badge variant="outline" className={`shrink-0 px-1.5 py-0  ${meta.tone}`}>
-          {meta.label}
-        </Badge>
-        <Button
-          size="xs"
-          variant="ghost"
-          className="min-w-0 flex-1 justify-start"
-          onClick={() => onNavigate(item.targetId)}
-          title={`${item.targetName} (registry:${item.targetId})${item.targetSummary ? ` — ${item.targetSummary}` : ""}`}
-        >
-          <span className="min-w-0 truncate">{item.targetName}</span>
-        </Button>
-        {item.status === "proposed" ? (
-          <Badge variant="secondary" className="shrink-0" size="xs">
-            proposed
+    <div className="group grid min-w-0 grid-cols-[minmax(4rem,1fr)_minmax(0,2fr)_auto] items-center gap-2 py-1">
+      <span className="truncate type-label text-muted-foreground" title={item.predicateLabel}>
+        {item.predicateLabel}
+      </span>
+      <Button
+        size="xs"
+        variant="ghost"
+        className="min-w-0 justify-start"
+        onClick={() => onNavigate(item.targetId)}
+        title={item.targetSummary || item.targetId}
+      >
+        <Icon name={getKindMeta(item.targetKind).icon} />
+        <span className="truncate">{item.targetName}</span>
+      </Button>
+      <div className="flex min-w-0 items-center">
+        {item.status && (
+          <Badge variant="outline" size="xs" tone={item.status === "proposed" ? "attention" : "neutral"}>
+            {item.status}
           </Badge>
-        ) : null}
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
+        )}
         <Button
-          size="xs"
+          size="icon-xs"
           variant="ghost"
-          onClick={() => onNavigate(item.targetId)}
-          title={`Go to ${item.targetName}`}
-          aria-label={`Go to ${item.targetName}`}
-        >
-          <Icon name="arrow-right" className="size-3" />
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          className="opacity-60 group-hover:opacity-100"
-          onClick={() => onRemove(item.edgeId)}
-          title="Unlink relationship"
           aria-label={`Unlink ${item.targetName}`}
+          onClick={() => onRemove(item.edgeId)}
         >
-          <Icon name="x" className="size-3" />
+          <Icon name="x" />
         </Button>
       </div>
     </div>
@@ -1280,49 +1198,51 @@ function WikiMarkdownSection({
   onSave: () => void
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-2.5 overflow-hidden rounded-lg border border-border/70 bg-card/20 p-4">
-      <div className="flex items-center justify-between border-b border-border/50 pb-2">
-        <div className="flex items-center gap-2">
-          <Icon name={icon} className="size-3.5 text-cyan-400" />
-          <h3 className="type-title tracking-wider text-foreground uppercase">{title}</h3>
+    <Card size="sm">
+      <CardContent className="flex min-w-0 flex-col gap-2.5">
+        <div className="flex items-center justify-between border-b border-border pb-2">
+          <div className="flex items-center gap-2">
+            <Icon name={icon} className="size-3.5 text-muted-foreground" />
+            <h3 className="type-title">{title}</h3>
+          </div>
+          {!isEditing ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={onStartEdit}
+              title={`Inline edit ${title}`}
+              aria-label={`Inline edit ${title}`}
+            >
+              <Icon name="pencil" className="size-3" />
+            </Button>
+          ) : (
+            <div className="flex items-center gap-1">
+              <Button size="xs" variant="ghost" onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button size="xs" onClick={onSave}>
+                <Icon name="check" className="size-3" />
+                Save
+              </Button>
+            </div>
+          )}
         </div>
-        {!isEditing ? (
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={onStartEdit}
-            title={`Inline edit ${title}`}
-            aria-label={`Inline edit ${title}`}
-          >
-            <Icon name="pencil" className="size-3" />
-          </Button>
+
+        {isEditing ? (
+          <Textarea
+            value={draft}
+            onChange={(e) => onChangeDraft(e.target.value)}
+            rows={7}
+            className="leading-relaxed"
+            placeholder="Write wiki Markdown (supports Cite references like registry:project:surface, CW-..., ops:...)…"
+          />
         ) : (
-          <div className="flex items-center gap-1">
-            <Button size="xs" variant="ghost" onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button size="xs" onClick={onSave}>
-              <Icon name="check" className="size-3" />
-              Save
-            </Button>
+          <div className="prose max-w-none min-w-0 overflow-x-hidden break-words type-body [&_pre]:max-w-full [&_pre]:overflow-x-auto">
+            <Markdown {...citeMarkdownExtensions}>{content}</Markdown>
           </div>
         )}
-      </div>
-
-      {isEditing ? (
-        <Textarea
-          value={draft}
-          onChange={(e) => onChangeDraft(e.target.value)}
-          rows={7}
-          className="leading-relaxed"
-          placeholder="Write wiki Markdown (supports Cite references like registry:project:surface, CW-..., ops:...)…"
-        />
-      ) : (
-        <div className="prose prose-invert max-w-none min-w-0 overflow-x-hidden break-words type-body [&_pre]:max-w-full [&_pre]:overflow-x-auto">
-          <Markdown {...citeMarkdownExtensions}>{content}</Markdown>
-        </div>
-      )}
-    </div>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -1343,9 +1263,9 @@ function DomainAtlasView({
   onOpenRelationshipsFor: (b: Brief) => void
 }) {
   return (
-    <div className="min-h-0 min-w-0 shrink-0 overflow-x-hidden overscroll-x-none md:flex-1 md:overflow-y-auto p-5">
-      <div className="mx-auto flex w-[94%] max-w-7xl min-w-0 flex-col gap-4 overflow-x-hidden">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+    <div className="min-h-0 min-w-0 shrink-0 overflow-x-hidden overscroll-x-none @md/record:flex-1 @md/record:overflow-y-auto p-5">
+      <div className="mx-auto flex w-full px-4 max-w-7xl min-w-0 flex-col gap-4 overflow-x-hidden">
+        <div className="grid grid-cols-1 gap-3 @md/record:grid-cols-2 @xl/record:grid-cols-3">
           {records.map((r) => {
             const meta = getKindMeta(r.kind)
             const active = r.id === selectedId
@@ -1355,16 +1275,16 @@ function DomainAtlasView({
               <div
                 key={r.id}
                 className={`flex min-w-0 flex-col justify-between gap-3 overflow-hidden rounded-lg border p-3.5 transition-all ${
-                  active
-                    ? "border-cyan-500/60 bg-cyan-500/10"
-                    : "border-border/70 bg-card/30 hover:border-border hover:bg-card/50"
+                  active ? "border-primary bg-card" : "border-border bg-card hover:border-border hover:bg-card"
                 }`}
               >
                 <div className="flex min-w-0 items-start gap-3">
-                  <RegistryKindLineArt kind={r.kind} lifecycle={r.lifecycle} size="sm" />
+                  <CardLead size="sm">
+                    <Icon name={getKindMeta(r.kind).icon} />
+                  </CardLead>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline" className={`px-1.5 py-0  ${meta.tone}`}>
+                      <Badge variant="outline" size="xs">
                         {meta.label}
                       </Badge>
                       {r.lifecycle ? <Badge variant={tone(r.lifecycle)}>{r.lifecycle}</Badge> : null}
@@ -1386,7 +1306,7 @@ function DomainAtlasView({
                   </div>
                 </div>
 
-                <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border/50 pt-2 type-chrome">
+                <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-2 type-chrome">
                   <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
                     <span className="truncate type-label" title={r.owner ? `Owner: ${r.owner}` : "Unassigned"}>
                       {ownerHuman}
@@ -1425,7 +1345,19 @@ function Registry({ win, desk, api }: ViewProps) {
   const id = typeof args.id === "string" ? args.id : "project:surface"
 
   const [viewMode, setViewMode] = useState<RegistryViewMode>("wiki")
-  const [railCollapsed, setRailCollapsed] = useState(false)
+  const sidebar = useSidebarState("registry.records", { open: true, sizePx: 264 })
+  const root = useRef<HTMLDivElement>(null)
+  const [narrow, setNarrow] = useState(false)
+  const [showLibrary, setShowLibrary] = useState(false)
+  useEffect(() => {
+    const element = root.current
+    if (!element) return
+    const measure = () => setNarrow(element.clientWidth < 740)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   const [globalSearch, setGlobalSearch] = useState("")
   const [railLifecycle, setRailLifecycle] = useState(ANY)
 
@@ -1876,24 +1808,76 @@ function Registry({ win, desk, api }: ViewProps) {
     [lastHistoryId, catalogById],
   )
 
+  const library = (
+    <KnowledgeExplorerRail
+      overview={overview}
+      kind={kind}
+      selectedId={id}
+      records={records}
+      loadingRecords={loadingRecords}
+      search={globalSearch}
+      onSearchChange={setGlobalSearch}
+      lifecycle={railLifecycle}
+      onLifecycleChange={setRailLifecycle}
+      catalogById={catalogById}
+      onSelectKind={(k) => {
+        const pool = [...preloadedCatalog, ...liveRecords]
+        const firstOfKind = k ? enrichRecordsPage(pool, { kind: k }, overrides)[0]?.id : "project:surface"
+        go({ kind: k, id: firstOfKind || id })
+      }}
+      onSelectRecord={(b) => {
+        selectRecordById(b.id)
+        setShowLibrary(false)
+        if (viewMode === "atlas") setViewMode("wiki")
+      }}
+      onOpenSchema={(k) => {
+        setSchemaModalKind(k)
+        setSchemaModalOpen(true)
+      }}
+    />
+  )
   return (
-    <div className="@container flex h-full min-h-0 w-full flex-col overflow-x-hidden overscroll-x-none bg-background">
+    <div
+      ref={root}
+      className="@container flex h-full min-h-0 w-full flex-col overflow-x-hidden overscroll-x-none bg-background"
+    >
       <ViewHeader
-        title="System Knowledge & Registry"
-        icon={<Icon name="database" size={16} />}
+        compact
+        title="Registry"
+        summary={`${overview.total} records · ${overview.kinds.length} domains`}
+        leading={
+          <SidebarToggle
+            open={narrow ? showLibrary : sidebar.open}
+            label="Records sidebar"
+            onToggle={narrow ? () => setShowLibrary((shown) => !shown) : sidebar.toggle}
+          />
+        }
+        viewSwitch={
+          <ToggleGroup
+            size="sm"
+            spacing={0}
+            value={[viewMode]}
+            onValueChange={(v: string[]) => v[0] && setViewMode(v[0] as RegistryViewMode)}
+            aria-label="Registry view mode"
+          >
+            <ToggleGroupItem value="wiki" title="Record Dossier">
+              Record
+            </ToggleGroupItem>
+            <ToggleGroupItem value="graph" title="Knowledge Graph">
+              Graph
+            </ToggleGroupItem>
+            <ToggleGroupItem value="atlas" title="Domain Atlas">
+              Atlas
+            </ToggleGroupItem>
+          </ToggleGroup>
+        }
         primaryAction={{
           id: "create",
-          label: "Create record",
-          icon: <Icon name="plus" size={14} />,
+          label: "New record",
+          icon: <Icon name="plus" size={13} />,
           onSelect: () => setCreateModalOpen(true),
         }}
         actions={[
-          {
-            id: "rail",
-            label: railCollapsed ? "Expand Knowledge Explorer rail" : "Collapse Knowledge Explorer rail",
-            icon: <Icon name={railCollapsed ? "panel-left-open" : "panel-left-close"} size={14} />,
-            onSelect: () => setRailCollapsed((c) => !c),
-          },
           ...(navHistory.length
             ? [
                 {
@@ -1932,14 +1916,6 @@ function Registry({ win, desk, api }: ViewProps) {
           },
         ]}
       >
-        <MetaLine
-          wrap
-          items={[
-            `${overview.total} records`,
-            `${overview.kinds.length} domains`,
-            `${overview.reviews.length} reviews`,
-          ]}
-        />
         <ToggleGroup
           size="sm"
           spacing={0}
@@ -1954,31 +1930,11 @@ function Registry({ win, desk, api }: ViewProps) {
             Published
           </ToggleGroupItem>
         </ToggleGroup>
-        <ToggleGroup
-          size="sm"
-          spacing={0}
-          value={[viewMode]}
-          onValueChange={(v: string[]) => v[0] && setViewMode(v[0] as RegistryViewMode)}
-          aria-label="Registry view mode"
-        >
-          <ToggleGroupItem value="wiki" title="Wiki Dossier & Operational Synthesis">
-            <Icon name="book-open" className="mr-1 size-3.5" />
-            Wiki
-          </ToggleGroupItem>
-          <ToggleGroupItem value="graph" title="Interactive Knowledge Graph Constellation">
-            <Icon name="git-fork" className="mr-1 size-3.5" />
-            Graph
-          </ToggleGroupItem>
-          <ToggleGroupItem value="atlas" title="Domain Atlas Card Grid">
-            <Icon name="layout-grid" className="mr-1 size-3.5" />
-            Atlas
-          </ToggleGroupItem>
-        </ToggleGroup>
-        <div className="relative w-52 @4xl:w-64">
+        <div className="relative w-48 @4xl:w-56">
           <Input
             value={globalSearch}
             onChange={(e) => setGlobalSearch(e.target.value)}
-            placeholder="Search knowledge graph, owners, IDs…"
+            placeholder="Search all records…"
             className="pr-7"
             controlSize="xs"
             aria-label="Global Registry search"
@@ -2006,152 +1962,148 @@ function Registry({ win, desk, api }: ViewProps) {
         </div>
       ) : null}
 
-      {/* Main Content Area: Collapsible Left Rail + Wiki / Graph / Atlas Canvas */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden md:flex-row">
-        {!railCollapsed ? (
-          <KnowledgeExplorerRail
-            overview={overview}
-            kind={kind}
-            selectedId={id}
-            records={records}
-            loadingRecords={loadingRecords}
-            search={globalSearch}
-            onSearchChange={setGlobalSearch}
-            lifecycle={railLifecycle}
-            onLifecycleChange={setRailLifecycle}
-            catalogById={catalogById}
-            onSelectKind={(k) => {
-              const pool = [...preloadedCatalog, ...liveRecords]
-              const firstOfKind = k ? enrichRecordsPage(pool, { kind: k }, overrides)[0]?.id : "project:surface"
-              go({ kind: k, id: firstOfKind || id })
-            }}
-            onSelectRecord={(b) => {
-              selectRecordById(b.id)
-              if (viewMode === "atlas") setViewMode("wiki")
-            }}
-            onOpenSchema={(k) => {
-              setSchemaModalKind(k)
-              setSchemaModalOpen(true)
-            }}
-          />
-        ) : null}
-
-        {viewMode === "atlas" ? (
-          <DomainAtlasView
-            records={records}
-            selectedId={id}
-            catalogById={catalogById}
-            onSelectRecord={(b) => {
-              selectRecordById(b.id)
-              setViewMode("wiki")
-            }}
-            onOpenRelationshipsFor={(b) => {
-              selectRecordById(b.id)
-              setRelInitPredicate(undefined)
-              setRelInitKind(undefined)
-              setRelModalOpen(true)
-            }}
-          />
-        ) : viewMode === "graph" && detail ? (
-          <div className="min-h-0 min-w-0 shrink-0 overflow-x-hidden overscroll-x-none md:flex-1 md:overflow-y-auto p-5">
-            <div className="mx-auto flex w-[92%] max-w-6xl min-w-0 flex-col gap-4 overflow-x-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  {navHistory.length > 0 ? (
-                    <Button size="xs" variant="outline" onClick={handleGoBack} className="gap-1">
-                      <Icon name="arrow-left" className="size-3.5" />
-                      Back
-                    </Button>
-                  ) : null}
-                  <RegistryKindLineArt kind={detail.brief.kind} lifecycle={detail.brief.lifecycle} size="sm" />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="type-title">{formatHumanObjectName(detail.brief.id, catalogById)}</h2>
-                      <Badge variant="outline" size="xs">
-                        {getKindMeta(detail.brief.kind).label}
-                      </Badge>
+      <SidebarLayout
+        side="left"
+        width="md"
+        open={!narrow && sidebar.open}
+        onOpenChange={sidebar.setOpen}
+        sizePx={sidebar.sizePx}
+        onSizeChange={sidebar.setSizePx}
+        sidebarTitle="Records"
+        narrowBelow={0}
+        collapsedHandle={false}
+        sidebar={library}
+        className="min-h-0 flex-1"
+      >
+        <div className="@container/record flex h-full min-h-0 min-w-0 flex-col overflow-auto">
+          {viewMode === "atlas" ? (
+            <DomainAtlasView
+              records={records}
+              selectedId={id}
+              catalogById={catalogById}
+              onSelectRecord={(b) => {
+                selectRecordById(b.id)
+                setViewMode("wiki")
+              }}
+              onOpenRelationshipsFor={(b) => {
+                selectRecordById(b.id)
+                setRelInitPredicate(undefined)
+                setRelInitKind(undefined)
+                setRelModalOpen(true)
+              }}
+            />
+          ) : viewMode === "graph" && detail ? (
+            <div className="min-h-0 min-w-0 shrink-0 overflow-x-hidden overscroll-x-none @md/record:flex-1 @md/record:overflow-y-auto p-5">
+              <div className="mx-auto flex w-full px-4 max-w-6xl min-w-0 flex-col gap-4 overflow-x-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    {navHistory.length > 0 ? (
+                      <Button size="xs" variant="outline" onClick={handleGoBack} className="gap-1">
+                        <Icon name="arrow-left" className="size-3.5" />
+                        Back
+                      </Button>
+                    ) : null}
+                    <CardLead size="sm">
+                      <Icon name={getKindMeta(detail.brief.kind).icon} />
+                    </CardLead>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="type-title">{formatHumanObjectName(detail.brief.id, catalogById)}</h2>
+                        <Badge variant="outline" size="xs">
+                          {getKindMeta(detail.brief.kind).label}
+                        </Badge>
+                      </div>
+                      <p className="type-body text-muted-foreground">
+                        Click any connected node in the constellation to traverse the knowledge graph, or link new
+                        objects below.
+                      </p>
                     </div>
-                    <p className="type-body text-muted-foreground">
-                      Click any connected node in the constellation to traverse the knowledge graph, or link new objects
-                      below.
-                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => {
+                        setRelInitPredicate(undefined)
+                        setRelInitKind(undefined)
+                        setRelModalOpen(true)
+                      }}
+                    >
+                      <Icon name="plus" className="size-3.5" />
+                      Link Object
+                    </Button>
+                    <Button size="xs" variant="secondary" onClick={() => setViewMode("wiki")}>
+                      <Icon name="book-open" className="size-3.5" />
+                      Open Full Wiki Dossier
+                    </Button>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => {
-                      setRelInitPredicate(undefined)
-                      setRelInitKind(undefined)
-                      setRelModalOpen(true)
-                    }}
-                  >
-                    <Icon name="plus" className="size-3.5" />
-                    Link Object
-                  </Button>
-                  <Button size="xs" variant="secondary" onClick={() => setViewMode("wiki")}>
-                    <Icon name="book-open" className="size-3.5" />
-                    Open Full Wiki Dossier
-                  </Button>
-                </div>
+
+                <KnowledgeGraphCanvas
+                  center={{ ...detail.brief, name: formatHumanObjectName(detail.brief.id, catalogById) }}
+                  outgoing={detail.outgoing}
+                  incoming={detail.incoming}
+                  catalogById={catalogById}
+                  onSelectId={selectRecordById}
+                />
               </div>
-
-              <KnowledgeGraphCanvas
-                center={{ ...detail.brief, name: formatHumanObjectName(detail.brief.id, catalogById) }}
-                outgoing={detail.outgoing}
-                incoming={detail.incoming}
-                catalogById={catalogById}
-                onSelectId={selectRecordById}
-              />
             </div>
-          </div>
-        ) : detail ? (
-          <WikiDossierView
-            detail={detail}
-            overrides={overrides}
-            catalogById={catalogById}
-            inlineEditMode={inlineEditMode}
-            canGoBack={navHistory.length > 0}
-            backTargetName={backTargetName}
-            onGoBack={handleGoBack}
-            onToggleInlineEdit={() => setInlineEditMode((v) => !v)}
-            onSaveInlineBriefAndPayload={handleSaveInlineBriefAndPayload}
-            onSaveWikiSection={handleSaveWikiSection}
-            onOpenRelationshipsModal={(pred, tKind) => {
-              setRelInitPredicate(pred)
-              setRelInitKind(tKind)
-              setRelModalOpen(true)
-            }}
-            onOpenFieldsModal={() => setFieldsModalOpen(true)}
-            onOpenSchemaModal={() => {
-              setSchemaModalKind(detail.brief.kind)
-              setSchemaModalOpen(true)
-            }}
-            onOpenHistoryModal={(tab = "history") => {
-              setHistoryModalTab(tab)
-              setHistoryModalOpen(true)
-            }}
-            onRemoveEdge={handleRemoveEdge}
-            onRemoveCorrelation={handleRemoveCorrelation}
-            onSelectRecordId={selectRecordById}
-            onSwitchToGraph={() => setViewMode("graph")}
-          />
-        ) : (
-          <Empty className="h-full flex-1">
-            <EmptyHeader>
-              <EmptyTitle>Select a Knowledge Graph Node</EmptyTitle>
-              <EmptyDescription>
-                Choose a domain or record from the left explorer rail, or create a new record with the + button above.
-              </EmptyDescription>
-            </EmptyHeader>
-            <Button size="sm" variant="outline" onClick={() => selectRecordById("project:surface")}>
-              Open Surface Wiki Dossier
-            </Button>
-          </Empty>
-        )}
-      </div>
-
+          ) : detail ? (
+            <WikiDossierView
+              detail={detail}
+              overrides={overrides}
+              catalogById={catalogById}
+              inlineEditMode={inlineEditMode}
+              canGoBack={navHistory.length > 0}
+              backTargetName={backTargetName}
+              onGoBack={handleGoBack}
+              onToggleInlineEdit={() => setInlineEditMode((v) => !v)}
+              onSaveInlineBriefAndPayload={handleSaveInlineBriefAndPayload}
+              onSaveWikiSection={handleSaveWikiSection}
+              onOpenRelationshipsModal={(pred, tKind) => {
+                setRelInitPredicate(pred)
+                setRelInitKind(tKind)
+                setRelModalOpen(true)
+              }}
+              onOpenFieldsModal={() => setFieldsModalOpen(true)}
+              onOpenSchemaModal={() => {
+                setSchemaModalKind(detail.brief.kind)
+                setSchemaModalOpen(true)
+              }}
+              onOpenHistoryModal={(tab = "history") => {
+                setHistoryModalTab(tab)
+                setHistoryModalOpen(true)
+              }}
+              onRemoveEdge={handleRemoveEdge}
+              onRemoveCorrelation={handleRemoveCorrelation}
+              onSelectRecordId={selectRecordById}
+              onSwitchToGraph={() => setViewMode("graph")}
+            />
+          ) : (
+            <Empty className="h-full flex-1">
+              <EmptyHeader>
+                <EmptyTitle>Select a Knowledge Graph Node</EmptyTitle>
+                <EmptyDescription>
+                  Choose a domain or record from the left explorer rail, or create a new record with the + button above.
+                </EmptyDescription>
+              </EmptyHeader>
+              <Button size="sm" variant="outline" onClick={() => selectRecordById("project:surface")}>
+                Open Surface Wiki Dossier
+              </Button>
+            </Empty>
+          )}
+        </div>
+      </SidebarLayout>
+      {narrow && (
+        <OverlayPanel open={showLibrary} onOpenChange={setShowLibrary}>
+          <OverlayPanelContent side="left" width="sm">
+            <OverlayPanelHeader>
+              <OverlayPanelTitle>Records</OverlayPanelTitle>
+            </OverlayPanelHeader>
+            <OverlayPanelBody flush>{library}</OverlayPanelBody>
+          </OverlayPanelContent>
+        </OverlayPanel>
+      )}
       {/* Icon-Triggered Modals */}
       {detail ? (
         <>

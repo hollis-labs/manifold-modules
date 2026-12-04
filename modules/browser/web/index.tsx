@@ -24,6 +24,7 @@ import { Markdown } from "@/components/ui/markdown"
 import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { ViewHeader } from "@/components/ui/view-header"
 import { HelperView } from "./helper-view.tsx"
 import { detectShell, type HelperKind, helperPreference, type ShellHost, shellRequest } from "./shell-bridge.ts"
 import "./browser.css"
@@ -298,7 +299,7 @@ function WebBrowserView({
       .then((p) => {
         if (!live) return
         setPage(p)
-        void desk.setTitle(win.id, p.title || hostOf(url))
+        void desk.setTitle(win.id, "Browser")
       })
       .catch((e: Error) => live && setErr(e.message))
       .finally(() => live && setLoading(false))
@@ -365,105 +366,110 @@ function WebBrowserView({
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
-      <form className="flex items-center gap-0.5 border-b border-border px-1.5 py-1" onSubmit={submit}>
-        <Tip label="Back">
-          <Button variant="ghost" size="icon-sm" aria-label="Back" disabled={at <= 0} onClick={() => step(-1)}>
-            <ArrowLeft />
-          </Button>
-        </Tip>
-        <Tip label="Forward">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="hidden @lg:inline-flex"
-            aria-label="Forward"
-            disabled={at >= history.length - 1}
-            onClick={() => step(1)}
-          >
-            <ArrowRight />
-          </Button>
-        </Tip>
-        <Tip label="Reload">
-          <Button variant="ghost" size="icon-sm" aria-label="Reload" onClick={() => setTick((t) => t + 1)}>
-            {loading ? <Spinner /> : <RotateCw />}
-          </Button>
-        </Tip>
-        <Tip label="Home">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="hidden @lg:inline-flex"
-            aria-label="Home"
-            onClick={() => void go(home)}
-          >
-            <House />
-          </Button>
-        </Tip>
-        <Input
-          ref={(el) => {
-            input.current = el
-            return addressAnchor(el)
-          }}
-          className="mx-1 min-w-0 flex-1"
-          value={address}
-          aria-label="Address"
-          placeholder="Search or enter an address"
-          onChange={(e) => setAddress(e.target.value)}
-          onFocus={(e) => e.target.select()}
-        />
-        <Tip label="Reader mode">
-          <Toggle
-            size="sm"
-            aria-label="Reader mode"
-            pressed={showReader}
-            disabled={page?.search}
-            onPressedChange={setReader}
-          >
-            <BookOpenText />
-          </Toggle>
-        </Tip>
-        <Tip label="Styled snapshot: scripts and sign-in disabled">
-          <Toggle
-            size="sm"
-            aria-label="Styled snapshot"
-            pressed={wantsSnapshot}
-            disabled={page?.search}
-            onPressedChange={(pressed) => {
-              setReader(!pressed)
-              setSnapshotMode(pressed)
-              if (pressed) setTick((t) => t + 1)
-            }}
-          >
-            <Globe />
-          </Toggle>
-        </Tip>
-        {openHelper && (
-          <Button variant="ghost" size="sm" onClick={openHelper}>
-            {helperLabel}
-          </Button>
-        )}
-        {url && (
-          <Tip label="Open in the system browser">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="hidden @lg:inline-flex"
-              aria-label="Open in the system browser"
-              nativeButton={false}
-              render={<a href={url} target="_blank" rel="noreferrer noopener" />}
-            >
-              <ExternalLink />
-            </Button>
-          </Tip>
-        )}
-      </form>
+      <ViewHeader
+        compact
+        breadcrumbs={
+          <form aria-label="Browser address" className="flex min-w-0 items-center gap-0.5" onSubmit={submit}>
+            <Tip label="Back">
+              <Button variant="ghost" size="icon-sm" aria-label="Back" disabled={at <= 0} onClick={() => step(-1)}>
+                <ArrowLeft />
+              </Button>
+            </Tip>
+            <Tip label="Forward">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="hidden @lg:inline-flex"
+                aria-label="Forward"
+                disabled={at >= history.length - 1}
+                onClick={() => step(1)}
+              >
+                <ArrowRight />
+              </Button>
+            </Tip>
+            <Tip label="Reload">
+              <Button variant="ghost" size="icon-sm" aria-label="Reload" onClick={() => setTick((t) => t + 1)}>
+                {loading ? <Spinner /> : <RotateCw />}
+              </Button>
+            </Tip>
+            <Tip label="Home">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="hidden @lg:inline-flex"
+                aria-label="Home"
+                onClick={() => void go(home)}
+              >
+                <House />
+              </Button>
+            </Tip>
+            <Input
+              ref={(el) => {
+                input.current = el
+                return addressAnchor(el)
+              }}
+              className="mx-1 min-w-0 flex-1"
+              value={address}
+              aria-label="Address"
+              placeholder="Search or enter an address"
+              onChange={(e) => setAddress(e.target.value)}
+              onFocus={(e) => e.target.select()}
+            />
+            <Tip label="Reader mode">
+              <Toggle
+                size="sm"
+                aria-label="Reader mode"
+                pressed={showReader}
+                disabled={page?.search}
+                onPressedChange={setReader}
+              >
+                <BookOpenText />
+              </Toggle>
+            </Tip>
+            <Tip label="Styled snapshot: scripts and sign-in disabled">
+              <Toggle
+                size="sm"
+                aria-label="Styled snapshot"
+                pressed={wantsSnapshot}
+                disabled={page?.search}
+                onPressedChange={(pressed) => {
+                  setReader(!pressed)
+                  setSnapshotMode(pressed)
+                  if (pressed) setTick((t) => t + 1)
+                }}
+              >
+                <Globe />
+              </Toggle>
+            </Tip>
+            {openHelper && (
+              <Button variant="ghost" size="sm" onClick={openHelper}>
+                {helperLabel}
+              </Button>
+            )}
+            {url && (
+              <Tip label="Open in the system browser">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="hidden @lg:inline-flex"
+                  aria-label="Open in the system browser"
+                  nativeButton={false}
+                  render={<a href={url} target="_blank" rel="noreferrer noopener" />}
+                >
+                  <ExternalLink />
+                </Button>
+              </Tip>
+            )}
+          </form>
+        }
+      />
       {snapshotError && (
-        <p role="status" className="px-3 py-1.5 text-xs text-muted-foreground">
+        <p role="status" className="px-3 py-1.5 type-label text-muted-foreground">
           {snapshotError}
         </p>
       )}
       {(err || helperError) && (
-        <div role="alert" className="bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+        <div role="alert" className="bg-destructive/10 px-3 py-1.5 type-label text-destructive">
           {err || helperError}
         </div>
       )}
@@ -495,13 +501,13 @@ function WebBrowserView({
             />
           )}
         {(loading || snapshotLoading) && (
-          <p role="status" className="p-4 text-sm text-muted-foreground">
+          <p role="status" className="p-4 type-body text-muted-foreground">
             Loading…
           </p>
         )}
         {showSnapshot && snapshot && (
           <section className="flex h-full min-h-0 flex-col" aria-label="Styled snapshot">
-            <div className="border-b border-border px-3 py-2 text-xs text-muted-foreground">
+            <div className="border-b border-border px-3 py-2 type-label text-muted-foreground">
               <p>Styled snapshot · scripts and sign-in disabled</p>
               <p className="truncate">
                 {snapshot.final_url} · {snapshot.fetched}
@@ -545,10 +551,10 @@ function WebBrowserView({
           <section className="h-full overflow-auto p-4" aria-label="Search results">
             <h1>{page.query ? `Results for “${page.query}”` : "Search DuckDuckGo"}</h1>
             {!page.query && (
-              <p className="mt-3 text-sm text-muted-foreground">Type words in the address bar to search.</p>
+              <p className="mt-3 type-body text-muted-foreground">Type words in the address bar to search.</p>
             )}
             {page.query && !page.results?.length && (
-              <p className="mt-3 text-sm text-muted-foreground">
+              <p className="mt-3 type-body text-muted-foreground">
                 No results returned. Try another search or open DuckDuckGo in the system browser.
               </p>
             )}
@@ -566,8 +572,8 @@ function WebBrowserView({
                   >
                     {result.title}
                   </Button>
-                  <div className="truncate text-xs text-muted-foreground">{result.url}</div>
-                  {result.snippet && <p className="mt-1 text-sm">{result.snippet}</p>}
+                  <div className="truncate type-label text-muted-foreground">{result.url}</div>
+                  {result.snippet && <p className="mt-1 type-body">{result.snippet}</p>}
                 </li>
               ))}
             </ol>
@@ -576,7 +582,7 @@ function WebBrowserView({
         {url && showReader && page?.url === url && (
           <article className="h-full overflow-auto px-7 pt-4 pb-10 @max-lg:px-3.5" onMouseUp={onReaderSelect}>
             <h1>{page.title}</h1>
-            <div className="truncate text-xs text-muted-foreground">{page.final_url}</div>
+            <div className="truncate type-label text-muted-foreground">{page.final_url}</div>
             {page.text ? (
               <Markdown size="document" images components={readerComponents}>
                 {page.text}
@@ -585,7 +591,7 @@ function WebBrowserView({
               <p>This page has no readable article text. Open it in the system browser to view interactive content.</p>
             )}
             {page.links && page.links.length > 0 && (
-              <Collapsible className="mt-6 text-xs">
+              <Collapsible className="mt-6">
                 <CollapsibleTrigger render={<Button variant="link" size="xs" />}>
                   Links ({page.links.length})
                 </CollapsibleTrigger>

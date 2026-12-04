@@ -15,6 +15,16 @@ import { CiteText, Icon } from "@hollis-labs/surface-page/sdk"
 import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  CardWell,
+} from "@/components/ui/card"
 import { Identifier } from "@/components/ui/identifier"
 import {
   COST_KIND_META,
@@ -30,146 +40,102 @@ import {
 function RecommendationCard({ rec }: { rec: InsightRecommendation }) {
   const [openEvidence, setOpenEvidence] = useState(false)
 
-  const sevTone =
-    rec.severity === "critical"
-      ? {
-          border: "border-destructive/50 bg-destructive/10",
-          badge: "border-destructive/50 bg-destructive/15 text-destructive",
-          icon: "octagon-pause",
-        }
-      : rec.severity === "warning"
-        ? {
-            border: "border-warning/45 bg-warning/10",
-            badge: "border-warning/45 bg-warning/15 text-warning",
-            icon: "triangle-exclamation-point",
-          }
-        : {
-            border: "border-primary/40 bg-primary/10",
-            badge: "border-primary/40 bg-primary/15 text-primary",
-            icon: "sparkles",
-          }
+  const tone = rec.severity === "critical" ? "destructive" : rec.severity === "warning" ? "warning" : "info"
+  const basis = Object.entries(rec.basis ?? {})
+  const hasEvidence = basis.length > 0 || Boolean(rec.evidence?.length)
 
   return (
-    <article className={`flex flex-col gap-2 rounded-lg border p-3.5 type-chrome ${sevTone.border}`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex items-start gap-2.5">
-          <span
-            className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border ${sevTone.badge}`}
-          >
-            <Icon name={sevTone.icon} size={13} />
-          </span>
-          <div className="flex flex-col gap-0.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="outline" className={`h-4.5 px-1.5  uppercase ${sevTone.badge}`}>
-                {rec.kind.replace(/_/g, " ")}
-              </Badge>
-              {rec.account_label && (
-                <Badge variant="secondary" size="xs">
-                  {rec.account_label}
-                </Badge>
-              )}
-              {rec.window_id && (
-                <span className="text-muted-foreground">
-                  <Identifier>({rec.window_id})</Identifier>
-                </span>
-              )}
-            </div>
-            <h4 className="text-foreground type-title">{rec.title}</h4>
-            <p className="text-foreground/90 type-body">
-              <CiteText text={rec.summary} />
-            </p>
-          </div>
-        </div>
-
-        {((rec.evidence?.length ?? 0) > 0 || (rec.basis && Object.keys(rec.basis).length > 0)) && (
-          <Button variant="outline" size="xs" className="shrink-0" onClick={() => setOpenEvidence((o) => !o)}>
-            <Icon name="eye" size={11} />
-            {openEvidence ? "Hide Evidence" : "Evidence & Basis"}
-          </Button>
+    <Card size="sm" className="min-w-0">
+      <CardHeader>
+        <CardTitle>{rec.title}</CardTitle>
+        <CardDescription>
+          {rec.kind.replace(/_/g, " ")}
+          {rec.account_label && ` · ${rec.account_label}`}
+          {rec.window_id && (
+            <>
+              {" "}
+              · <Identifier>{rec.window_id}</Identifier>
+            </>
+          )}
+        </CardDescription>
+        <CardAction>
+          <Badge variant="outline" size="xs" tone={tone}>
+            {rec.severity}
+          </Badge>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-2">
+        <CardWell compact>
+          <CiteText text={rec.summary} />
+        </CardWell>
+        {rec.action && <p className="type-body">{rec.action}</p>}
+        {openEvidence && (
+          <CardWell compact label="Evidence and basis">
+            {basis.length > 0 && (
+              <dl className="flex flex-col gap-1">
+                {basis.map(([key, value]) => (
+                  <div key={key} className="flex flex-wrap justify-between gap-2">
+                    <dt>{key}</dt>
+                    <dd className="tabular-nums">{value == null ? "Unknown" : String(value)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {rec.evidence && rec.evidence.length > 0 && (
+              <ul className="list-disc pl-4">
+                {rec.evidence.map((ev) => (
+                  <li key={ev}>
+                    <CiteText text={ev} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardWell>
         )}
-      </div>
-
-      {rec.action && (
-        <div className="flex items-center gap-2 rounded-sm border border-border/70 bg-background/75 px-2.5 py-1.5 type-label text-primary">
-          <Icon name="arrow-up-right" size={12} className="shrink-0" />
-          <span>{rec.action}</span>
-        </div>
+      </CardContent>
+      {hasEvidence && (
+        <CardFooter>
+          <Button
+            size="xs"
+            variant="outline"
+            aria-expanded={openEvidence}
+            onClick={() => setOpenEvidence(!openEvidence)}
+          >
+            {openEvidence ? "Hide evidence" : "Evidence & basis"}
+          </Button>
+        </CardFooter>
       )}
-
-      {openEvidence && (
-        <div className="flex flex-col gap-2 rounded-md border border-border/75 bg-background/85 p-2.5 type-label">
-          {rec.basis && Object.keys(rec.basis).length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-muted-foreground uppercase">Numeric basis:</span>
-              {Object.entries(rec.basis).map(([k, v]) => (
-                <Badge key={k} variant="outline" size="xs">
-                  {k}: {v === null || v === undefined ? "Unknown" : String(v)}
-                </Badge>
-              ))}
-            </div>
-          )}
-          {(rec.evidence?.length ?? 0) > 0 && (
-            <ul className="flex list-disc flex-col gap-1 pl-4 text-muted-foreground">
-              {rec.evidence?.map((ev) => (
-                <li key={ev}>
-                  <CiteText text={ev} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </article>
+    </Card>
   )
 }
 
 export function UsageIntelligenceView({ data }: { data: UsageIntelligencePayload }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       {/* Top Provenance Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-card/65 px-3.5 py-2 type-chrome">
+      <div className="flex flex-wrap items-center justify-between gap-2 type-chrome">
         <span className="text-muted-foreground">
           All forecasts, forfeit percentages, runway estimates, and recommendations are computed by the usage-monitor
           intelligence engine so UI, alerts, and the model broker always agree.
         </span>
         <div className="flex items-center gap-1.5 type-meta">
-          <Badge
-            variant="outline"
-            className={
-              data.insights_source === "live"
-                ? "border-success/40 bg-success/10 text-success"
-                : "border-chart-2/40 bg-chart-2/10 text-chart-2"
-            }
-          >
-            /v1/insights: {data.insights_source}
-          </Badge>
-          <Badge
-            variant="outline"
-            className={
-              data.resets_source === "live"
-                ? "border-success/40 bg-success/10 text-success"
-                : "border-chart-2/40 bg-chart-2/10 text-chart-2"
-            }
-          >
-            /v1/resets: {data.resets_source}
-          </Badge>
+          <Badge variant="outline">/v1/insights: {data.insights_source}</Badge>
+          <Badge variant="outline">/v1/resets: {data.resets_source}</Badge>
         </div>
       </div>
 
       {/* ==================== 1. RECOMMENDATIONS WITH EVIDENCE ==================== */}
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
           <div className="flex items-center gap-2">
             <Icon name="sparkles" size={14} className="text-primary" />
-            <h3 className="type-title uppercase tracking-wider text-foreground">
-              Recommendations &amp; Actionable Intelligence ({data.recommendations.length})
-            </h3>
+            <h3 className="type-title">Recommendations ({data.recommendations.length})</h3>
           </div>
           <span className="type-label text-muted-foreground">
             Rule-based guidance backed by window observations and historical rollups
           </span>
         </div>
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
           {data.recommendations.map((rec) => (
             <RecommendationCard key={rec.id} rec={rec} />
           ))}
@@ -178,86 +144,65 @@ export function UsageIntelligenceView({ data }: { data: UsageIntelligencePayload
 
       {/* ==================== 2. PER-SUBSCRIPTION VALUE & PLAN FIT ==================== */}
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
           <div className="flex items-center gap-2">
-            <Icon name="wallet" size={14} className="text-success" />
-            <h3 className="type-title uppercase tracking-wider text-foreground">
-              Per-Subscription Value, Utilization &amp; Plan Fit ({data.subscription_value.length})
-            </h3>
+            <Icon name="wallet" size={14} className="text-muted-foreground" />
+            <h3 className="type-title">Subscription value and plan fit ({data.subscription_value.length})</h3>
           </div>
           <span className="type-label text-muted-foreground">
             Left on the table = monthly price × mean forfeited % across completed periods
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
           {data.subscription_value.map((sub) => {
-            const fitBadge =
-              sub.plan_fit === "well_matched"
-                ? "border-success/40 bg-success/15 text-success"
-                : sub.plan_fit === "over_provisioned"
-                  ? "border-warning/45 bg-warning/15 text-warning"
-                  : sub.plan_fit === "under_provisioned"
-                    ? "border-destructive/45 bg-destructive/15 text-destructive"
-                    : "border-border bg-muted/40 text-muted-foreground"
-
+            const tone =
+              sub.plan_fit === "over_provisioned"
+                ? "warning"
+                : sub.plan_fit === "under_provisioned"
+                  ? "destructive"
+                  : "neutral"
             return (
-              <div
-                key={sub.account_id}
-                className="flex flex-col gap-2.5 rounded-lg border border-border/80 bg-card/75 p-3.5 type-chrome"
-              >
-                <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-2">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-foreground type-body">{sub.account_label}</span>
-                      {sub.plan && (
-                        <Badge variant="secondary" className="uppercase" size="xs">
-                          {sub.plan}
-                        </Badge>
-                      )}
+              <Card key={sub.account_id} size="sm" className="min-w-0">
+                <CardHeader>
+                  <CardTitle>{sub.account_label}</CardTitle>
+                  <CardDescription>
+                    {sub.plan && <>{sub.plan} · </>}
+                    <Identifier>
+                      {sub.provider} · {sub.account_id}
+                    </Identifier>
+                  </CardDescription>
+                  <CardAction>
+                    <Badge size="xs" variant="outline" tone={tone}>
+                      {sub.plan_fit.replace(/_/g, " ")}
+                    </Badge>
+                  </CardAction>
+                </CardHeader>
+                <CardContent className="flex flex-1 flex-col gap-2">
+                  <dl className="grid grid-cols-3 gap-2">
+                    <div>
+                      <dt className="type-label text-muted-foreground">Monthly price</dt>
+                      <dd className="tabular-nums">{formatUSD(sub.monthly_price_usd)}</dd>
                     </div>
-                    <span className="text-muted-foreground">
-                      <Identifier>
-                        {sub.provider} · {sub.account_id}
-                      </Identifier>
-                    </span>
-                  </div>
-                  <Badge variant="outline" className={`h-5 px-2  uppercase ${fitBadge}`}>
-                    {sub.plan_fit.replace(/_/g, " ")}
-                  </Badge>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 ">
-                  <div className="rounded-sm border border-border/60 bg-background/60 p-2">
-                    <div className="type-meta text-muted-foreground uppercase">Monthly Price</div>
-                    <div className="text-foreground type-chrome">{formatUSD(sub.monthly_price_usd)}</div>
-                  </div>
-                  <div className="rounded-sm border border-border/60 bg-background/60 p-2">
-                    <div className="type-meta text-muted-foreground uppercase">Utilization</div>
-                    <div className="text-success type-chrome">{formatPct(sub.utilization_percent)}</div>
-                  </div>
-                  <div className="rounded-sm border border-border/60 bg-background/60 p-2">
-                    <div className="type-meta text-muted-foreground uppercase">Left on Table</div>
-                    <div
-                      className={`font-bold type-chrome ${
-                        sub.left_on_table_usd != null && sub.left_on_table_usd > 20 ? "text-warning" : "text-foreground"
-                      }`}
-                    >
-                      {formatUSD(sub.left_on_table_usd)}
+                    <div>
+                      <dt className="type-label text-muted-foreground">Utilization</dt>
+                      <dd className="tabular-nums">{formatPct(sub.utilization_percent)}</dd>
                     </div>
-                  </div>
-                </div>
-
-                {sub.fit_reason && <p className="type-body text-muted-foreground">{sub.fit_reason}</p>}
-
-                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-1.5 type-meta text-muted-foreground">
+                    <div>
+                      <dt className="type-label text-muted-foreground">Left on table</dt>
+                      <dd className="tabular-nums">{formatUSD(sub.left_on_table_usd)}</dd>
+                    </div>
+                  </dl>
+                  {sub.fit_reason && <CardWell compact>{sub.fit_reason}</CardWell>}
+                </CardContent>
+                <CardFooter className="flex-wrap gap-2">
                   <span>Forfeited avg: {formatPct(sub.forfeited_percent)}</span>
                   {sub.overage_spend_usd != null && sub.overage_spend_usd > 0 && (
-                    <span className="text-warning">Extra usage: {formatUSD(sub.overage_spend_usd)}</span>
+                    <span>Extra usage: {formatUSD(sub.overage_spend_usd)}</span>
                   )}
                   {sub.periods_analyzed != null && <span>{sub.periods_analyzed} periods</span>}
-                </div>
-              </div>
+                </CardFooter>
+              </Card>
             )
           })}
         </div>
@@ -265,12 +210,10 @@ export function UsageIntelligenceView({ data }: { data: UsageIntelligencePayload
 
       {/* ==================== 3. WINDOW FORECASTS (PROJECTED AT RESET & EXHAUSTION) ==================== */}
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
           <div className="flex items-center gap-2">
-            <Icon name="trending-up" size={14} className="text-chart-2" />
-            <h3 className="type-title uppercase tracking-wider text-foreground">
-              Window Burn Rates, Projected Reset Usage &amp; Exhaustion Forecasts ({data.forecasts.length})
-            </h3>
+            <Icon name="trending-up" size={14} className="text-muted-foreground" />
+            <h3 className="type-title">Window burn and exhaustion forecasts ({data.forecasts.length})</h3>
           </div>
           <span className="type-label text-muted-foreground">Lookback L = clamp(25% of window_seconds, 1h, 24h)</span>
         </div>
@@ -296,7 +239,7 @@ export function UsageIntelligenceView({ data }: { data: UsageIntelligencePayload
                       <span className="text-muted-foreground">·</span>
                       <span className="text-primary">{f.model || f.window_id}</span>
                       {f.group && (
-                        <Badge variant="outline" className="uppercase" size="xs">
+                        <Badge variant="outline" size="xs">
                           {f.group}
                         </Badge>
                       )}
@@ -317,7 +260,7 @@ export function UsageIntelligenceView({ data }: { data: UsageIntelligencePayload
                   </td>
                   <td
                     className={`px-3 py-2 text-right font-semibold ${
-                      f.forfeit_forecast != null && f.forfeit_forecast >= 30 ? "text-warning" : "text-success"
+                      f.forfeit_forecast != null && f.forfeit_forecast >= 30 ? "text-warning" : "text-foreground"
                     }`}
                   >
                     {formatPct(f.forfeit_forecast)}
@@ -342,57 +285,53 @@ export function UsageIntelligenceView({ data }: { data: UsageIntelligencePayload
 
       {/* ==================== 4. SPEND ANOMALIES & OVERAGE WATCH ==================== */}
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
           <div className="flex items-center gap-2">
-            <Icon name="triangle-exclamation-point" size={14} className="text-warning" />
-            <h3 className="type-title uppercase tracking-wider text-foreground">
-              Spend Anomalies &amp; Extra-Usage Overage Watch ({data.anomalies.length})
-            </h3>
+            <Icon name="triangle-exclamation-point" size={14} className="text-muted-foreground" />
+            <h3 className="type-title">Spend anomalies and overages ({data.anomalies.length})</h3>
           </div>
           <span className="type-label text-muted-foreground">
             Daily spend &gt; max(2× trailing 28d median, median + 3σ) or extra_usage while base window exhausted
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
           {data.anomalies.map((an) => {
             const ckMeta = COST_KIND_META[an.cost_kind || "unclassified"] ?? COST_KIND_META.unclassified
             return (
-              <div
-                key={an.id}
-                className="flex flex-col gap-2 rounded-lg border border-warning/45 bg-warning/10 p-3.5 type-chrome"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="outline" className="uppercase" size="xs" tone="warning">
+              <Card key={an.id} size="sm" className="min-w-0">
+                <CardHeader>
+                  <CardAction>
+                    <Badge variant="outline" size="xs" tone="warning">
                       {an.kind.replace(/_/g, " ")}
                     </Badge>
-                    <span className="font-semibold text-foreground">{an.account_label || an.account_id}</span>
+                  </CardAction>
+                  <CardTitle>{an.account_label || an.account_id}</CardTitle>
+                  <CardDescription>
                     {an.model && (
-                      <span className="text-primary">
-                        <Identifier>{an.model}</Identifier>
+                      <>
+                        <Identifier>{an.model}</Identifier> ·{" "}
+                      </>
+                    )}
+                    {ckMeta.shortLabel} · {formatLocalTimestamp(an.observed_at)}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2">
+                  <CardWell compact>{an.summary}</CardWell>
+                  <div className="flex flex-wrap items-center gap-3 type-label text-muted-foreground">
+                    <span>
+                      Observed: <strong className="text-foreground">{formatUSD(an.daily_spend_usd)}</strong>
+                    </span>
+                    {an.trailing_median_usd != null && <span>28d median: {formatUSD(an.trailing_median_usd)}</span>}
+                    {an.threshold_usd != null && <span>Threshold: {formatUSD(an.threshold_usd)}</span>}
+                    {an.window_caused_by && (
+                      <span>
+                        Caused by window: <Identifier>{an.window_caused_by}</Identifier>
                       </span>
                     )}
-                    <Badge size="xs" tone={ckMeta.tone}>
-                      {ckMeta.shortLabel}
-                    </Badge>
                   </div>
-                  <span className="type-meta text-muted-foreground">{formatLocalTimestamp(an.observed_at)}</span>
-                </div>
-                <p className="text-foreground/90 leading-snug">{an.summary}</p>
-                <div className="flex flex-wrap items-center gap-3 type-label text-muted-foreground">
-                  <span>
-                    Observed: <strong className="text-foreground">{formatUSD(an.daily_spend_usd)}</strong>
-                  </span>
-                  {an.trailing_median_usd != null && <span>28d median: {formatUSD(an.trailing_median_usd)}</span>}
-                  {an.threshold_usd != null && <span>Threshold: {formatUSD(an.threshold_usd)}</span>}
-                  {an.window_caused_by && (
-                    <span>
-                      Caused by window: <Identifier>{an.window_caused_by}</Identifier>
-                    </span>
-                  )}
-                </div>
-              </div>
+                </CardContent>
+              </Card>
             )
           })}
         </div>

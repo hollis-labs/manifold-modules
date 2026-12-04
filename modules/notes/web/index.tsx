@@ -35,15 +35,26 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { FootLine } from "@/components/ui/foot-line"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { Markdown, type MarkdownHeading } from "@/components/ui/markdown"
+import {
+  Sidebar,
+  SidebarBody,
+  SidebarFooter,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarLayout,
+  SidebarToggle,
+} from "@/components/ui/sidebar"
 import { TextEditor } from "@/components/ui/text-editor"
 import { Textarea } from "@/components/ui/textarea"
 import { Toggle } from "@/components/ui/toggle"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { ViewHeader } from "@/components/ui/view-header"
 import "./notes.css"
 import { FILE, noteMarkdown, WIKI } from "./rich"
 
@@ -95,7 +106,7 @@ function NoteRow({
   return (
     <Item
       size="xs"
-      variant={on ? "muted" : "default"}
+      selected={on}
       className="group"
       aria-current={on ? "true" : undefined}
       render={
@@ -216,6 +227,18 @@ function Notes({ win, desk, api }: ViewProps) {
   const [error, setError] = useState("")
   const path = typeof win.args.path === "string" ? win.args.path : ""
 
+  const frame = useRef<HTMLDivElement>(null)
+  const [narrow, setNarrow] = useState(false)
+  const [browse, setBrowse] = useState(!path)
+  const [libraryOpen, setLibraryOpen] = useState(true)
+  useEffect(() => {
+    const el = frame.current
+    if (!el) return
+    const observer = new ResizeObserver(() => setNarrow(el.clientWidth < 640))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
   const loadList = useCallback(() => {
     api
       .get<{ notes: Note[]; folder: string }>("notes")
@@ -264,12 +287,19 @@ function Notes({ win, desk, api }: ViewProps) {
         void desk.open("notes", { key: `notes:${p}:${Date.now()}`, title: label, args: { path: p } })
         return
       }
+      setBrowse(false)
       void desk.setArgs(win.id, { path: p })
     },
     [desk, win.id],
   )
   /** A note just made opens for writing. */
-  const openNew = useCallback((p: string) => void desk.setArgs(win.id, { path: p, fresh: true }), [desk, win.id])
+  const openNew = useCallback(
+    (p: string) => {
+      setBrowse(false)
+      void desk.setArgs(win.id, { path: p, fresh: true })
+    },
+    [desk, win.id],
+  )
 
   const create = async (name?: string) => {
     const title =
@@ -290,65 +320,72 @@ function Notes({ win, desk, api }: ViewProps) {
   }, [notes, query])
 
   return (
-    <div className="@container/notes h-full min-h-0 bg-background text-sm text-foreground">
-      {/* A narrow window puts the list above the note instead of beside it. */}
-      <div className="flex h-full min-h-0 flex-col @lg/notes:flex-row">
-        <aside className="flex max-h-48 min-h-0 shrink-0 flex-col border-b border-border bg-card @lg/notes:max-h-none @lg/notes:w-44 @lg/notes:border-r @lg/notes:border-b-0 @2xl/notes:w-52">
-          <div className="p-2">
-            <InputGroup>
-              <InputGroupInput
-                placeholder="Find or name a new note…"
-                aria-label="Find or name a new note"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && shown.length === 0) void create()
-                  else if (e.key === "Enter" && shown.length === 1) open(shown[0].path)
-                }}
-              />
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton size="icon-xs" title="New note" aria-label="New note" onClick={() => void create()}>
-                  <Icon name="plus" />
-                </InputGroupButton>
-              </InputGroupAddon>
-            </InputGroup>
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto px-1 pb-1.5">
-            {shown.map((n) => (
-              <NoteRow
-                key={n.path}
-                title={n.title}
-                about={n.path}
-                on={n.path === path}
-                onOpen={(newWin) => open(n.path, newWin)}
-              />
-            ))}
-            {hits && hits.length > 0 && (
-              <div className="px-2.5 pt-2.5 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                In the text
-              </div>
-            )}
-            {hits?.map((h) => (
-              <NoteRow
-                key={`${h.path}:${h.line}`}
-                title={h.text}
-                about={`${h.path}:${h.line}`}
-                onOpen={(newWin) => open(h.path, newWin)}
-              />
-            ))}
-            {shown.length === 0 && !hits?.length && (
-              <p className="px-2.5 py-3.5 text-muted-foreground">
-                {query ? "No note matches. Enter makes one." : "No notes yet."}
-              </p>
-            )}
-          </div>
-          <footer
-            className="hidden truncate border-t border-border px-2.5 py-1.5 text-left text-xs text-muted-foreground [direction:rtl] @lg/notes:block"
-            title={folder}
-          >
-            {folder}
-          </footer>
-        </aside>
+    <div ref={frame} className="@container/notes h-full min-h-0 bg-background type-body">
+      <SidebarLayout
+        width="md"
+        narrow="stack"
+        sidebarTitle="Notes"
+        backLabel="All notes"
+        open={narrow ? !path || browse : libraryOpen}
+        onOpenChange={narrow ? setBrowse : setLibraryOpen}
+        collapsedHandle={false}
+        sidebar={
+          <Sidebar label="Note library">
+            <SidebarHeader>
+              <InputGroup>
+                <InputGroupInput
+                  placeholder="Find or name a new note…"
+                  aria-label="Find or name a new note"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && shown.length === 0) void create()
+                    else if (e.key === "Enter" && shown.length === 1) open(shown[0].path)
+                  }}
+                />
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton size="icon-xs" title="New note" aria-label="New note" onClick={() => void create()}>
+                    <Icon name="plus" />
+                  </InputGroupButton>
+                </InputGroupAddon>
+              </InputGroup>
+            </SidebarHeader>
+            <SidebarBody className="gap-0.5">
+              {shown.map((n) => (
+                <NoteRow
+                  key={n.path}
+                  title={n.title}
+                  about={n.path}
+                  on={n.path === path}
+                  onOpen={(newWin) => open(n.path, newWin)}
+                />
+              ))}
+              {hits && hits.length > 0 && <SidebarGroupLabel>In the text</SidebarGroupLabel>}
+              {hits?.map((h) => (
+                <NoteRow
+                  key={`${h.path}:${h.line}`}
+                  title={h.text}
+                  about={`${h.path}:${h.line}`}
+                  onOpen={(newWin) => open(h.path, newWin)}
+                />
+              ))}
+              {shown.length === 0 && !hits?.length && (
+                <p className="px-2.5 py-3.5 text-muted-foreground">
+                  {query ? "No note matches. Enter makes one." : "No notes yet."}
+                </p>
+              )}
+            </SidebarBody>
+            <SidebarFooter>
+              <FootLine>
+                <span className="truncate type-identifier" title={folder}>
+                  {folder}
+                </span>
+              </FootLine>
+            </SidebarFooter>
+          </Sidebar>
+        }
+      >
+        {!path && <ViewHeader compact title="Notes" leading={<SidebarToggle />} />}
         {error && !path ? (
           <Empty>
             <EmptyHeader>
@@ -364,7 +401,7 @@ function Notes({ win, desk, api }: ViewProps) {
             </EmptyHeader>
           </Empty>
         )}
-      </div>
+      </SidebarLayout>
     </div>
   )
 }
@@ -618,57 +655,85 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
 
   if (status === "missing") {
     return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyDescription>There is no note at {path}.</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button onClick={() => void onCreate(path.replace(/\.md$/, ""))}>Create it</Button>
-        </EmptyContent>
-      </Empty>
+      <>
+        <ViewHeader compact title={path} leading={<SidebarToggle />} />
+        <Empty>
+          <EmptyHeader>
+            <EmptyDescription>There is no note at {path}.</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={() => void onCreate(path.replace(/\.md$/, ""))}>Create it</Button>
+          </EmptyContent>
+        </Empty>
+      </>
     )
   }
 
   return (
     <div className="@container/main flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center gap-1 border-b border-border bg-card/50 py-1 pr-2 pl-2.5">
-        <Icon name="file-text" size={13} className="shrink-0 text-chart-2" />
-        <span className="min-w-0 truncate font-mono text-xs text-foreground" title={path}>
-          {path}
-        </span>
-        <span
-          className={`ml-1 shrink-0 text-xs ${status === "conflict" ? "text-warning" : "text-muted-foreground"}`}
-          data-status={status}
-        >
-          {status === "saved"
-            ? "saved"
-            : status === "saving"
-              ? "saving…"
-              : status === "dirty"
-                ? "…"
-                : "changed elsewhere"}
-        </span>
-        <span className="flex-1" />
-        <ToggleGroup
-          size="sm"
-          spacing={0}
-          aria-label="Read or edit the note"
-          value={[layout]}
-          onValueChange={(v: string[]) => v[0] && setLayout(v[0] as LayoutMode)}
-        >
-          <ToggleGroupItem value="preview" aria-label="Read">
-            <Icon name="book-open" />
-            <span className="hidden @lg/main:inline">Read</span>
-          </ToggleGroupItem>
-          <ToggleGroupItem value="edit" aria-label="Edit">
-            <Icon name="pencil" />
-            <span className="hidden @lg/main:inline">Edit</span>
-          </ToggleGroupItem>
-          <ToggleGroupItem value="split" aria-label="Split">
-            <Icon name="columns-2" />
-            <span className="hidden @lg/main:inline">Split</span>
-          </ToggleGroupItem>
-        </ToggleGroup>
+      <ViewHeader
+        compact
+        leading={<SidebarToggle className="hidden @[640px]/notes:flex" />}
+        title={<span title={path}>{title}</span>}
+        summary={
+          <span
+            className={`ml-1 shrink-0 type-label ${status === "conflict" ? "text-warning" : "text-muted-foreground"}`}
+            data-status={status}
+          >
+            {status === "saved"
+              ? "saved"
+              : status === "saving"
+                ? "saving…"
+                : status === "dirty"
+                  ? "…"
+                  : "changed elsewhere"}
+          </span>
+        }
+        viewSwitch={
+          <ToggleGroup
+            size="sm"
+            spacing={0}
+            aria-label="Read or edit the note"
+            value={[layout]}
+            onValueChange={(v: string[]) => v[0] && setLayout(v[0] as LayoutMode)}
+          >
+            <ToggleGroupItem value="preview" aria-label="Read">
+              <Icon name="book-open" />
+              <span className="hidden @lg/main:inline">Read</span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="edit" aria-label="Edit">
+              <Icon name="pencil" />
+              <span className="hidden @lg/main:inline">Edit</span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="split" aria-label="Split">
+              <Icon name="columns-2" />
+              <span className="hidden @lg/main:inline">Split</span>
+            </ToggleGroupItem>
+          </ToggleGroup>
+        }
+        trailing={
+          <>
+            {" "}
+            <IconButton label="Open in new window" onClick={() => onOpen(path, true)}>
+              <Icon name="external-link" />
+            </IconButton>
+            <IconButton label="Rename" onClick={rename}>
+              <Icon name="pencil-line" />
+            </IconButton>
+            <IconButton label="Delete" variant="destructive" onClick={() => void remove()}>
+              <Icon name="trash" />
+            </IconButton>
+            <ObjectActionsMenu
+              object={{
+                kind: "notes.note",
+                id: path,
+                title,
+                body: text,
+              }}
+            />
+          </>
+        }
+      >
         <Tooltip>
           <TooltipTrigger
             render={<Button variant="ghost" size="sm" aria-label="Mark" onClick={() => void markSelection()} />}
@@ -694,26 +759,9 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
           </TooltipTrigger>
           <TooltipContent>Show or hide the marks</TooltipContent>
         </Tooltip>
-        <IconButton label="Open in new window" onClick={() => onOpen(path, true)}>
-          <Icon name="external-link" />
-        </IconButton>
-        <IconButton label="Rename" onClick={rename}>
-          <Icon name="pencil-line" />
-        </IconButton>
-        <IconButton label="Delete" variant="destructive" onClick={() => void remove()}>
-          <Icon name="trash" />
-        </IconButton>
-        <ObjectActionsMenu
-          object={{
-            kind: "notes.note",
-            id: path,
-            title,
-            body: text,
-          }}
-        />
-      </header>
+      </ViewHeader>
       {status === "conflict" && (
-        <div className="flex flex-wrap items-center gap-x-2 bg-warning/10 px-3 py-1 text-xs text-warning">
+        <div className="flex flex-wrap items-center gap-x-2 bg-warning/10 px-3 py-1 type-label text-warning">
           This note was changed elsewhere while you were writing.
           <Button variant="link" size="xs" onClick={() => load(true)}>
             take that version
@@ -794,8 +842,8 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
                         {drawn}
                       </Markdown>
                       {loaded && loaded.backlinks.length > 0 && (
-                        <footer className="mt-6 flex flex-wrap items-center gap-x-1 gap-y-0.5 border-t border-border pt-2.5">
-                          <span className="text-xs text-muted-foreground">Linked from</span>
+                        <div className="mt-6 flex flex-wrap items-center gap-x-1 gap-y-0.5 border-t border-border pt-2.5">
+                          <span className="type-label text-muted-foreground">Linked from</span>
                           {loaded.backlinks.map((b) => (
                             <Button
                               key={b.path}
@@ -806,7 +854,7 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
                               {b.title}
                             </Button>
                           ))}
-                        </footer>
+                        </div>
                       )}
                     </div>
                   </article>
@@ -814,11 +862,16 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
               )}
             </div>
             {showMarks && openMarks.length > 0 && (
-              <aside className="flex max-h-1/3 shrink-0 flex-col gap-2 overflow-auto border-t border-border bg-muted/50 p-2 @3xl/main:max-h-none @3xl/main:w-64 @3xl/main:border-t-0 @3xl/main:border-l">
-                {openMarks.map((m) => (
-                  <MarkNote key={m.id} mark={m} />
-                ))}
-              </aside>
+              <div className="max-h-1/3 min-h-0 shrink-0 border-t border-border @3xl/main:max-h-none @3xl/main:w-64 @3xl/main:border-t-0 @3xl/main:border-l">
+                <Sidebar surface="peek" label="Marks">
+                  <SidebarHeader>Marks</SidebarHeader>
+                  <SidebarBody className="gap-2">
+                    {openMarks.map((m) => (
+                      <MarkNote key={m.id} mark={m} />
+                    ))}
+                  </SidebarBody>
+                </Sidebar>
+              </div>
             )}
           </div>
         }

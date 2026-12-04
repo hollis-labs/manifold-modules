@@ -248,22 +248,22 @@ function ItemKindIcon({ item }: { item: ServerDropPadItem }) {
   const metaKind = typeof item.metadata?.citeKind === "string" ? item.metadata.citeKind : ""
   const itemKind = item.kind
   if (itemKind === "file" || metaKind === "path" || metaKind === "path.relative") {
-    return <Icon name="file" size={14} className="shrink-0 text-chart-2" />
+    return <Icon name="file" size={14} className="shrink-0 text-muted-foreground" />
   }
   if (itemKind === "note" || itemKind === "text") {
-    return <Icon name="text-align-start" size={14} className="shrink-0 text-chart-2" />
+    return <Icon name="text-align-start" size={14} className="shrink-0 text-muted-foreground" />
   }
   if (itemKind === "link" || metaKind === "url" || /^https?:\/\//i.test(item.ref_or_path)) {
-    return <Icon name="link-2" size={14} className="shrink-0 text-chart-2" />
+    return <Icon name="link-2" size={14} className="shrink-0 text-muted-foreground" />
   }
   // Resolve the cite kind for a reference so it uses the same icon as its cite chip.
   const detectedKind =
     metaKind || detectCiteRefs(item.ref_or_path)[0]?.kind || detectCiteRefs(item.label)[0]?.kind || ""
   if (detectedKind) {
     const LucideCmp = iconFor(detectedKind)
-    return <LucideCmp size={14} className="shrink-0 text-chart-2" />
+    return <LucideCmp size={14} className="shrink-0 text-muted-foreground" />
   }
-  return <Icon name="crosshair" size={14} className="shrink-0 text-chart-2" />
+  return <Icon name="crosshair" size={14} className="shrink-0 text-muted-foreground" />
 }
 
 /**
@@ -365,13 +365,7 @@ export function DropPadBarButton({ status }: { status: DropPadStatus }) {
           )
         }
       }}
-    >
-      {showCount && (
-        <Badge size="xs" variant="secondary">
-          {status.count > 99 ? "99+" : status.count}
-        </Badge>
-      )}
-    </BarButton>
+    />
   )
 }
 
@@ -1122,7 +1116,7 @@ export function DropPadOverlay({
             : "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))] text-foreground"
         }`}
       >
-        <Icon name="folder-down" size={14} className="shrink-0 text-chart-2" />
+        <Icon name="folder-down" size={14} className="shrink-0 text-muted-foreground" />
         <span>{hot ? "Drop here" : items.length}</span>
       </Button>
     )
@@ -1269,7 +1263,7 @@ export function DropPadOverlay({
                     aria-label={`Pad: ${activePad.title}. Switch pad`}
                     className="inline-flex  items-center gap-1    text-foreground hover:bg-accent"
                   >
-                    <Icon name="folder-down" size={14} className="shrink-0 text-chart-2" />
+                    <Icon name="folder-down" size={14} className="shrink-0 text-muted-foreground" />
                     <span className="max-w-32 truncate">{activePad.title}</span>
                     <Icon name="chevron-down" size={12} className="shrink-0 text-muted-foreground" />
                   </Button>
@@ -1278,7 +1272,7 @@ export function DropPadOverlay({
               <DropdownMenuContent align="start" className="min-w-48">
                 {pads.map((p) => (
                   <DropdownMenuItem key={p.id} onClick={() => updatePlace((prev) => ({ ...prev, activePadId: p.id }))}>
-                    <Icon name="folder-down" size={13} className="text-chart-2" />
+                    <Icon name="folder-down" size={13} className="text-muted-foreground" />
                     <span className="flex-1 truncate">{p.title}</span>
                     <Badge size="xs" variant="secondary" className="ml-2   ">
                       {p.items?.length ?? 0}
@@ -1521,7 +1515,7 @@ export function DropPadOverlay({
                     className={`group flex-nowrap cursor-grab ${isDockedBottom ? "w-60" : "w-full"}`}
                   >
                     {by ? (
-                      <span title={`Added by ${by}`} className="shrink-0 text-chart-3">
+                      <span title={`Added by ${by}`} className="shrink-0 text-muted-foreground">
                         <Icon name="bot" size={14} />
                       </span>
                     ) : (

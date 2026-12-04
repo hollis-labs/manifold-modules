@@ -10,7 +10,9 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { Markdown } from "@/components/ui/markdown"
+import { Timeline, TimelineGroup, TimelineItem } from "@/components/ui/timeline"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ViewHeader } from "@/components/ui/view-header"
 
 interface Entry {
   id: number
@@ -115,23 +117,40 @@ function DoneForYou({ win, desk, api }: ViewProps) {
       })
   }
 
-  let lastDay = ""
+  const byDay = new Map<string, Entry[]>()
+  for (const entry of entries ?? []) {
+    const date = day(entry.at)
+    const group = byDay.get(date)
+    if (group) group.push(entry)
+    else byDay.set(date, [entry])
+  }
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center gap-2 border-b px-2 py-1">
-        <ToggleGroup size="sm" spacing={0} value={[tab]} onValueChange={(v: string[]) => v[0] && setTab(v[0] as Tab)}>
-          <ToggleGroupItem value="done">Done for you</ToggleGroupItem>
-          <ToggleGroupItem value="sent">
-            Sent {sent?.messages.some((m) => m.alert) && "· needs attention"}
-          </ToggleGroupItem>
-          <ToggleGroupItem value="mail">Your mail</ToggleGroupItem>
-          <ToggleGroupItem value="rules">Rules</ToggleGroupItem>
-        </ToggleGroup>
-        {error && <span className="text-xs text-destructive">{error}</span>}
-        <Button className="ml-auto" size="sm" variant="ghost" aria-label="Refresh" title="Refresh" onClick={load}>
-          <Icon name="refresh-cw" />
-        </Button>
-      </div>
+      <ViewHeader
+        compact
+        controlsAlign="start"
+        title="Assistant"
+        viewSwitch={
+          <ToggleGroup size="sm" spacing={0} value={[tab]} onValueChange={(v: string[]) => v[0] && setTab(v[0] as Tab)}>
+            <ToggleGroupItem value="done">Done for you</ToggleGroupItem>
+            <ToggleGroupItem value="sent">
+              Sent {sent?.messages.some((m) => m.alert) && "· needs attention"}
+            </ToggleGroupItem>
+            <ToggleGroupItem value="mail">Your mail</ToggleGroupItem>
+            <ToggleGroupItem value="rules">Rules</ToggleGroupItem>
+          </ToggleGroup>
+        }
+        trailing={
+          <Button size="icon-sm" variant="chrome-icon" aria-label="Refresh" title="Refresh" onClick={load}>
+            <Icon name="refresh-cw" />
+          </Button>
+        }
+      />
+      {error && (
+        <p role="alert" className="px-3 py-1 type-label text-destructive">
+          {error}
+        </p>
+      )}
       <div className="min-h-0 flex-1 overflow-auto p-2">
         {tab === "done" &&
           (entries?.length === 0 ? (
@@ -144,26 +163,21 @@ function DoneForYou({ win, desk, api }: ViewProps) {
               </EmptyHeader>
             </Empty>
           ) : (
-            (entries ?? []).map((e) => {
-              const d = day(e.at)
-              const head = d !== lastDay
-              lastDay = d
-              return (
-                <div key={e.id}>
-                  {head && <div className="px-1 pt-3 pb-1 text-xs font-medium text-muted-foreground">{d}</div>}
-                  <Item size="sm">
-                    <ItemContent>
-                      {/* The agent writes its summaries in Markdown. */}
-                      <Markdown className="w-full font-medium">{e.summary}</Markdown>
-                      <ItemDescription>
-                        {time(e.at)} · {e.kind}
-                        {e.asked ? " · you were asked" : ""}
-                      </ItemDescription>
-                    </ItemContent>
-                  </Item>
-                </div>
-              )
-            })
+            <Timeline>
+              {[...byDay].map(([date, group]) => (
+                <TimelineGroup key={date} label={date}>
+                  {group.map((entry) => (
+                    <TimelineItem key={entry.id} active={entry === entries?.[0]} time={time(entry.at)}>
+                      <Markdown>{entry.summary}</Markdown>
+                      <span className="type-label text-muted-foreground">
+                        {entry.kind}
+                        {entry.asked ? " · you were asked" : ""}
+                      </span>
+                    </TimelineItem>
+                  ))}
+                </TimelineGroup>
+              ))}
+            </Timeline>
           ))}
         {tab === "sent" && (
           <div className="flex flex-col gap-2">
@@ -198,25 +212,22 @@ function DoneForYou({ win, desk, api }: ViewProps) {
                     {m.task_id && <CiteRef refId={{ kind: "torque.task", canonical: m.task_id }} />}
                   </div>
                   {m.alert && <ItemDescription role="alert">{m.alert}</ItemDescription>}
-                  <details>
-                    <summary>Timeline ({m.events.length})</summary>
-                    {m.events.length === 0 && (
-                      <ItemDescription>Predates delivery tracking; no receipts recorded.</ItemDescription>
-                    )}
-                    {m.events.map((e) => (
-                      <Item key={e.id} size="sm">
-                        <ItemContent>
-                          <ItemTitle>{receiptLabel(e.kind, e.state)}</ItemTitle>
-                          <ItemDescription>
-                            <time dateTime={e.at} title={e.at}>
-                              {new Date(e.at).toLocaleString()}
-                            </time>
-                            {e.detail ? ` · ${e.detail}` : ""}
-                          </ItemDescription>
-                        </ItemContent>
-                      </Item>
-                    ))}
-                  </details>
+                  <Timeline>
+                    <TimelineGroup collapsible defaultOpen={false} title={`Timeline (${m.events.length})`}>
+                      {m.events.length === 0 && (
+                        <TimelineItem>Predates delivery tracking; no receipts recorded.</TimelineItem>
+                      )}
+                      {m.events.map((event) => (
+                        <TimelineItem
+                          key={event.id}
+                          time={<time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>}
+                          detail={event.detail}
+                        >
+                          {receiptLabel(event.kind, event.state)}
+                        </TimelineItem>
+                      ))}
+                    </TimelineGroup>
+                  </Timeline>
                 </ItemContent>
               </Item>
             ))}
@@ -225,7 +236,7 @@ function DoneForYou({ win, desk, api }: ViewProps) {
         {tab === "mail" &&
           classes.map(([key, title]) => (
             <div key={key} className="pb-2">
-              <div className="flex items-center gap-2 px-1 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+              <div className="flex items-center gap-2 px-1 pt-2 pb-1 type-label font-medium text-muted-foreground">
                 {title}
                 <Badge variant="secondary">{mail?.[key]?.length ?? 0}</Badge>
               </div>

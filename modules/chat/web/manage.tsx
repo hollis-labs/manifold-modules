@@ -21,9 +21,7 @@ import { IconButton } from "@/components/ui/icon-button"
 import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
 import { KeyValueStrip } from "@/components/ui/key-value-strip"
-import { Progress } from "@/components/ui/progress"
 import { SectionLabel } from "@/components/ui/section-label"
-import { Toggle } from "@/components/ui/toggle"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 export interface SessionInfo {
@@ -430,27 +428,24 @@ export function UsageMeter({
             variant="ghost"
             size="xs"
             aria-label={`Usage: ${says}`}
-            className={` shrink-0 gap-2  text-muted-foreground ${className}`}
+            className={`shrink-0 gap-1.5 text-muted-foreground tabular-nums ${className}`}
           >
             {ctx !== null && (
-              <span className="flex items-center gap-1.5">
-                <Progress
-                  value={Math.min(ctx, 100)}
-                  density="compact"
-                  tone={ctxTone || "info"}
-                  className="w-9"
-                  aria-label="Context used"
-                />
+              <span
+                data-tone={ctxTone || undefined}
+                className="type-identifier data-[tone=destructive]:text-destructive data-[tone=warning]:text-warning"
+              >
                 {ctx}%
               </span>
             )}
+            {ctx !== null && !usedTone && <span aria-hidden="true">·</span>}
             {/* The meter keeps to two figures where the header is short of room: a window that
                 is nearly used up takes the price's place there (the price is in the details). */}
-            <span className={usedTone ? "hidden @2xl/head:inline" : ""}>{price}</span>
+            <span className={`type-identifier ${usedTone ? "hidden @2xl/head:inline" : ""}`}>{price}</span>
             {usedTone && (
               <span
                 data-tone={usedTone}
-                className="flex items-center gap-1 data-[tone=destructive]:text-destructive data-[tone=warning]:text-warning"
+                className="flex items-center gap-1 type-identifier data-[tone=destructive]:text-destructive data-[tone=warning]:text-warning"
               >
                 <Icon name="gauge" size={11} />
                 {windowName} {pct(used ?? 0)}
@@ -545,11 +540,12 @@ export function AskToggle({
       <TooltipTrigger
         delay={350}
         render={
-          <Toggle
-            variant="outline"
+          <Button
+            type="button"
+            variant="ghost"
             size="xs"
             disabled={busy}
-            pressed={ask}
+            aria-pressed={ask}
             aria-label="Ask before using tools"
             className="shrink-0"
             onClick={() => {
@@ -560,12 +556,12 @@ export function AskToggle({
               })
             }}
           >
-            <Icon name={ask ? "shield-check" : "zap"} size={12} />
-            {ask ? "asks" : "auto"}
-          </Toggle>
+            <span>{ask ? "ask mode" : "auto mode"}</span>
+            <Icon name="chevron-down" size={11} />
+          </Button>
         }
       />
-      <TooltipContent density="compact" side="bottom" sideOffset={6} className="max-w-64    ">
+      <TooltipContent density="compact" side="bottom" sideOffset={6} className="max-w-64">
         {ask
           ? "Asks before using tools. Answer in the approvals queue. Click to let it run freely."
           : "Uses tools without asking. Click to have it ask first."}

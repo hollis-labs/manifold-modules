@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Terminal } from "@/components/ui/terminal"
+import { ViewHeader } from "@/components/ui/view-header"
 
 interface Session {
   id: string
@@ -81,65 +82,78 @@ function Deck({ win, desk, api }: ViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center gap-0.5 border-b px-1 py-1">
-        {(sessions ?? []).map((s) => (
-          <div key={s.id} className="flex min-w-0 items-center">
+      <ViewHeader
+        compact
+        breadcrumbs={
+          <fieldset aria-label="Shell sessions" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+            {(sessions ?? []).map((s) => (
+              <div key={s.id} className="flex shrink-0 items-center">
+                <Button
+                  variant={s.id === active ? "secondary" : "ghost"}
+                  size="xs"
+                  className="min-w-0 max-w-48"
+                  aria-pressed={s.id === active}
+                  title={`${s.title} · ${s.cwd}`}
+                  onClick={() => setActive(s.id)}
+                >
+                  <Icon name="square-terminal" />
+                  <span className="truncate">{s.title}</span>
+                  {s.exited && <span className="text-muted-foreground">(exited {s.exit_code})</span>}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Close ${s.title}`}
+                  title="End this shell"
+                  onClick={() => close(s.id)}
+                >
+                  <Icon name="x" />
+                </Button>
+              </div>
+            ))}
+          </fieldset>
+        }
+        trailing={
+          <>
             <Button
-              variant={s.id === active ? "secondary" : "ghost"}
-              size="xs"
-              className="min-w-0 max-w-48"
-              aria-pressed={s.id === active}
-              title={`${s.title} · ${s.cwd}`}
-              onClick={() => setActive(s.id)}
+              variant="ghost"
+              size="icon-xs"
+              aria-label="New shell"
+              title="New shell tab"
+              onClick={() => void create()}
             >
-              <Icon name="square-terminal" />
-              <span className="truncate">{s.title}</span>
-              {s.exited && <span className="text-muted-foreground">(exited {s.exit_code})</span>}
+              <Icon name="plus" />
             </Button>
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label={`Close ${s.title}`}
-              title="End this shell"
-              onClick={() => close(s.id)}
+              className="ml-auto"
+              aria-label="Tile new Terminal pane"
+              title="Open a tiled Terminal window in this module"
+              onClick={() => {
+                void api
+                  .post<Session>("sessions", {})
+                  .then((s) => {
+                    void load()
+                    void desk.open("terminal", {
+                      key: `pane:${s.id}`,
+                      title: "Terminal",
+                      args: { session: s.id },
+                    })
+                  })
+                  .catch((e: Error) => setError(e.message))
+              }}
             >
-              <Icon name="x" />
+              <Icon name="columns-2" />
             </Button>
-          </div>
-        ))}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="New shell"
-          title="New shell tab"
-          onClick={() => void create()}
-        >
-          <Icon name="plus" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="ml-auto"
-          aria-label="Tile new Terminal pane"
-          title="Open a tiled Terminal window in this module"
-          onClick={() => {
-            void api
-              .post<Session>("sessions", {})
-              .then((s) => {
-                void load()
-                void desk.open("terminal", {
-                  key: `pane:${s.id}`,
-                  title: `Terminal: ${s.title}`,
-                  args: { session: s.id },
-                })
-              })
-              .catch((e: Error) => setError(e.message))
-          }}
-        >
-          <Icon name="columns-2" />
-        </Button>
-        {error && <span className="px-2 text-xs text-destructive">{error}</span>}
-      </div>
+          </>
+        }
+      />
+      {error && (
+        <p role="alert" className="px-2 type-label text-destructive">
+          {error}
+        </p>
+      )}
       <div className="relative min-h-0 flex-1">
         {sessions?.length === 0 ? (
           <Empty className="h-full">

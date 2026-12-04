@@ -281,7 +281,6 @@ export function ReviewCard({ card, respond }: CardProps) {
   return (
     <CardFrame
       title={card.title || "Review"}
-      tone={open ? (level === "high" ? "danger" : level === "medium" ? "warning" : "default") : "default"}
       meta={<RiskBadge size="xs" level={level} />}
       data-slot="card-approvals-review"
       footer={

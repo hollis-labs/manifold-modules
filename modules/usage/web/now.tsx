@@ -1,699 +1,677 @@
 /**
- * Usage Monitor — View 1: NOW (`modules/usage/web/now.tsx`).
+ * Usage Overview — View 1: NOW (`modules/usage/web/now.tsx`, 05-usage-overview design).
  *
- * Implements Section 5.1 of `registry:document:architecture-usage-intelligence`:
- * - Top strip:
- *   1. Use-It-Or-Lose-It Ranked Capacity Strip (never forfeit paid subscription tokens).
- *   2. Next Resets Countdown Rail (exact countdowns, full vs partial resets, reset credits).
- * - Filter bar (inspired by `modules/ops/web/activity.tsx`): filter by account kind, provider, health, search.
- * - Subscription cards grouped by provider:
- *   - Every window with used/remaining bar, model label, group (`5h`, `weekly`, `monthly`),
- *     resets_at countdown, rolling vs fixed badge, parent-blocked shading (`weekly_scoped:fable`
- *     shaded blocked when `weekly_all` is 100%), available reset credits, plan & rate-limit tier.
- * - Balance & Credit accounts with remaining balance, runway days, and low-balance warning.
- * - Spend-only accounts with gateway spend strictly separated by `cost_kind` (never summed across kinds).
- * - Health & freshness badges separate from latest collector error.
+ * Composed on Surface registry primitives:
+ * - Plain-English executive headline synthesized from live backend signals (never invented in browser).
+ * - Responsive auto-fill card grid (minmax(var(--card-col-min), 1fr)) so names & reset times never truncate.
+ * - Each provider Card: CardLead icon tile, title + Kind · id, ONE status Badge (G10: no edge beside chip),
+ *   primary metric + 20-segment SegmentedMeter size="bar", exceptional CardWell only when actionable (G11),
+ *   and CardFooter with reset fact + Details button (filled primary only when selected, G14) + settings icon.
+ * - Floating right-hand OverlayPanel (G15) for full per-window breakdown, cost_kind splits, and collector metadata.
  */
 import { Icon } from "@hollis-labs/surface-page/sdk"
-import { useMemo, useState } from "react"
-import { Badge } from "@/components/ui/badge"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Badge, type BadgeTone } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardFooter, CardHeader, CardLead, CardTitle, CardWell } from "@/components/ui/card"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { IconButton } from "@/components/ui/icon-button"
 import { Identifier } from "@/components/ui/identifier"
-import { Input } from "@/components/ui/input"
-import { Progress } from "@/components/ui/progress"
+import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
+import {
+  OverlayPanel,
+  OverlayPanelBody,
+  OverlayPanelContent,
+  OverlayPanelFooter,
+  OverlayPanelHeader,
+  OverlayPanelTitle,
+} from "@/components/ui/overlay-panel"
 import { SectionLabel } from "@/components/ui/section-label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SegmentedMeter, type SegmentedMeterTone } from "@/components/ui/segmented-meter"
 import {
   COST_KIND_META,
   formatCountdown,
   formatLocalTimestamp,
-  formatNum,
   formatPct,
   formatRelativeAge,
   formatUSD,
   formatValueWithUnit,
-  healthMeta,
   type UsageAccount,
   type UsageNowPayload,
   type UsageWindowItem,
+  type UseItOrLoseItEntry,
 } from "./types"
 
+export type UsageFilterKind = "all" | "attention" | "subscription" | "api" | "unknown"
+
 const FRIENDLY_WINDOW_LABELS: Record<string, string> = {
-  ai_credits_monthly: "Copilot AI Credits",
-  premium_requests_monthly: "Copilot Premium Requests",
-  actions_minutes_monthly: "GitHub Actions Minutes",
-  weekly_all: "All Models Weekly Quota",
-  extra_usage: "Monthly Extra Usage",
-  primary: "Primary Weekly Quota",
-  credits_balance: "Credits Balance",
-  characters_monthly: "Monthly Characters",
-  characters_monthly_percent: "Monthly Characters (%)",
-  account_balance: "Account Balance",
-  month_to_date_usage: "Month-to-Date Usage",
-  month_to_date_spend: "Month-to-Date Spend",
-  subscription_generations: "Subscription Generations",
+  ai_credits_monthly: "AI Credits",
+  premium_requests_monthly: "Premium Requests",
+  actions_minutes_monthly: "Actions Minutes",
+  weekly_all: "Weekly · all models",
+  extra_usage: "Extra Usage",
+  primary: "Primary window",
+  credits_balance: "Credits balance",
+  characters_monthly: "Monthly characters",
+  characters_monthly_percent: "Monthly characters",
+  account_balance: "Account balance",
+  month_to_date_usage: "Month-to-date usage",
+  month_to_date_spend: "Month-to-date spend",
+  subscription_generations: "Subscription generations",
 }
 
-function WindowRow({ win, account }: { win: UsageWindowItem; account: UsageAccount }) {
-  const isQuota = win.kind === "quota" || win.unit === "percent"
-  const isBalance = win.kind === "balance"
-  const isSpend = win.kind === "spend"
-  const blocked = Boolean(win.parent_blocked)
-  const displayTitle = win.model || FRIENDLY_WINDOW_LABELS[win.id] || win.id
-
-  // Compute progress bar percentage only when used & limit are known
-  const pct = useMemo(() => {
-    if (win.unit === "percent" && win.used != null) {
-      return Math.min(100, Math.max(0, win.used))
-    }
-    if (win.used != null && win.limit != null && win.limit > 0) {
-      return Math.min(100, Math.max(0, (win.used / win.limit) * 100))
-    }
-    if (isBalance && win.remaining != null && win.limit != null && win.limit > 0) {
-      return Math.min(100, Math.max(0, ((win.limit - win.remaining) / win.limit) * 100))
-    }
-    return null
-  }, [win, isBalance])
-
-  const exhausted =
-    !blocked &&
-    ((win.unit === "percent" && win.used != null && win.used >= 99.9) ||
-      (isQuota && win.remaining != null && win.remaining <= 0))
-
-  const barTone = blocked ? "neutral" : exhausted ? "destructive" : pct != null && pct >= 80 ? "warning" : "info"
-
-  return (
-    <div
-      className={`flex flex-col gap-1.5 rounded-md border p-2.5 type-chrome transition-colors ${
-        blocked
-          ? "border-dashed border-warning/45 bg-muted/35 opacity-75"
-          : exhausted
-            ? "border-destructive/45 bg-destructive/10"
-            : "border-border/75 bg-background/60"
-      }`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {win.group && (
-            <Badge variant="secondary" className="uppercase" size="xs">
-              {win.group}
-            </Badge>
-          )}
-          <span className="font-semibold text-foreground">{displayTitle}</span>
-          {(win.model || FRIENDLY_WINDOW_LABELS[win.id]) && (
-            <span className="text-muted-foreground">
-              <Identifier>({win.id})</Identifier>
-            </span>
-          )}
-          {win.rolling ? (
-            <Badge variant="outline" size="xs" tone="info">
-              rolling
-            </Badge>
-          ) : win.resets_at ? (
-            <Badge variant="outline" size="xs">
-              fixed reset
-            </Badge>
-          ) : null}
-          {win.partial_reset && (
-            <Badge variant="outline" size="xs">
-              partial reset
-            </Badge>
-          )}
-          {blocked && (
-            <Badge variant="outline" size="xs" tone="warning">
-              <Icon name="lock" size={10} />
-              Blocked by {win.blocked_by_window || "exhausted parent"}
-            </Badge>
-          )}
-        </div>
-
-        {/* Right Value Readout (Unknown stays Unknown, never 0) */}
-        <div className="flex items-center gap-2 type-chrome">
-          {isBalance ? (
-            <span className="font-semibold text-foreground">
-              {win.remaining != null ? `${formatValueWithUnit(win.remaining, win.unit)} left` : "Remaining: Unknown"}
-              {win.limit != null ? ` / ${formatValueWithUnit(win.limit, win.unit)}` : ""}
-            </span>
-          ) : isSpend ? (
-            <span className="font-semibold text-foreground">
-              {win.used != null ? `${formatValueWithUnit(win.used, win.unit)} spent` : "Spend: Unknown"}
-            </span>
-          ) : (
-            <span className={exhausted ? "font-bold text-destructive" : "font-semibold text-foreground"}>
-              {win.used != null ? `${formatValueWithUnit(win.used, win.unit)} used` : "Used: Unknown"}
-              {win.remaining != null ? ` · ${formatValueWithUnit(win.remaining, win.unit)} left` : ""}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Progress Meter when percentage or limit is known */}
-      {pct !== null && <Progress value={pct} tone={barTone} density="compact" aria-label={`${displayTitle} usage`} />}
-
-      {/* Reset Countdown & Window Metadata Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 type-meta text-muted-foreground">
-        <div className="flex flex-wrap items-center gap-2">
-          {win.resets_at ? (
-            <span className="inline-flex items-center gap-1 text-foreground/90">
-              <Icon name="clock" size={11} className="text-primary" />
-              Resets {formatCountdown(win.resets_at)} ({formatLocalTimestamp(win.resets_at)})
-            </span>
-          ) : (
-            <span>No scheduled reset reported</span>
-          )}
-        </div>
-        {blocked && (
-          <span className="type-label text-warning">
-            Parent window in {account.label} is exhausted — capacity unavailable until parent resets
-          </span>
-        )}
-      </div>
-    </div>
-  )
+function windowPct(win: UsageWindowItem): number | null {
+  if (win.unit === "percent" && win.used != null) return Math.min(100, Math.max(0, win.used))
+  if (win.used != null && win.limit != null && win.limit > 0)
+    return Math.min(100, Math.max(0, (win.used / win.limit) * 100))
+  if (win.kind === "balance" && win.remaining != null && win.limit != null && win.limit > 0) {
+    return Math.min(100, Math.max(0, ((win.limit - win.remaining) / win.limit) * 100))
+  }
+  return null
 }
 
-function AccountCard({
-  account,
-  onInspectSource,
-}: {
-  account: UsageAccount
-  onInspectSource?: (sourceId: string) => void
-}) {
-  const hm = healthMeta(account.health, account.stale)
-  const attrs = account.attributes ?? {}
-  const resetCredits = attrs.reset_credits_available
-  const rateLimitTier = typeof attrs.rate_limit_tier === "string" ? attrs.rate_limit_tier : undefined
-  const signinExpiresAt = typeof attrs.signin_expires_at === "string" ? attrs.signin_expires_at : undefined
-  const overageEnabled = attrs.overage_enabled === "true" || attrs.overage_enabled === true
-  const includedAiCredits =
-    typeof attrs.included_ai_credits === "string" || typeof attrs.included_ai_credits === "number"
-      ? String(attrs.included_ai_credits)
-      : undefined
-  const overageUsd =
-    typeof attrs.overage_usd === "string" || typeof attrs.overage_usd === "number"
-      ? String(attrs.overage_usd)
-      : undefined
+function isWindowExhausted(win: UsageWindowItem): boolean {
+  if (win.parent_blocked) return false
+  if (win.unit === "percent" && win.used != null && win.used >= 99.9) return true
+  if ((win.kind === "quota" || win.unit === "percent") && win.remaining != null && win.remaining <= 0) return true
+  return false
+}
 
-  return (
-    <article className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/75 p-3.5 shadow-2xs">
-      {/* Account Header */}
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/60 pb-2.5">
-        <div className="flex flex-col gap-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-foreground type-title tracking-tight">{account.label || account.id}</h3>
-            <Badge variant="outline" className="uppercase" size="xs">
-              {account.provider}
-            </Badge>
-            <Badge variant="secondary" size="xs">
-              {account.kind}
-            </Badge>
-            {account.plan && (
-              <Badge variant="outline" size="xs">
-                plan: {account.plan}
-              </Badge>
-            )}
-            {rateLimitTier && (
-              <Badge variant="outline" size="xs">
-                tier: {rateLimitTier}
-              </Badge>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 type-meta text-muted-foreground">
-            <Identifier>{account.id}</Identifier>
-            {account.observed_at && (
-              <>
-                <span>·</span>
-                <span>observed {formatRelativeAge(account.observed_at)}</span>
-              </>
-            )}
-            {account.collector && (
-              <>
-                <span>·</span>
-                <span>collector: {account.collector}</span>
-              </>
-            )}
-          </div>
-        </div>
+function accountIcon(kind: string): string {
+  if (kind === "subscription") return "repeat"
+  if (kind === "api") return "server"
+  if (kind === "credit") return "coins"
+  if (kind === "local") return "cpu"
+  return "gauge"
+}
 
-        {/* Health & Freshness Badges (Separate from Latest Error) */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge size="xs" tone={hm.tone} dot>
-            {hm.label}
-          </Badge>
-          {account.source_id && onInspectSource && (
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => account.source_id && onInspectSource(account.source_id)}
-              title="Inspect source health and raw capture"
-            >
-              <Icon name="database" size={11} />
-              Source
-            </Button>
-          )}
-        </div>
-      </div>
+function accountKindLabel(kind: string): string {
+  if (kind === "subscription") return "Subscription"
+  if (kind === "api") return "Gateway"
+  if (kind === "credit") return "Credits"
+  if (kind === "local") return "Local"
+  return kind || "Source"
+}
 
-      {/* Latest Error Banner (Kept Separate from Staleness per Section 5.1) */}
-      {account.latest_error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-md border border-destructive/45 bg-destructive/10 px-2.5 py-1.5 text-destructive type-chrome"
-        >
-          <Icon name="triangle-exclamation-point" size={13} className="mt-0.5 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <span className="font-semibold">Latest collector error: </span>
-            <span className="type-body">{account.latest_error}</span>
-          </div>
-        </div>
-      )}
+interface AccountAssessment {
+  statusLabel: string
+  statusTone: BadgeTone
+  meterTone: SegmentedMeterTone
+  primaryWindow?: UsageWindowItem
+  primaryPct: number | null
+  forfeitable?: UseItOrLoseItEntry
+  advisory?: { tone: "warning" | "destructive" | "attention"; label: string; detail: string }
+  needsAttention: boolean
+  priority: number
+}
 
-      {/* Key Account Attributes Strip (Reset Credits, Overage, Sign-in Expiry, Included AI Credits, Runway) */}
-      {(resetCredits !== undefined ||
-        overageEnabled ||
-        signinExpiresAt ||
-        includedAiCredits !== undefined ||
-        overageUsd !== undefined ||
-        account.runway_days != null ||
-        account.low_balance) && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {resetCredits !== undefined && (
-            <Badge variant="outline" size="xs" tone="info">
-              <Icon name="rotate-ccw" size={10} />
-              Reset credits: {String(resetCredits)}
-            </Badge>
-          )}
-          {includedAiCredits !== undefined && (
-            <Badge variant="outline" size="xs">
-              Included AI credits: {includedAiCredits}
-            </Badge>
-          )}
-          {overageUsd !== undefined && (
-            <Badge variant="outline" size="xs">
-              Overage USD: ${overageUsd}
-            </Badge>
-          )}
-          {overageEnabled && (
-            <Badge variant="outline" size="xs" tone="warning">
-              Extra usage / overage enabled
-            </Badge>
-          )}
-          {signinExpiresAt && (
-            <Badge variant="outline" size="xs">
-              Sign-in expires: {formatLocalTimestamp(signinExpiresAt)} ({formatCountdown(signinExpiresAt)})
-            </Badge>
-          )}
-          {account.runway_days != null && (
-            <Badge
-              variant="outline"
-              className={`  ${
-                account.low_balance || account.runway_days < 7
-                  ? "border-destructive/45 bg-destructive/15 text-destructive"
-                  : "border-success/40 bg-success/10 text-success"
-              }`}
-            >
-              Runway: ~{formatNum(account.runway_days, 1)} days
-            </Badge>
-          )}
-          {account.low_balance && (
-            <Badge variant="destructive" size="xs">
-              Low Balance Floor
-            </Badge>
-          )}
-        </div>
-      )}
+function assessAccount(acc: UsageAccount, forfeitsByAccount: Map<string, UseItOrLoseItEntry>): AccountAssessment {
+  const forfeitable = forfeitsByAccount.get(acc.id)
+  const windows = acc.windows ?? []
+  const primaryWindow =
+    windows.find((w) => isWindowExhausted(w)) ??
+    windows.find((w) => w.kind === "quota" || w.unit === "percent") ??
+    windows[0]
+  const primaryPct = primaryWindow ? windowPct(primaryWindow) : null
+  const exhausted = primaryWindow ? isWindowExhausted(primaryWindow) : false
 
-      {/* Windows List */}
-      {account.windows.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          {account.windows.map((win) => (
-            <WindowRow key={win.id} win={win} account={account} />
-          ))}
-        </div>
-      ) : account.health !== "spend_only" ? (
-        <div className="rounded-md border border-dashed border-border/70 bg-muted/20 px-3 py-2 type-label text-muted-foreground">
-          No quota or balance windows reported by collector (values: Unknown)
-        </div>
-      ) : null}
+  if (acc.health === "unknown" || (!windows.length && !acc.spend_by_cost_kind?.length)) {
+    return {
+      statusLabel: "Unknown",
+      statusTone: "neutral",
+      meterTone: "neutral",
+      primaryWindow,
+      primaryPct: null,
+      forfeitable,
+      needsAttention: false,
+      priority: 4,
+    }
+  }
 
-      {/* Spend Breakdown by Cost Kind (Never summed across different cost kinds) */}
-      {(account.spend_by_cost_kind?.length ?? 0) > 0 && (
-        <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/25 p-2.5">
-          <div className="flex items-center justify-between">
-            <span className="type-meta uppercase tracking-wider text-muted-foreground">
-              Observed Gateway Spend (Separated by Cost Kind)
-            </span>
-            <span className="type-meta text-muted-foreground">Never summed across cost kinds</span>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            {account.spend_by_cost_kind?.map((sp) => {
-              const meta = COST_KIND_META[sp.cost_kind || "unclassified"] ?? COST_KIND_META.unclassified
-              return (
-                <div
-                  key={sp.cost_kind || "unclassified"}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/60 bg-card/70 px-2.5 py-1.5 type-chrome"
-                >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge size="xs" tone={meta.tone}>
-                      {meta.shortLabel}
-                    </Badge>
-                    <span className="type-label text-muted-foreground">
-                      {sp.events.toLocaleString()} events · {sp.known_tokens.toLocaleString()} tokens
-                    </span>
-                    {sp.unpriced_events > 0 && (
-                      <span className="type-meta text-warning">({sp.unpriced_events} unpriced)</span>
-                    )}
-                  </div>
-                  <span className=" font-semibold text-foreground">
-                    {sp.known_cost_usd != null ? formatUSD(sp.known_cost_usd) : "Cost: Unknown"}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
-    </article>
-  )
+  if (exhausted || acc.health === "error") {
+    return {
+      statusLabel: exhausted ? "Exhausted" : "Error",
+      statusTone: "destructive",
+      meterTone: "destructive",
+      primaryWindow,
+      primaryPct: exhausted ? 100 : primaryPct,
+      forfeitable,
+      advisory: acc.latest_error
+        ? { tone: "destructive", label: "Collector error", detail: acc.latest_error }
+        : undefined,
+      needsAttention: true,
+      priority: 0,
+    }
+  }
+
+  if (forfeitable && (forfeitable.forfeitable_percent ?? 0) >= 25) {
+    const resetWhen = forfeitable.resets_at ? formatLocalTimestamp(forfeitable.resets_at) : "the next reset"
+    return {
+      statusLabel: "OK",
+      statusTone: "neutral",
+      meterTone: "neutral",
+      primaryWindow,
+      primaryPct,
+      forfeitable,
+      advisory: {
+        tone: "warning",
+        label: `Unused capacity · resets ${forfeitable.resets_at ? formatCountdown(forfeitable.resets_at) : "soon"}`,
+        detail: `${formatPct(forfeitable.forfeitable_percent)} of the window is unused and resets at ${resetWhen}. Route background turns here before reset.`,
+      },
+      needsAttention: true,
+      priority: 1,
+    }
+  }
+
+  if (acc.low_balance || acc.stale || (primaryPct !== null && primaryPct >= 85)) {
+    return {
+      statusLabel: "Warning",
+      statusTone: "warning",
+      meterTone: "warning",
+      primaryWindow,
+      primaryPct,
+      forfeitable,
+      advisory: acc.low_balance
+        ? {
+            tone: "warning",
+            label: "Low balance",
+            detail:
+              acc.runway_days != null
+                ? `Estimated ${Math.round(acc.runway_days)} days of runway left. Top up or route to a subscription.`
+                : "Top up or route background turns to a subscription.",
+          }
+        : acc.stale
+          ? {
+              tone: "warning",
+              label: "Stale reading",
+              detail: `Last collected ${formatRelativeAge(acc.collected_at)}.`,
+            }
+          : undefined,
+      needsAttention: true,
+      priority: 2,
+    }
+  }
+
+  return {
+    statusLabel: "OK",
+    statusTone: "neutral",
+    meterTone: "neutral",
+    primaryWindow,
+    primaryPct,
+    forfeitable,
+    needsAttention: false,
+    priority: 3,
+  }
+}
+
+function primaryMetricText(acc: UsageAccount, w?: UsageWindowItem): { lead: string; rest: string } {
+  if (!w) {
+    const spend = acc.spend_by_cost_kind?.[0]
+    if (spend && spend.known_cost_usd != null) {
+      return {
+        lead: formatUSD(spend.known_cost_usd),
+        rest: `${COST_KIND_META[spend.cost_kind]?.label ?? spend.cost_kind}`,
+      }
+    }
+    return { lead: "Unknown", rest: "" }
+  }
+  const winLabel = w.model || FRIENDLY_WINDOW_LABELS[w.id] || w.group || w.id
+  if (w.kind === "balance") {
+    return {
+      lead: w.remaining != null ? formatValueWithUnit(w.remaining, w.unit) : "Unknown",
+      rest: w.limit != null ? `left of ${formatValueWithUnit(w.limit, w.unit)} · balance` : "left · balance",
+    }
+  }
+  if (w.kind === "spend") {
+    return {
+      lead: w.used != null ? formatValueWithUnit(w.used, w.unit) : "Unknown",
+      rest: w.limit != null ? `of ${formatValueWithUnit(w.limit, w.unit)} · ${winLabel}` : `spent · ${winLabel}`,
+    }
+  }
+  if (w.unit === "percent") {
+    return {
+      lead: w.used != null ? formatPct(w.used) : "Unknown",
+      rest: `used · ${winLabel}`,
+    }
+  }
+  return {
+    lead: w.used != null ? formatValueWithUnit(w.used, w.unit) : "Unknown",
+    rest: w.limit != null ? `of ${formatValueWithUnit(w.limit, w.unit)} · ${winLabel}` : winLabel,
+  }
 }
 
 export function UsageNowView({
   data,
+  filter = "all",
   onInspectSource,
+  onOpenSettings,
 }: {
   data: UsageNowPayload
-  onInspectSource?: (sourceId: string) => void
+  filter?: UsageFilterKind
+  onInspectSource: (sourceId: string) => void
+  onOpenSettings: () => void
 }) {
-  const [kindFilter, setKindFilter] = useState<string>("all")
-  const [providerFilter, setProviderFilter] = useState<string>("all")
-  const [healthFilter, setHealthFilter] = useState<string>("all")
-  const [search, setSearch] = useState<string>("")
+  const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const providers = useMemo(() => {
-    const s = new Set<string>()
-    for (const a of data.accounts) if (a.provider) s.add(a.provider)
-    return [...s].sort()
-  }, [data.accounts])
+  const overviewRef = useRef<HTMLDivElement>(null)
+  const [inlineDetails, setInlineDetails] = useState(false)
+  const hasAccounts = Boolean(data.accounts?.length)
+  useLayoutEffect(() => {
+    const el = overviewRef.current
+    if (!el) return
+    const measure = () => setInlineDetails(el.clientWidth < 640)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasAccounts])
 
-  const filteredAccounts = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return data.accounts.filter((a) => {
-      if (kindFilter !== "all" && a.kind !== kindFilter) return false
-      if (providerFilter !== "all" && a.provider !== providerFilter) return false
-      if (healthFilter !== "all") {
-        if (healthFilter === "stale" && !a.stale && a.health !== "stale") return false
-        if (healthFilter !== "stale" && a.health !== healthFilter) return false
-      }
-      if (q) {
-        const hay =
-          `${a.id} ${a.label} ${a.provider} ${a.kind} ${a.plan ?? ""} ${a.windows.map((w) => `${w.id} ${w.model ?? ""}`).join(" ")}`.toLowerCase()
-        if (!hay.includes(q)) return false
-      }
+  const forfeitsByAccount = useMemo(() => {
+    const map = new Map<string, UseItOrLoseItEntry>()
+    for (const entry of data.use_it_or_lose_it ?? []) {
+      if (!map.has(entry.account_id)) map.set(entry.account_id, entry)
+    }
+    return map
+  }, [data.use_it_or_lose_it])
+
+  const accounts = data.accounts ?? []
+
+  const assessed = useMemo(() => {
+    return accounts
+      .map((acc) => ({ acc, info: assessAccount(acc, forfeitsByAccount) }))
+      .sort((a, b) => a.info.priority - b.info.priority || a.acc.label.localeCompare(b.acc.label))
+  }, [accounts, forfeitsByAccount])
+
+  const visible = useMemo(() => {
+    return assessed.filter(({ acc, info }) => {
+      if (filter === "attention") return info.needsAttention
+      if (filter === "subscription") return acc.kind === "subscription"
+      if (filter === "api") return acc.kind === "api" || acc.kind === "credit"
+      if (filter === "unknown") return info.statusLabel === "Unknown"
       return true
     })
-  }, [data.accounts, kindFilter, providerFilter, healthFilter, search])
+  }, [assessed, filter])
 
-  const subscriptions = filteredAccounts.filter((a) => a.kind === "subscription")
-  const balancesAndCredits = filteredAccounts.filter(
-    (a) => a.kind === "credit" || (a.kind === "api" && a.health !== "spend_only"),
+  const selected = useMemo(() => visible.find((a) => a.acc.id === selectedId) ?? null, [visible, selectedId])
+
+  // Synthesize plain-English executive summary from backend facts (05-usage-overview)
+  const headline = useMemo(() => {
+    const exhausted = assessed.filter((a) => a.info.statusLabel === "Exhausted")
+    const expiring = assessed.find((a) => a.info.forfeitable && (a.info.forfeitable.forfeitable_percent ?? 0) >= 25)
+    const parts: string[] = []
+    if (exhausted.length > 0) {
+      const first = exhausted[0]
+      const reset = first.info.primaryWindow?.resets_at
+        ? ` until ${formatLocalTimestamp(first.info.primaryWindow.resets_at)}`
+        : ""
+      parts.push(`${first.acc.label} is out${reset}.`)
+    }
+    if (expiring?.info.forfeitable) {
+      const f = expiring.info.forfeitable
+      parts.push(
+        `${expiring.acc.label} has ${formatPct(f.forfeitable_percent)} unused, resetting ${f.resets_at ? formatCountdown(f.resets_at) : "soon"}.`,
+      )
+    }
+    if (parts.length === 0) {
+      const warnCount = assessed.filter(
+        (a) => a.info.statusLabel === "Warning" || a.info.statusLabel === "Error",
+      ).length
+      if (warnCount > 0) return `${warnCount} ${warnCount === 1 ? "source needs" : "sources need"} attention.`
+      if (assessed.length === 0) return "No usage sources configured yet."
+      return `All ${assessed.length} monitored sources are within limits.`
+    }
+    return parts.join(" ")
+  }, [assessed])
+
+  const subhead = useMemo(() => {
+    const warn = assessed.filter((a) => a.info.statusLabel === "Warning")
+    const ok = assessed.filter((a) => a.info.statusLabel === "OK" && !a.info.needsAttention)
+    const unknown = assessed.filter((a) => a.info.statusLabel === "Unknown")
+    const bits: string[] = []
+    if (warn.length > 0) bits.push(`Running low or stale: ${warn.map((w) => w.acc.label).join(", ")}.`)
+    if (ok.length > 0) bits.push(`${ok.length} ${ok.length === 1 ? "source is" : "sources are"} fine.`)
+    if (unknown.length > 0) bits.push(`${unknown.length} not collected yet.`)
+    return bits.join(" ")
+  }, [assessed])
+
+  if (accounts.length === 0) {
+    return (
+      <Empty className="py-12">
+        <EmptyHeader>
+          <EmptyTitle>No usage sources configured</EmptyTitle>
+          <EmptyDescription>
+            Connect a subscription collector or gateway in Settings to track quotas, balances, and resets here.
+          </EmptyDescription>
+        </EmptyHeader>
+        <Button size="sm" variant="outline" onClick={onOpenSettings}>
+          Open settings
+        </Button>
+      </Empty>
+    )
+  }
+
+  const detailBody = selected && (
+    <div className="flex flex-col gap-4">
+      {selected.info.advisory && (
+        <CardWell edge tone={selected.info.advisory.tone} label={selected.info.advisory.label}>
+          {selected.info.advisory.detail}
+        </CardWell>
+      )}
+
+      {(selected.acc.windows ?? []).length > 0 && (
+        <section className="flex flex-col gap-3" aria-label="Usage windows">
+          <span className="type-label type-eyebrow text-muted-foreground">Windows</span>
+          {(selected.acc.windows ?? []).map((w) => {
+            const pct = windowPct(w)
+            const exhausted = isWindowExhausted(w)
+            const label = w.model || FRIENDLY_WINDOW_LABELS[w.id] || w.id
+            const meterTone: SegmentedMeterTone = w.parent_blocked
+              ? "neutral"
+              : exhausted
+                ? "destructive"
+                : pct != null && pct >= 85
+                  ? "warning"
+                  : "neutral"
+            return (
+              <div key={w.id} className="flex flex-col gap-1.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate type-chrome text-foreground">{label}</span>
+                  <span className="shrink-0 type-label text-foreground tabular-nums">
+                    {pct != null
+                      ? `${formatPct(pct)} used`
+                      : w.remaining != null
+                        ? `${formatValueWithUnit(w.remaining, w.unit)} left`
+                        : "Unknown"}
+                  </span>
+                </div>
+                {pct != null && (
+                  <SegmentedMeter
+                    size="bar"
+                    done={Math.round((pct / 100) * 20)}
+                    total={20}
+                    tone={meterTone}
+                    label={`${label}: ${formatPct(pct)}`}
+                  />
+                )}
+                <div className="flex flex-wrap items-center gap-2 type-label text-muted-foreground tabular-nums">
+                  {w.resets_at && (
+                    <span>
+                      Resets {formatLocalTimestamp(w.resets_at)} · {formatCountdown(w.resets_at)}
+                    </span>
+                  )}
+                  {w.parent_blocked && (
+                    <Badge size="xs" tone="warning" variant="outline">
+                      Blocked by {w.blocked_by_window || "parent"}
+                    </Badge>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </section>
+      )}
+
+      {selected.acc.spend_by_cost_kind && selected.acc.spend_by_cost_kind.length > 0 && (
+        <section className="flex flex-col gap-2" aria-label="Spend by cost kind">
+          <span className="type-label type-eyebrow text-muted-foreground">Spend by cost kind</span>
+          {selected.acc.spend_by_cost_kind.map((s) => (
+            <div key={s.cost_kind} className="flex items-baseline justify-between gap-2 type-body">
+              <span className="text-muted-foreground">{COST_KIND_META[s.cost_kind]?.label ?? s.cost_kind}</span>
+              <span className="text-foreground tabular-nums">
+                {s.known_cost_usd != null ? formatUSD(s.known_cost_usd) : "Unknown"}
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
+    </div>
   )
-  const spendOnlyAccounts = filteredAccounts.filter((a) => a.health === "spend_only")
+  const detailActions = selected && (
+    <div className="flex w-full items-center justify-between gap-2 type-label text-muted-foreground tabular-nums">
+      <span>Collected {formatRelativeAge(selected.acc.collected_at)}</span>
+      {selected.acc.source_id ? (
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => {
+            const sid = selected.acc.source_id
+            setSelectedId(null)
+            if (sid) onInspectSource(sid)
+          }}
+        >
+          Inspect collector
+        </Button>
+      ) : (
+        <Button size="xs" variant="outline" onClick={onOpenSettings}>
+          Open settings
+        </Button>
+      )}
+    </div>
+  )
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* ==================== TOP STRIP: USE-IT-OR-LOSE-IT & NEXT RESETS ==================== */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        {/* Left 7 cols: Use-It-Or-Lose-It Ranked Strip */}
-        <section
-          aria-label="Use-it-or-lose-it expiring subscription capacity"
-          className="flex flex-col gap-2.5 rounded-lg border border-primary/40 bg-card/85 p-4 xl:col-span-7"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
-            <div className="flex items-center gap-2">
-              <span className="flex size-6 items-center justify-center rounded-sm border border-primary/40 bg-primary/15 text-primary">
-                <Icon name="flame" size={13} />
-              </span>
-              <div>
-                <SectionLabel>Use-It-Or-Lose-It · Expiring Subscription Capacity</SectionLabel>
-                <p className="type-body text-muted-foreground">
-                  Ranked by forfeitable quota × plan value × reset urgency — use this capacity before it resets.
-                </p>
-              </div>
-            </div>
-            <Badge variant="outline" size="xs">
-              {data.use_it_or_lose_it.length} ranked windows
-            </Badge>
-          </div>
+    <div
+      ref={overviewRef}
+      className="flex min-w-0 flex-col gap-5"
+      style={selected && !inlineDetails ? { paddingInlineEnd: "min(50%, calc(400px + 1.5rem))" } : undefined}
+    >
+      {/* Executive plain-English summary (05-usage-overview) */}
+      <div className="flex max-w-2xl flex-col gap-1.5">
+        <h2 className="type-heading text-foreground">{headline}</h2>
+        {subhead && <p className="type-body text-muted-foreground">{subhead}</p>}
+      </div>
 
-          {data.use_it_or_lose_it.length === 0 ? (
-            <p className="py-4 text-center type-body text-muted-foreground">
-              No expiring subscription windows currently at risk of forfeiture.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {data.use_it_or_lose_it.slice(0, 6).map((item) => (
-                <div
-                  key={`${item.account_id}:${item.window_id}`}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/75 bg-background/70 px-3 py-2 type-chrome"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/15 type-meta text-primary">
-                      #{item.rank}
-                    </span>
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-foreground">{item.account_label || item.account_id}</span>
-                        <span className="text-muted-foreground">·</span>
-                        <span className="font-medium text-primary">{item.model_group || item.window_id}</span>
-                        <span className="text-muted-foreground">
-                          <Identifier>({item.window_id})</Identifier>
-                        </span>
-                        {item.reset_kind && (
-                          <Badge variant="outline" className="uppercase" size="xs">
-                            {item.reset_kind} reset
-                          </Badge>
-                        )}
-                      </div>
-                      {(item.gateway_models?.length ?? 0) > 0 && (
-                        <div className="flex flex-wrap items-center gap-1 type-meta text-muted-foreground">
-                          <span>Route work to:</span>
-                          {item.gateway_models?.slice(0, 4).map((m) => (
-                            <span key={m} className="rounded-xs bg-muted px-1 py-0.5 text-foreground">
-                              <Identifier>{m}</Identifier>
-                            </span>
-                          ))}
-                        </div>
-                      )}
+      {/* Responsive card grid (>=320px per column) so names and reset times never truncate */}
+      {visible.length === 0 ? (
+        <Empty className="py-10">
+          <EmptyHeader>
+            <EmptyTitle>No sources match this filter</EmptyTitle>
+            <EmptyDescription>Switch Show back to All to see every configured source.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
+          {visible.map(({ acc, info }) => {
+            const metric = primaryMetricText(acc, info.primaryWindow)
+            const isSelected = selectedId === acc.id
+            const segmentsFilled = info.primaryPct != null ? Math.round((info.primaryPct / 100) * 20) : 0
+            const hatchedCount =
+              info.forfeitable && info.primaryPct != null
+                ? Math.min(20 - segmentsFilled, Math.round(((info.forfeitable.forfeitable_percent ?? 0) / 100) * 20))
+                : 0
+            const resetText = info.primaryWindow?.resets_at
+              ? `Resets ${formatCountdown(info.primaryWindow.resets_at)}`
+              : acc.kind === "credit" || acc.kind === "api"
+                ? "No reset · prepaid balance"
+                : "Reset unknown"
+
+            return (
+              <Card
+                key={acc.id}
+                size="sm"
+                interactive
+                selected={isSelected}
+                onClick={() => setSelectedId(isSelected ? null : acc.id)}
+                className="cursor-pointer"
+              >
+                <CardHeader className="grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5">
+                  <CardLead size="default" tone="neutral">
+                    <Icon name={accountIcon(acc.kind)} size={15} />
+                  </CardLead>
+                  <div className="flex min-w-0 flex-col">
+                    <CardTitle className="truncate">{acc.label}</CardTitle>
+                    <div className="truncate type-label text-muted-foreground">
+                      {accountKindLabel(acc.kind)} · <Identifier>{acc.id}</Identifier>
                     </div>
                   </div>
+                  <Badge size="xs" tone={info.statusTone} variant="outline">
+                    {info.statusLabel}
+                  </Badge>
+                </CardHeader>
 
-                  <div className="flex shrink-0 items-center gap-3 ">
-                    <div className="text-right">
-                      <div className="type-body text-success">{formatPct(item.forfeitable_percent)} unused</div>
-                      <div className="type-meta text-muted-foreground">
-                        resets {formatCountdown(item.resets_at, item.seconds_to_reset)}
-                      </div>
-                    </div>
-                    {item.urgency_score != null && (
-                      <Badge variant="secondary" size="xs">
-                        score {formatNum(item.urgency_score, 0)}
-                      </Badge>
+                <CardContent className="flex flex-1 flex-col gap-2">
+                  <div className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="type-title text-foreground tabular-nums">{metric.lead}</span>
+                    {metric.rest && <span className="type-label text-muted-foreground">{metric.rest}</span>}
+                  </div>
+
+                  {info.primaryPct != null && (
+                    <SegmentedMeter
+                      size="bar"
+                      done={segmentsFilled}
+                      total={20}
+                      hatched={hatchedCount}
+                      tone={info.meterTone}
+                      label={`${acc.label}: ${formatPct(info.primaryPct)} used`}
+                    />
+                  )}
+
+                  {/* Exceptional well ONLY when the card needs words (G11) */}
+                  {info.advisory ? (
+                    <CardWell compact tone={info.advisory.tone} label={info.advisory.label}>
+                      {info.advisory.detail}
+                    </CardWell>
+                  ) : info.statusLabel === "Unknown" ? (
+                    <p className="type-label text-muted-foreground">
+                      Not collected yet. Until it is, Surface cannot tell you when it runs out.
+                    </p>
+                  ) : null}
+                </CardContent>
+
+                <CardFooter className="justify-between gap-2 py-2" onClick={(e) => e.stopPropagation()}>
+                  <span className="inline-flex min-w-0 items-center gap-1.5 truncate type-label text-muted-foreground tabular-nums">
+                    <Icon name="clock" size={12} className="shrink-0" />
+                    <span className="truncate">{resetText}</span>
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {info.statusLabel === "Unknown" ? (
+                      <Button size="xs" variant="outline" onClick={onOpenSettings}>
+                        Open settings
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          size="xs"
+                          variant={isSelected ? "default" : "outline"}
+                          aria-expanded={isSelected}
+                          onClick={() => setSelectedId(isSelected ? null : acc.id)}
+                        >
+                          Details
+                        </Button>
+                        {acc.source_id && (
+                          <IconButton
+                            variant="chrome-icon"
+                            size="icon-xs"
+                            label={`Inspect ${acc.label} collector`}
+                            icon={<Icon name="sliders-horizontal" size={12} />}
+                            onClick={() => {
+                              if (acc.source_id) onInspectSource(acc.source_id)
+                            }}
+                          />
+                        )}
+                      </>
                     )}
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+                </CardFooter>
+                {inlineDetails && isSelected && (
+                  <CardContent onClick={(event) => event.stopPropagation()}>
+                    <section aria-label={`${acc.label} details`} className="flex flex-col gap-4 py-3">
+                      {detailBody}
+                      {detailActions}
+                    </section>
+                  </CardContent>
+                )}
+              </Card>
+            )
+          })}
+        </div>
+      )}
 
-        {/* Right 5 cols: Next Resets Countdown Rail */}
-        <section
-          aria-label="Upcoming window resets"
-          className="flex flex-col gap-2.5 rounded-lg border border-border/80 bg-card/75 p-4 xl:col-span-5"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
-            <div className="flex items-center gap-2">
-              <span className="flex size-6 items-center justify-center rounded-sm border border-chart-2/40 bg-chart-2/15 text-chart-2">
-                <Icon name="timer-reset" size={13} />
-              </span>
-              <div>
-                <SectionLabel>Next Window Resets</SectionLabel>
-                <p className="type-body text-muted-foreground">
-                  Upcoming full and partial window resets across all subscriptions.
-                </p>
-              </div>
-            </div>
-            <Badge variant="secondary" size="xs">
-              {data.next_resets.length} scheduled
-            </Badge>
-          </div>
-
-          {data.next_resets.length === 0 ? (
-            <p className="py-4 text-center type-body text-muted-foreground">
-              No upcoming window reset timestamps reported.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {data.next_resets.slice(0, 7).map((r) => (
-                <div
-                  key={`${r.account_id}:${r.window_id}`}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border/65 bg-background/60 px-2.5 py-1.5 type-chrome"
-                >
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-foreground">{r.account_label || r.account_id}</span>
-                      <span className="text-muted-foreground">·</span>
-                      <span className="truncate text-foreground/90">{r.model || r.window_id}</span>
-                      {r.group && (
-                        <Badge variant="outline" className="uppercase" size="xs">
-                          {r.group}
-                        </Badge>
-                      )}
-                      {r.partial_reset && (
-                        <Badge variant="outline" size="xs">
-                          partial
-                        </Badge>
-                      )}
-                    </div>
-                    <span className="type-meta text-muted-foreground">
-                      {formatLocalTimestamp(r.resets_at)} · used: {formatValueWithUnit(r.used, r.unit)}
-                    </span>
-                  </div>
-                  <Badge variant="outline" className="shrink-0" size="xs" tone="info">
-                    {formatCountdown(r.resets_at, r.seconds_to_reset)}
+      {filter === "all" && (
+        <>
+          <section aria-label="Expiring subscription capacity">
+            <SectionLabel>Expiring subscription capacity</SectionLabel>
+            {(data.use_it_or_lose_it ?? []).length ? (
+              <ol>
+                {data.use_it_or_lose_it.map((entry, index) => (
+                  <li key={`${entry.account_id}:${entry.window_id}:${index}`}>
+                    <Item size="dense">
+                      <ItemContent>
+                        <ItemTitle>
+                          #{entry.rank} · {entry.account_label || entry.account_id} ·{" "}
+                          {entry.model_group || entry.window_id}
+                        </ItemTitle>
+                        <ItemDescription>
+                          {formatPct(entry.forfeitable_percent)} unused · resets{" "}
+                          {formatCountdown(entry.resets_at, entry.seconds_to_reset)}
+                          {entry.reset_kind && ` · ${entry.reset_kind} reset`}
+                          {entry.urgency_score != null && ` · score ${entry.urgency_score}`}
+                          {entry.gateway_models?.length ? ` · Route to ${entry.gateway_models.join(", ")}` : ""}
+                        </ItemDescription>
+                      </ItemContent>
+                    </Item>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="type-label text-muted-foreground">No expiring capacity reported.</p>
+            )}
+          </section>
+          <section aria-label="Upcoming window resets">
+            <SectionLabel>Upcoming window resets</SectionLabel>
+            {(data.next_resets ?? []).length ? (
+              <ol>
+                {data.next_resets.map((entry, index) => (
+                  <li key={`${entry.account_id}:${entry.window_id}:${index}`}>
+                    <Item size="dense">
+                      <ItemContent>
+                        <ItemTitle>
+                          {entry.account_label || entry.account_id} · {entry.model || entry.group || entry.window_id}
+                        </ItemTitle>
+                        <ItemDescription>
+                          {formatLocalTimestamp(entry.resets_at)} ·{" "}
+                          {formatCountdown(entry.resets_at, entry.seconds_to_reset)}
+                          {entry.partial_reset && " · Partial reset"}
+                          {entry.parent_blocked && " · Parent window blocked"}
+                          {entry.remaining != null &&
+                            ` · ${formatValueWithUnit(entry.remaining, entry.unit)} remaining`}
+                        </ItemDescription>
+                      </ItemContent>
+                    </Item>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="type-label text-muted-foreground">No upcoming resets reported.</p>
+            )}
+          </section>
+        </>
+      )}
+      {/* Floating right-hand Details OverlayPanel (G15) */}
+      <OverlayPanel open={!inlineDetails && Boolean(selected)} onOpenChange={(open) => !open && setSelectedId(null)}>
+        {!inlineDetails && selected && (
+          <OverlayPanelContent side="right" width="md">
+            <OverlayPanelHeader>
+              <OverlayPanelTitle>
+                <span className="inline-flex items-center gap-2">
+                  <span>{selected.acc.label}</span>
+                  <Badge size="xs" tone={selected.info.statusTone} variant="outline">
+                    {selected.info.statusLabel}
                   </Badge>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
+                </span>
+              </OverlayPanelTitle>
+              <div className="type-label text-muted-foreground">
+                {accountKindLabel(selected.acc.kind)} · <Identifier>{selected.acc.id}</Identifier>
+                {selected.acc.plan ? ` · ${selected.acc.plan}` : ""}
+              </div>
+            </OverlayPanelHeader>
 
-      {/* ==================== FILTER BAR (OPS ACTIVITY PATTERN) ==================== */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-card/60 px-3.5 py-2.5 type-chrome">
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={kindFilter} onValueChange={(v) => setKindFilter(String(v))}>
-            <SelectTrigger size="sm" aria-label="Account kind" className="min-w-38">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All kinds ({data.accounts.length})</SelectItem>
-              <SelectItem value="subscription">Subscriptions</SelectItem>
-              <SelectItem value="credit">Credits &amp; Prepaid</SelectItem>
-              <SelectItem value="api">API &amp; Spend-Only</SelectItem>
-            </SelectContent>
-          </Select>
+            <OverlayPanelBody>{detailBody}</OverlayPanelBody>
 
-          <Select value={providerFilter} onValueChange={(v) => setProviderFilter(String(v))}>
-            <SelectTrigger size="sm" aria-label="Provider" className="min-w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All providers</SelectItem>
-              {providers.map((p) => (
-                <SelectItem key={p} value={p}>
-                  {p}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={healthFilter} onValueChange={(v) => setHealthFilter(String(v))}>
-            <SelectTrigger size="sm" aria-label="Health" className="min-w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All health states</SelectItem>
-              <SelectItem value="ok">Live · OK</SelectItem>
-              <SelectItem value="spend_only">Spend Only</SelectItem>
-              <SelectItem value="stale">Stale</SelectItem>
-              <SelectItem value="error">Error</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter accounts, providers, or model windows…"
-            className="w-64"
-            controlSize="xs"
-          />
-          {(kindFilter !== "all" || providerFilter !== "all" || healthFilter !== "all" || search) && (
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => {
-                setKindFilter("all")
-                setProviderFilter("all")
-                setHealthFilter("all")
-                setSearch("")
-              }}
-            >
-              Reset
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* ==================== SECTION 1: SUBSCRIPTIONS ==================== */}
-      {subscriptions.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
-            <div className="flex items-center gap-2">
-              <Icon name="layers" size={14} className="text-primary" />
-              <SectionLabel>Subscriptions ({subscriptions.length})</SectionLabel>
-            </div>
-            <span className="type-label text-muted-foreground">
-              Per-model quota windows, reset countdowns, and parent-blocked shading
-            </span>
-          </div>
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-            {subscriptions.map((acct) => (
-              <AccountCard key={acct.id} account={acct} onInspectSource={onInspectSource} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* ==================== SECTION 2: BALANCE, CREDIT & METERED API ACCOUNTS ==================== */}
-      {balancesAndCredits.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
-            <div className="flex items-center gap-2">
-              <Icon name="wallet" size={14} className="text-chart-2" />
-              <SectionLabel>Balances, Credits &amp; Prepaid API Accounts ({balancesAndCredits.length})</SectionLabel>
-            </div>
-            <span className="type-label text-muted-foreground">Remaining balances, credits, and runway estimates</span>
-          </div>
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-            {balancesAndCredits.map((acct) => (
-              <AccountCard key={acct.id} account={acct} onInspectSource={onInspectSource} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* ==================== SECTION 3: SPEND-ONLY GATEWAY ACCOUNTS ==================== */}
-      {spendOnlyAccounts.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
-            <div className="flex items-center gap-2">
-              <Icon name="activity" size={14} className="text-success" />
-              <SectionLabel>Spend-Only Gateway Accounts ({spendOnlyAccounts.length})</SectionLabel>
-            </div>
-            <span className="type-label text-muted-foreground">
-              Gateway-metered spend separated by cost_kind (no quota collector)
-            </span>
-          </div>
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-            {spendOnlyAccounts.map((acct) => (
-              <AccountCard key={acct.id} account={acct} onInspectSource={onInspectSource} />
-            ))}
-          </div>
-        </section>
-      )}
+            <OverlayPanelFooter>{detailActions}</OverlayPanelFooter>
+          </OverlayPanelContent>
+        )}
+      </OverlayPanel>
     </div>
   )
 }

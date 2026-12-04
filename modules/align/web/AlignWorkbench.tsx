@@ -795,6 +795,7 @@ export function AlignWorkbench({
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-x-hidden overscroll-x-none bg-background">
       <ViewHeader
+        compact
         title="Visual Alignment & Drop Pad"
         icon={<SparklesIcon />}
         actions={

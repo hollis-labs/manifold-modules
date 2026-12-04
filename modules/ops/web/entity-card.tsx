@@ -8,7 +8,7 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
   if (kind === "ops.agent") {
     const awake = entity.status === "awake" || entity.status === "working" || entity.status === "active"
     return (
-      <div className="flex flex-col gap-2.5 rounded-md border border-border/80 bg-card/70 p-3">
+      <div className="flex min-w-0 flex-col gap-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-primary/30 bg-primary/10 text-primary">
@@ -37,7 +37,7 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
         </div>
 
         {(entity.summary || entity.latest_activity) && (
-          <p className="line-clamp-2 rounded-sm border-l-2 border-primary/50 bg-muted/35 px-2 py-1 text-xs text-foreground/90">
+          <p className="line-clamp-2 type-body text-muted-foreground">
             <CiteText text={entity.latest_activity || entity.summary || ""} />
           </p>
         )}
@@ -65,7 +65,7 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
     const mem = entity.telemetry?.mem_pct ?? 54
     const disk = entity.telemetry?.disk_pct ?? 39
     return (
-      <div className="flex flex-col gap-2.5 rounded-md border border-border/80 bg-card/70 p-3">
+      <div className="flex min-w-0 flex-col gap-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-primary/30 bg-primary/10 text-primary">
@@ -136,7 +136,7 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
   const pct = Math.min(100, Math.round((doneUnits / totalUnits) * 100))
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-md border border-border/80 bg-card/75 p-3 shadow-2xs">
+    <div className="flex min-w-0 flex-col gap-2.5">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-start gap-2">
           <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-sm border border-primary/30 bg-primary/10 text-primary">

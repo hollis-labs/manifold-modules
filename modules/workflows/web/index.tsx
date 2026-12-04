@@ -3,9 +3,11 @@ import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { FootLine } from "@/components/ui/foot-line"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { ViewHeader } from "@/components/ui/view-header"
 import { Workflows as WorkflowSamples } from "./samples"
 
 interface Brief {
@@ -109,124 +111,133 @@ function Workflows({ win, desk, api }: ViewProps) {
     }
   }
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-3">
-      <header className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="font-semibold">Workflow briefs</h2>
-          <p className="text-muted-foreground text-sm">Design how people, agents and systems work together.</p>
-        </div>
-        <Button variant="outline" disabled={busy} onClick={() => void select(blank)}>
-          New brief
-        </Button>
-      </header>
-      <nav aria-label="Workflow briefs" className="flex flex-wrap gap-2">
-        {briefs.map((b) => (
-          <Button
-            key={b.id}
-            variant={b.id === draft.id ? "secondary" : "outline"}
-            disabled={busy}
-            onClick={() => void select(b)}
-          >
-            {b.title} · {b.stage}
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <ViewHeader
+        compact
+        title="Workflow briefs"
+        summary={draft.title || undefined}
+        trailing={
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void select(blank)}>
+            New brief
           </Button>
-        ))}
-      </nav>
-      {!briefs.length && (
-        <Empty>
-          <EmptyHeader>
-            <EmptyDescription>Start with an outcome, then describe each actor's part.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )}
-      {error && (
-        <p role="alert" className="text-destructive text-sm">
-          {error}
-        </p>
-      )}
-      {stale && (
-        <div className="flex items-center gap-2">
-          <p role="status" className="text-warning text-sm">
-            This brief changed elsewhere. Reload before saving.
+        }
+      />
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
+        <nav aria-label="Workflow briefs" className="flex flex-wrap gap-2">
+          {briefs.map((b) => (
+            <Button
+              key={b.id}
+              variant={b.id === draft.id ? "secondary" : "outline"}
+              disabled={busy}
+              onClick={() => void select(b)}
+            >
+              {b.title} · {b.stage}
+            </Button>
+          ))}
+        </nav>
+        {!briefs.length && (
+          <Empty>
+            <EmptyHeader>
+              <EmptyDescription>Start with an outcome, then describe each actor's part.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+        {error && (
+          <p role="alert" className="text-destructive type-body">
+            {error}
           </p>
-          <Button variant="outline" onClick={() => latest && void select(latest)}>
-            Reload
-          </Button>
+        )}
+        {stale && (
+          <div className="flex items-center gap-2">
+            <p role="status" className="text-warning type-body">
+              This brief changed elsewhere. Reload before saving.
+            </p>
+            <Button variant="outline" onClick={() => latest && void select(latest)}>
+              Reload
+            </Button>
+          </div>
+        )}
+        <div className="flex items-center gap-2">
+          <Badge variant="outline">{dirty ? "Unsaved draft" : draft.stage}</Badge>
+          {draft.id && <span className="text-muted-foreground type-label">Revision {draft.revision}</span>}
         </div>
-      )}
-      <div className="flex items-center gap-2">
-        <Badge variant="outline">{dirty ? "Unsaved draft" : draft.stage}</Badge>
-        {draft.id && <span className="text-muted-foreground text-xs">Revision {draft.revision}</span>}
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={`${win.id}-title`}>Title</Label>
-        <Input
-          id={`${win.id}-title`}
-          value={draft.title}
-          disabled={busy}
-          onChange={(e) => edit("title", e.target.value)}
-        />
-      </div>
-      {fields.map(([key, label, hint]) => (
-        <div key={key} className="flex flex-col gap-2">
-          <Label htmlFor={`${win.id}-${key}`}>{label}</Label>
-          <Textarea
-            id={`${win.id}-${key}`}
-            rows={3}
-            placeholder={hint}
-            value={draft[key]}
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={`${win.id}-title`}>Title</Label>
+          <Input
+            id={`${win.id}-title`}
+            value={draft.title}
             disabled={busy}
-            onChange={(e) => edit(key, e.target.value)}
+            onChange={(e) => edit("title", e.target.value)}
           />
         </div>
-      ))}
-      <footer className="flex flex-wrap gap-2">
-        <Button
-          disabled={busy || stale || !draft.title.trim() || !draft.outcome.trim()}
-          onClick={() => void save("draft")}
-        >
-          Save draft
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy || stale || dirty || !draft.id || draft.stage !== "draft"}
-          onClick={() => void save("review")}
-        >
-          Request review
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy || stale || dirty || draft.stage !== "review"}
-          onClick={() => void save("ready")}
-        >
-          Mark ready
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy || stale || dirty || !draft.id || draft.stage === "draft"}
-          onClick={() => void prepare()}
-        >
-          Prepare design handoff
-        </Button>
-      </footer>
-      {reviewText && !stale && (
-        <section className="flex flex-col gap-2">
-          <p className="text-muted-foreground text-sm">
-            Prepared for review. Nothing has been sent. Copy this brief into a Design request when ready.
-          </p>
-          <Textarea aria-label="Design handoff" rows={12} readOnly value={reviewText} />
+        {fields.map(([key, label, hint]) => (
+          <div key={key} className="flex flex-col gap-2">
+            <Label htmlFor={`${win.id}-${key}`}>{label}</Label>
+            <Textarea
+              id={`${win.id}-${key}`}
+              rows={3}
+              placeholder={hint}
+              value={draft[key]}
+              disabled={busy}
+              onChange={(e) => edit(key, e.target.value)}
+            />
+          </div>
+        ))}
+        {reviewText && !stale && (
+          <section className="flex flex-col gap-2">
+            <p className="text-muted-foreground type-body">
+              Prepared for review. Nothing has been sent. Copy this brief into a Design request when ready.
+            </p>
+            <Textarea aria-label="Design handoff" rows={12} readOnly value={reviewText} />
+            <Button
+              variant="outline"
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(reviewText)
+                  .then(() => setCopied(true))
+                  .catch((e: Error) => setError(e.message))
+              }
+            >
+              {copied ? "Copied" : "Copy handoff"}
+            </Button>
+          </section>
+        )}
+      </div>
+      <FootLine variant="action-bar">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
-            variant="outline"
-            onClick={() =>
-              void navigator.clipboard
-                .writeText(reviewText)
-                .then(() => setCopied(true))
-                .catch((e: Error) => setError(e.message))
-            }
+            size="sm"
+            disabled={busy || stale || !draft.title.trim() || !draft.outcome.trim()}
+            onClick={() => void save("draft")}
           >
-            {copied ? "Copied" : "Copy handoff"}
+            Save draft
           </Button>
-        </section>
-      )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || stale || dirty || !draft.id || draft.stage !== "draft"}
+            onClick={() => void save("review")}
+          >
+            Request review
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || stale || dirty || draft.stage !== "review"}
+            onClick={() => void save("ready")}
+          >
+            Mark ready
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || stale || dirty || !draft.id || draft.stage === "draft"}
+            onClick={() => void prepare()}
+          >
+            Prepare design handoff
+          </Button>
+        </div>
+      </FootLine>
     </div>
   )
 }

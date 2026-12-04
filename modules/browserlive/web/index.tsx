@@ -3,6 +3,7 @@ import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useId, use
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ViewHeader } from "@/components/ui/view-header"
 
 type Viewport = { width: number; height: number }
 type Point = { x: number; y: number }
@@ -187,16 +188,20 @@ function LiveSession({ path, disconnect }: { path: string; disconnect: () => voi
   }, [controlled])
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <span role="status">{status}</span>
-        <Button ref={controlButton} onClick={() => void toggleControl()} disabled={!viewport || !frame || pending}>
+    <div className="flex h-full min-h-0 flex-col">
+      <ViewHeader compact title="Live browser" summary={<span role="status">{status}</span>}>
+        <Button
+          size="sm"
+          ref={controlButton}
+          onClick={() => void toggleControl()}
+          disabled={!viewport || !frame || pending}
+        >
           {controlled ? "Release control" : "Take control"}
         </Button>
-        <Button variant="outline" onClick={disconnect}>
+        <Button size="sm" variant="outline" onClick={disconnect}>
           Disconnect
         </Button>
-      </div>
+      </ViewHeader>
       {frame && viewport && (
         <div className="min-h-0 flex-1 overflow-auto">
           {/* The image itself is the remote viewport's keyboard and pointer target. */}
@@ -247,7 +252,7 @@ function LiveSession({ path, disconnect }: { path: string; disconnect: () => voi
       )}
       {controlled && (
         <form
-          className="flex items-center gap-2"
+          className="mt-auto flex items-center gap-2 border-t border-border p-2"
           onSubmit={(event) => {
             event.preventDefault()
             if (text) send({ type: "text", text })
@@ -279,47 +284,50 @@ function LiveBrowser() {
 
   if (path) return <LiveSession path={path} disconnect={() => setPath("")} />
   return (
-    <form
-      className="flex max-w-lg flex-col items-start gap-3 p-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (valid) setPath(`${route}${agent}/${task}/${session}`)
-      }}
-    >
-      <div className="grid w-full gap-1">
-        <Label htmlFor={`${fieldID}-agent`}>Agent</Label>
-        <Input
-          id={`${fieldID}-agent`}
-          value={agent}
-          maxLength={64}
-          onChange={(event) => setAgent(event.target.value.trim())}
-          required
-        />
-      </div>
-      <div className="grid w-full gap-1">
-        <Label htmlFor={`${fieldID}-task`}>Task</Label>
-        <Input
-          id={`${fieldID}-task`}
-          value={task}
-          maxLength={64}
-          onChange={(event) => setTask(event.target.value.trim())}
-          required
-        />
-      </div>
-      <div className="grid w-full gap-1">
-        <Label htmlFor={`${fieldID}-session`}>Session ID</Label>
-        <Input
-          id={`${fieldID}-session`}
-          value={session}
-          maxLength={36}
-          onChange={(event) => setSession(event.target.value.trim())}
-          required
-        />
-      </div>
-      <Button type="submit" disabled={!valid}>
-        Connect to live browser
-      </Button>
-    </form>
+    <div className="flex h-full min-h-0 flex-col">
+      <ViewHeader compact title="Live browser" />
+      <form
+        className="flex w-full max-w-lg flex-col overflow-y-auto items-start gap-3 p-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (valid) setPath(`${route}${agent}/${task}/${session}`)
+        }}
+      >
+        <div className="grid w-full gap-1">
+          <Label htmlFor={`${fieldID}-agent`}>Agent</Label>
+          <Input
+            id={`${fieldID}-agent`}
+            value={agent}
+            maxLength={64}
+            onChange={(event) => setAgent(event.target.value.trim())}
+            required
+          />
+        </div>
+        <div className="grid w-full gap-1">
+          <Label htmlFor={`${fieldID}-task`}>Task</Label>
+          <Input
+            id={`${fieldID}-task`}
+            value={task}
+            maxLength={64}
+            onChange={(event) => setTask(event.target.value.trim())}
+            required
+          />
+        </div>
+        <div className="grid w-full gap-1">
+          <Label htmlFor={`${fieldID}-session`}>Session ID</Label>
+          <Input
+            id={`${fieldID}-session`}
+            value={session}
+            maxLength={36}
+            onChange={(event) => setSession(event.target.value.trim())}
+            required
+          />
+        </div>
+        <Button type="submit" disabled={!valid}>
+          Connect to live browser
+        </Button>
+      </form>
+    </div>
   )
 }
 

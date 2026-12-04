@@ -350,14 +350,13 @@ export function ScopePicker({
         render={
           <Button
             variant="ghost"
-            size="xs"
-            className="min-w-0 flex-1 justify-start"
+            size="sm"
+            className="min-w-0 shrink justify-start"
             data-scope-picker
             title={host ? `Seats on ${host}` : undefined}
           >
-            <Icon name="users-round" />
             <span className="truncate">{scopeName(scope, agencies)}</span>
-            <Icon name="chevron-down" className="ml-auto" />
+            <Icon name="chevron-down" size={12} className="shrink-0 text-muted-foreground" />
           </Button>
         }
       />
@@ -448,7 +447,7 @@ export function KindFilter({
                   size="icon-xs"
                   aria-label={off ? `Kinds shown: ${KINDS.length - off} of ${KINDS.length}` : "Kinds shown: all"}
                 >
-                  <Icon name={off ? "list-filter-plus" : "list-filter"} />
+                  <Icon name={off ? "list-filter-plus" : "list-filter"} size={12} />
                 </Button>
               }
             />

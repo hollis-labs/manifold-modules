@@ -17,9 +17,11 @@ export const workstreamTemplate: CiteTemplate = (_ref, entity) => {
   const unitsField =
     findField(entity, "Units") ?? findField(entity, "Progress") ?? entity?.subtitle ?? entity?.description
   const frac = parseFraction(unitsField)
-  const stage = findField(entity, "Stage") ?? entity?.status?.label
+  const stage = findField(entity, "Stage")
   const owner = findField(entity, "Owner") ?? findField(entity, "Agent")
-  const lead = [stage, owner].filter(Boolean).join(" · ") || entity?.subtitle
+  const distinctStage =
+    stage && stage.trim().toLowerCase() !== entity?.status?.label?.trim().toLowerCase() ? stage : undefined
+  const lead = [distinctStage, owner].filter(Boolean).join(" · ") || entity?.subtitle
   return {
     lead,
     visual: frac

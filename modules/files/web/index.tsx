@@ -1,17 +1,14 @@
-/**
- * Files' window: a browser over the owner's places. The place and folder live in the
- * window's args, so they survive a reload and a saved layout, and the agent can take the
- * window somewhere by setting them.
- */
 import {
+  attachAgentContext,
   Icon,
   type ModuleAPI,
   type ModuleWeb,
   useEvent,
   useSetting,
+  useSidebarState,
   type ViewProps,
 } from "@hollis-labs/surface-page/sdk"
-import { type ComponentProps, type FormEvent, useCallback, useEffect, useRef, useState } from "react"
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -21,32 +18,45 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { CardWell } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { FootLine, FootLineActions, FootLineCounts } from "@/components/ui/foot-line"
+import { IconButton } from "@/components/ui/icon-button"
+import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
+import { Item, ItemActions } from "@/components/ui/item"
+import { Kbd } from "@/components/ui/kbd"
 import { Markdown } from "@/components/ui/markdown"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { MessageNotice } from "@/components/ui/message"
+import { Sidebar, SidebarBody, SidebarLayout, SidebarPeekHeader } from "@/components/ui/sidebar"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ViewHeader } from "@/components/ui/view-header"
 
 interface Place {
   id: string
   name: string
-  /** The folder; for a remote place, the folder on its host as configured. */
   path: string
-  /** A remote place's ssh host. Remote places come from the files.remotes setting. */
   host?: string
   remote?: boolean
 }
 
 interface Entry {
   name: string
-  /** Relative to the place. */
   path: string
   dir: boolean
   size: number
   modified: string
   symlink?: boolean
-  /** Looks like a credential: listed, and nothing else. */
   locked?: boolean
 }
 
@@ -63,8 +73,11 @@ interface TextPart {
 }
 
 type Naming = { kind: "folder" } | { kind: "rename"; entry: Entry } | null
+type SortKey = "name" | "size" | "modified"
+type SortDir = "asc" | "desc"
 
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i
+const CODE = /\.(ts|tsx|js|jsx|mjs|go|rs|py|json|yaml|yml|toml|css|html|sh|sql)$/i
 const NOTE = /\.(md|txt)$/i
 
 const at = (place: string, path: string) => `place=${encodeURIComponent(place)}&path=${encodeURIComponent(path)}`
@@ -82,31 +95,30 @@ function formatSize(n: number) {
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[u]}`
 }
 
-function formatTime(iso: string) {
+function formatDateTime(iso: string) {
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+  if (Number.isNaN(d.getTime())) return ""
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+}
+
+function fileKindLabel(name: string): string {
+  if (/\.md$/i.test(name)) return "Markdown"
+  if (IMAGE.test(name)) return "Image"
+  if (CODE.test(name)) return "Code"
+  if (/\.csv$/i.test(name)) return "CSV"
+  if (/\.txt$/i.test(name)) return "Text"
+  const dot = name.lastIndexOf(".")
+  return dot > 0 ? name.slice(dot + 1).toUpperCase() : "File"
 }
 
 function iconOf(e: Entry) {
   if (e.locked) return "lock"
   if (e.dir) return "folder"
   if (IMAGE.test(e.name)) return "image"
+  if (CODE.test(e.name)) return "file-code"
   return NOTE.test(e.name) ? "file-text" : "file"
 }
 
-/** A lone icon in a toolbar or a row, with what it does shown on hover. */
-function IconButton({ label, children, ...props }: { label: string } & ComponentProps<typeof Button>) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={label} {...props} />}>
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-/** A one-line name box: Enter keeps the name, Escape or leaving the box gives up. */
 function NameBox({
   initial,
   onDone,
@@ -129,9 +141,10 @@ function NameBox({
     else onDone(n)
   }
   return (
-    <form className="flex min-w-0 flex-1" onSubmit={submit}>
+    <form className="flex min-w-0 flex-1" onSubmit={submit} onClick={(e) => e.stopPropagation()}>
       <Input
         ref={box}
+        controlSize="xs"
         className="flex-1"
         value={name}
         aria-label="Name"
@@ -145,7 +158,6 @@ function NameBox({
   )
 }
 
-/** The form that adds a place: a name and the full path of a folder on this machine. */
 function AddPlace({ onAdd, onCancel }: { onAdd: (name: string, path: string) => void; onCancel: () => void }) {
   const [name, setName] = useState("")
   const [path, setPath] = useState("")
@@ -154,8 +166,9 @@ function AddPlace({ onAdd, onCancel }: { onAdd: (name: string, path: string) => 
     if (path.trim()) onAdd(name.trim(), path.trim())
   }
   return (
-    <form className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-2.5 py-2" onSubmit={submit}>
+    <form className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2" onSubmit={submit}>
       <Input
+        controlSize="xs"
         className="w-32"
         placeholder="Name"
         value={name}
@@ -163,35 +176,34 @@ function AddPlace({ onAdd, onCancel }: { onAdd: (name: string, path: string) => 
         onChange={(e) => setName(e.target.value)}
       />
       <Input
-        className="min-w-40 flex-1"
+        controlSize="xs"
+        className="min-w-44 flex-1"
         placeholder="Folder, like ~/Documents"
         value={path}
         aria-label="Folder path"
         onChange={(e) => setPath(e.target.value)}
       />
-      <Button type="submit" disabled={!path.trim()}>
+      <Button type="submit" size="xs" disabled={!path.trim()}>
         Add place
       </Button>
-      <Button type="button" variant="outline" onClick={onCancel}>
+      <Button type="button" size="xs" variant="outline" onClick={onCancel}>
         Cancel
       </Button>
-      <p className="basis-full text-xs text-muted-foreground">
+      <p className="basis-full type-label text-muted-foreground">
         A folder on another host is added in the Files setting "Remote folders", and reached over ssh.
       </p>
     </form>
   )
 }
 
-/** What the selected file holds: an image through the raw route, or the start of its text. */
 function Preview({ api, place, entry, limitKb }: { api: ModuleAPI; place: string; entry: Entry; limitKb: number }) {
   const [part, setPart] = useState<TextPart | null>(null)
   const [error, setError] = useState("")
   const image = IMAGE.test(entry.name)
   const stamp = `${entry.modified}:${entry.size}`
 
-  // Read again when the file changes: its listing entry carries a new time or size.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: stamp is the reload trigger
   useEffect(() => {
+    void stamp
     setPart(null)
     setError("")
     if (image) return
@@ -207,46 +219,40 @@ function Preview({ api, place, entry, limitKb }: { api: ModuleAPI; place: string
 
   if (image) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3">
+      <CardWell className="flex items-center justify-center p-3">
         <img
-          className="max-h-full max-w-full object-contain"
+          className="max-h-72 max-w-full rounded-sm object-contain"
           src={api.url(`raw?${at(place, entry.path)}&v=${encodeURIComponent(stamp)}`)}
           alt={entry.name}
         />
-      </div>
+      </CardWell>
     )
   }
   if (error) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyDescription>No text preview: {error}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
+    return <p className="type-label text-muted-foreground">No text preview: {error}</p>
   }
-  if (!part) return <p className="min-h-0 flex-1 p-3 text-muted-foreground">Reading…</p>
-  const about = "border-b border-border bg-card px-3 py-2 text-xs text-muted-foreground"
+  if (!part) return <p className="type-label text-muted-foreground">Reading…</p>
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
-      {part.truncated && (
-        <p className={about}>
-          Showing the first {formatSize(Math.min(limitKb * 1024, part.size))} of {formatSize(part.size)}. The preview
-          limit is a Files setting.
-        </p>
-      )}
+    <div className="flex flex-col gap-2">
       {part.text ? (
         /\.md$/i.test(entry.name) ? (
-          <div className="p-3">
+          <div className="min-w-0">
             <Markdown>{part.text}</Markdown>
           </div>
         ) : (
-          <pre className="m-0 p-3 font-mono text-xs leading-normal wrap-anywhere whitespace-pre-wrap tab-4">
-            {part.text}
-          </pre>
+          <CardWell>
+            <pre className="type-identifier m-0 max-h-96 overflow-auto type-label leading-relaxed wrap-anywhere whitespace-pre-wrap">
+              {part.text}
+            </pre>
+          </CardWell>
         )
       ) : (
-        <p className={about}>This file is empty.</p>
+        <p className="type-label text-muted-foreground">This file is empty.</p>
+      )}
+      {part.truncated && (
+        <p className="border-t border-border pt-2 type-label text-muted-foreground tabular-nums">
+          Showing the first {formatSize(Math.min(limitKb * 1024, part.size))} of {formatSize(part.size)}.
+        </p>
       )}
     </div>
   )
@@ -260,14 +266,39 @@ function Files({ win, desk, api }: ViewProps) {
   const limitKb = useSetting<number>("files.preview_limit_kb") ?? 256
 
   const [places, setPlaces] = useState<Place[] | null>(null)
+  const [history, setHistory] = useState<{ place: string; path: string }[]>([])
+  const [forward, setForward] = useState<{ place: string; path: string }[]>([])
+  const [listingFor, setListingFor] = useState("")
+  const location = at(place, path)
   const [entries, setEntries] = useState<Entry[]>([])
   const [error, setError] = useState("")
   const [note, setNote] = useState("")
   const [filter, setFilter] = useState("")
-  const [selected, setSelected] = useState(select)
+  const [selected, setSelected] = useState<string[]>(select ? [select] : [])
+  const anchor = useRef(select)
   const [naming, setNaming] = useState<Naming>(null)
   const [adding, setAdding] = useState(false)
+  const [sortKey, setSortKey] = useState<SortKey>("modified")
+  const [sortDir, setSortDir] = useState<SortDir>("desc")
+  const [copiedPath, setCopiedPath] = useState(false)
+
+  const peekSidebar = useSidebarState("files.peek", { open: true, sizePx: 360 })
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const filterInputRef = useRef<HTMLInputElement | null>(null)
+  const [windowWidth, setWindowWidth] = useState(1280)
   const request = useRef(0)
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const measure = () => setWindowWidth(el.clientWidth || 1280)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const isNarrow = windowWidth <= 760
 
   const fail = (e: Error) => setError(e.message)
 
@@ -281,69 +312,97 @@ function Files({ win, desk, api }: ViewProps) {
 
   const loadList = useCallback(() => {
     if (!place) return
-    // Only the newest request may answer: a slow folder must not replace the one opened after it.
     const mine = ++request.current
     api
       .get<Listing>(`list?${at(place, path)}`)
       .then((l) => {
         if (mine !== request.current) return
+        setListingFor(at(place, path))
         setEntries(l.entries)
         setError("")
       })
       .catch((e: Error) => {
         if (mine !== request.current) return
+        setListingFor(at(place, path))
         setEntries([])
         setError(e.message)
       })
   }, [api, place, path])
   useEffect(loadList, [loadList])
 
-  // The agent, a command or another window changed something on disk, or a place.
   useEvent("files.changed", () => {
     loadPlaces()
     loadList()
   })
 
-  const go = useCallback(
+  const navigate = useCallback(
     (toPlace: string, toPath: string) => {
-      setSelected("")
+      setSelected([])
       setFilter("")
       setNaming(null)
       setNote("")
-      void desk.setArgs(win.id, { place: toPlace, path: toPath })
+      void desk.setArgs(win.id, { place: toPlace, path: toPath }).catch(fail)
     },
     [desk, win.id],
   )
 
-  // A window with no place yet, or with one that was removed, starts at the first place.
+  const go = (toPlace: string, toPath: string) => {
+    if (toPlace === place && toPath === path) return
+    setHistory((previous) => [...previous, { place, path }])
+    setForward([])
+    navigate(toPlace, toPath)
+  }
+
   useEffect(() => {
     if (!places || places.length === 0) return
-    if (!places.some((p) => p.id === place)) go(places[0].id, "")
-  }, [places, place, go])
+    if (!places.some((p) => p.id === place)) navigate(places[0].id, "")
+  }, [places, place, navigate])
 
-  // The agent opened a file here: its folder is in the args, with the file to select.
   useEffect(() => {
-    if (select) setSelected(select)
+    if (select) {
+      setSelected([select])
+      anchor.current = select
+    }
   }, [select])
 
   const here = places?.find((p) => p.id === place)
   const placeName = here?.name
   const remote = here?.remote === true
-  const title = path ? path.slice(path.lastIndexOf("/") + 1) : (placeName ?? "Files")
+  const folderName = path ? path.slice(path.lastIndexOf("/") + 1) : (placeName ?? "Files")
   useEffect(() => {
-    void desk.setTitle(win.id, title)
-  }, [desk, win.id, title])
+    void desk.setTitle(win.id, folderName)
+  }, [desk, win.id, folderName])
 
-  const current = entries.find((e) => e.path === selected && !e.dir && !e.locked)
+  const picked = listingFor !== location ? [] : entries.filter((e) => selected.includes(e.path) && !e.locked)
+  const current = picked.length === 1 ? picked[0] : undefined
   const selection = current?.path
 
-  // What this window is showing, for the agent and the context slots.
   useEffect(() => {
     if (place) desk.report(win.id, { kind: "folder", ref: `files:${place}:${path}`, selection })
   }, [desk, win.id, place, path, selection])
 
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"))
+    else {
+      setSortKey(key)
+      setSortDir(key === "name" ? "asc" : "desc")
+    }
+  }
+
   const needle = filter.trim().toLowerCase()
-  const shown = needle ? entries.filter((e) => e.name.toLowerCase().includes(needle)) : entries
+  const shown = useMemo(() => {
+    const filtered = needle ? entries.filter((e) => e.name.toLowerCase().includes(needle)) : entries
+    const mult = sortDir === "asc" ? 1 : -1
+    return [...filtered].sort((a, b) => {
+      if (a.dir !== b.dir) return a.dir ? -1 : 1
+      if (sortKey === "size") return (a.size - b.size) * mult
+      if (sortKey === "modified") return a.modified.localeCompare(b.modified) * mult
+      return a.name.localeCompare(b.name) * mult
+    })
+  }, [entries, needle, sortKey, sortDir])
+
+  const folderCount = useMemo(() => entries.filter((e) => e.dir).length, [entries])
+  const totalBytes = useMemo(() => entries.reduce((sum, e) => sum + (e.dir ? 0 : e.size), 0), [entries])
 
   const makeFolder = (name: string) => {
     setNaming(null)
@@ -355,7 +414,7 @@ function Files({ win, desk, api }: ViewProps) {
     api
       .post("move", { place, from: entry.path, to })
       .then(() => {
-        if (selected === entry.path) setSelected(to)
+        setSelected((paths) => paths.map((p) => (p === entry.path ? to : p)))
       })
       .catch(fail)
   }
@@ -379,7 +438,6 @@ function Files({ win, desk, api }: ViewProps) {
       args: sel ? { place, path: folder, select: sel } : { place, path: folder },
     })
   }
-
   const openInNotes = (entry: Entry) => {
     setNote("")
     desk
@@ -405,279 +463,770 @@ function Files({ win, desk, api }: ViewProps) {
   }
 
   const crumbs = path ? path.split("/") : []
+  const parentPath = crumbs.length > 1 ? crumbs.slice(0, -1).join("/") : ""
 
-  // The size and the time give way when the list is narrow: it is its own container.
-  const sizeCell = "hidden py-1 font-mono text-[11.5px] text-right text-muted-foreground @sm/list:table-cell"
-  const timeCell = "hidden truncate py-1 font-mono text-[11.5px] text-muted-foreground @xl/list:table-cell"
-  const iconColorFor = (e: Entry) => {
-    if (e.locked) return "text-warning"
-    if (e.dir) return "text-primary"
-    if (IMAGE.test(e.name)) return "text-chart-3"
-    return NOTE.test(e.name) ? "text-chart-2" : "text-muted-foreground"
+  const fullPath = (entry: Entry) => (here?.path ? `${here.path.replace(/\/$/, "")}/${entry.path}` : entry.path)
+  const handToAgent = (items: Entry[]) => {
+    void attachAgentContext(
+      items.map((entry) => ({
+        ref: here?.host ? `${here.host}:${fullPath(entry)}` : fullPath(entry),
+        title: entry.name,
+      })),
+    ).catch(fail)
   }
-  const iconFor = (e: Entry) => <Icon name={iconOf(e)} className={`size-3.5 shrink-0 ${iconColorFor(e)}`} />
 
-  return (
-    <div className="@container/files flex h-full min-h-0 flex-col bg-background text-xs text-foreground">
-      <header className="flex flex-wrap items-center gap-1 border-b border-border bg-card/50 px-2 py-1">
-        <Select
-          items={(places ?? []).map((p) => ({ value: p.id, label: p.name }))}
-          value={place || null}
-          onValueChange={(v) => {
-            if (typeof v === "string" && v !== place) go(v, "")
-          }}
-        >
-          <SelectTrigger size="sm" className="h-6 max-w-36 min-w-24 text-xs" aria-label="Place">
-            <SelectValue placeholder="Place" />
-          </SelectTrigger>
-          <SelectContent alignItemWithTrigger={false} align="start">
-            {(places ?? []).map((p) => (
-              <SelectItem key={p.id} value={p.id} title={p.remote ? `${p.host}:${p.path}` : p.path}>
-                {p.remote && <Icon name="server" className="size-3.5 text-chart-2" />}
-                {p.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <IconButton label="Add a place" onClick={() => setAdding((a) => !a)}>
-          <Icon name="plus" />
-        </IconButton>
+  const copyFilePath = (entry: Entry) => {
+    const full = fullPath(entry)
+    void navigator.clipboard
+      ?.writeText(full)
+      .then(() => {
+        setCopiedPath(true)
+        setTimeout(() => setCopiedPath(false), 1500)
+      })
+      .catch(fail)
+  }
+
+  const renderPeekContent = (entry: Entry, inline: boolean) => {
+    const isMd = !entry.dir && /\.md$/i.test(entry.name) && !remote
+    const displayPath = fullPath(entry)
+    const pathMeta = (
+      <div className="flex min-w-0 w-full flex-col gap-0.5">
+        {!inline && (
+          <div className="type-label text-muted-foreground tabular-nums">
+            {!entry.dir && `${formatSize(entry.size)} · `}Modified {formatDateTime(entry.modified)}
+          </div>
+        )}
+        <div className="flex min-w-0 items-center gap-1.5 pt-0.5 type-label text-muted-foreground">
+          <span dir="rtl" title={displayPath} className="min-w-0 flex-1 truncate text-left">
+            <bdi dir="ltr">
+              <Identifier>{displayPath}</Identifier>
+            </bdi>
+          </span>
+          <IconButton
+            variant="chrome-icon"
+            size="icon-xs"
+            label={copiedPath ? "Copied path" : "Copy path"}
+            icon={<Icon name={copiedPath ? "check" : "copy"} size={12} />}
+            onClick={() => copyFilePath(entry)}
+          />
+        </div>
+      </div>
+    )
+    const actions = (
+      <div className="flex w-full flex-wrap items-center gap-1.5">
+        {entry.dir && (
+          <Button size="sm" onClick={() => go(place, entry.path)}>
+            Open folder
+          </Button>
+        )}
+        {isMd && (
+          <Button size="sm" onClick={() => openInNotes(entry)}>
+            Open in Notes
+          </Button>
+        )}
+        {!isMd && !entry.dir && (
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<a href={api.url(`raw?${at(place, entry.path)}&download=1`)} />}
+          >
+            <Icon name="download" size={13} />
+            Download
+          </Button>
+        )}
+        <Button variant="outline" size="sm" onClick={() => handToAgent([entry])}>
+          <Icon name="bot" size={13} />
+          Hand to agent
+        </Button>
         <IconButton
-          label={
-            remote ? "A remote place is removed in the Remote folders setting" : "Remove this place (its files stay)"
+          className="ml-auto"
+          variant="chrome-icon"
+          size="icon-sm"
+          label="Rename"
+          icon={<Icon name="pencil" size={13} />}
+          onClick={() => setNaming({ kind: "rename", entry })}
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <IconButton
+                variant="chrome-icon"
+                size="icon-sm"
+                label="More file actions"
+                icon={<Icon name="ellipsis" size={13} />}
+              />
+            }
+          />
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => openInNewWindow(entry)}>Open in new window</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => copyFilePath(entry)}>Copy full path</DropdownMenuItem>
+            {isMd && (
+              <DropdownMenuItem render={<a href={api.url(`raw?${at(place, entry.path)}&download=1`)} />}>
+                Download
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={() => void remove(entry)}>
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    )
+    const preview = !entry.dir && <Preview key={entry.path} api={api} place={place} entry={entry} limitKb={limitKb} />
+    const kind = entry.dir ? "Folder" : fileKindLabel(entry.name)
+
+    if (inline) {
+      return (
+        <div className="flex w-full min-w-0 flex-col gap-2 overflow-hidden pl-7" onClick={(e) => e.stopPropagation()}>
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="type-label type-eyebrow text-muted-foreground">{kind}</span>
+              <IconButton
+                variant="close"
+                size="icon-xs"
+                label="Close preview"
+                icon={<Icon name="x" size={12} />}
+                onClick={() => setSelected([])}
+              />
+            </div>
+            {pathMeta}
+          </div>
+          {actions}
+          {isMd ? <CardWell>{preview}</CardWell> : preview}
+        </div>
+      )
+    }
+
+    return (
+      <Sidebar surface="peek" label={`Preview of ${entry.name}`}>
+        <SidebarPeekHeader
+          eyebrow={<span className="type-eyebrow">{kind}</span>}
+          title={entry.name}
+          meta={
+            <>
+              {pathMeta}
+              {actions}
+            </>
           }
-          disabled={!place || remote}
-          onClick={() => void removePlace()}
-        >
-          <Icon name="minus" />
-        </IconButton>
-        <Breadcrumb
-          className="order-last min-w-0 basis-full px-1 font-mono text-xs @2xl/files:order-none @2xl/files:flex-1 @2xl/files:basis-0"
-          aria-label="Folder"
-        >
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              {crumbs.length === 0 ? (
-                <BreadcrumbPage>{placeName ?? place}</BreadcrumbPage>
+          actions={
+            <IconButton
+              variant="close"
+              size="icon-xs"
+              label="Close preview"
+              icon={<Icon name="x" size={12} />}
+              onClick={() => setSelected([])}
+            />
+          }
+        />
+        <SidebarBody inset="peek">{preview}</SidebarBody>
+      </Sidebar>
+    )
+  }
+
+  useEffect(() => {
+    if (!win.focused) return
+    const handle = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest("input,textarea,[contenteditable=true],[role=menu]"))
+      )
+        return
+      if (event.key === "/") {
+        event.preventDefault()
+        filterInputRef.current?.focus()
+      } else if (!isNarrow && event.altKey && (event.metaKey || event.ctrlKey) && event.code === "KeyB") {
+        event.preventDefault()
+        peekSidebar.toggle()
+      }
+    }
+    window.addEventListener("keydown", handle)
+    return () => window.removeEventListener("keydown", handle)
+  }, [win.focused, isNarrow, peekSidebar.toggle])
+
+  const toggleEntry = (entry: Entry) => {
+    anchor.current = entry.path
+    setSelected((paths) =>
+      paths.includes(entry.path) ? paths.filter((p) => p !== entry.path) : [...paths, entry.path],
+    )
+  }
+
+  const pickRange = (entry: Entry) => {
+    const start = shown.findIndex((e) => e.path === anchor.current)
+    const end = shown.indexOf(entry)
+    if (start < 0) {
+      anchor.current = entry.path
+      setSelected([entry.path])
+    } else {
+      setSelected(
+        shown
+          .slice(Math.min(start, end), Math.max(start, end) + 1)
+          .filter((e) => !e.locked)
+          .map((e) => e.path),
+      )
+    }
+  }
+
+  const multiPreview = (
+    <div className="flex min-w-0 flex-col gap-2">
+      <span className="type-title">{picked.length} items selected</span>
+      <ul className="flex min-w-0 flex-col gap-1">
+        {picked.map((e) => (
+          <li key={e.path} className="flex min-w-0 items-center gap-2">
+            <Icon name={iconOf(e)} size={14} />
+            <span className="wrap-anywhere type-chrome">{e.name}</span>
+          </li>
+        ))}
+      </ul>
+      <Button size="xs" variant="outline" className="self-start" onClick={() => setSelected([])}>
+        Clear selection
+      </Button>
+    </div>
+  )
+  const inlineAnchor =
+    shown.find((e) => e.path === anchor.current && selected.includes(e.path)) ??
+    shown.find((e) => selected.includes(e.path))
+
+  const listPane = (
+    <div className="@container/list flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {/* Sortable column headers (desktop, 08-files) */}
+      {!isNarrow && (
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_4.25rem_7rem] items-center gap-2 border-b border-border px-3 py-0.5 type-label text-muted-foreground">
+          <Button variant="ghost" size="xs" className="ml-6 justify-self-start" onClick={() => toggleSort("name")}>
+            <span>Name</span>
+            {sortKey === "name" && <Icon name={sortDir === "asc" ? "arrow-up" : "arrow-down"} size={11} />}
+          </Button>
+          <Button variant="ghost" size="xs" className="justify-self-end" onClick={() => toggleSort("size")}>
+            <span>Size</span>
+            {sortKey === "size" && <Icon name={sortDir === "asc" ? "arrow-up" : "arrow-down"} size={11} />}
+          </Button>
+          <Button variant="ghost" size="xs" className="justify-self-start" onClick={() => toggleSort("modified")}>
+            <span>Modified</span>
+            {sortKey === "modified" && <Icon name={sortDir === "asc" ? "arrow-up" : "arrow-down"} size={11} />}
+          </Button>
+        </div>
+      )}
+
+      {/* Scrollable file list */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1">
+        {naming?.kind === "folder" && (
+          <div className="flex items-center gap-2 px-2 py-1">
+            <Icon name="folder" size={14} className="shrink-0 text-muted-foreground" />
+            <NameBox initial="" onDone={makeFolder} onCancel={() => setNaming(null)} />
+          </div>
+        )}
+
+        {place && listingFor !== location ? (
+          <div role="status" aria-label="Loading files" aria-busy="true" className="flex flex-col gap-2 p-2">
+            {["w-2/3", "w-1/2", "w-3/4"].map((width) => (
+              <Skeleton key={width} className={`h-5 ${width}`} />
+            ))}
+          </div>
+        ) : shown.length === 0 && !error && naming?.kind !== "folder" ? (
+          <Empty className="py-12">
+            <EmptyHeader>
+              <EmptyTitle>{needle ? "No matches" : "Empty folder"}</EmptyTitle>
+              <EmptyDescription>
+                {needle ? `Nothing in ${folderName} matches "${filter}".` : "This folder has no files yet."}
+              </EmptyDescription>
+            </EmptyHeader>
+            {needle && (
+              <Button variant="outline" size="sm" onClick={() => setFilter("")}>
+                Clear filter
+              </Button>
+            )}
+          </Empty>
+        ) : (
+          <div className="flex flex-col gap-0.5">
+            {shown.map((e) => {
+              const renaming = naming?.kind === "rename" && naming.entry.path === e.path
+              const isSelected = selected.includes(e.path)
+              return (
+                <Item
+                  key={e.path}
+                  size="dense"
+                  selected={isSelected}
+                  aria-label={e.name}
+                  data-file-path={e.path}
+                  tabIndex={e.locked ? -1 : 0}
+                  draggable={!e.locked}
+                  onDragStart={(ev) => {
+                    if (e.locked) return
+                    const ref = `files:${place}:${e.path}`
+                    ev.dataTransfer.setData(
+                      "application/x-surface-cite",
+                      JSON.stringify({
+                        ref,
+                        title: e.name,
+                        kind: e.dir ? "folder" : "file",
+                        sub: `${placeName ?? place} · ${e.dir ? "Folder" : formatSize(e.size)}`,
+                      }),
+                    )
+                    ev.dataTransfer.setData("text/plain", ref)
+                    ev.dataTransfer.effectAllowed = "copy"
+                  }}
+                  onClick={(ev) => {
+                    if (e.locked || renaming) return
+                    if (ev.shiftKey) {
+                      pickRange(e)
+                    } else if (ev.metaKey || ev.ctrlKey) {
+                      toggleEntry(e)
+                    } else if (e.dir) {
+                      go(place, e.path)
+                    } else {
+                      anchor.current = e.path
+                      setSelected(isNarrow && isSelected && picked.length === 1 ? [] : [e.path])
+                    }
+                  }}
+                  onKeyDown={(ev) => {
+                    if (ev.target !== ev.currentTarget || e.locked || renaming) return
+                    if (ev.key === "F2") {
+                      ev.preventDefault()
+                      setNaming({ kind: "rename", entry: e })
+                    }
+                    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+                      ev.preventDefault()
+                      const available = shown.filter((file) => !file.locked)
+                      const target = available[available.indexOf(e) + (ev.key === "ArrowDown" ? 1 : -1)]
+                      if (target) {
+                        if (ev.shiftKey) pickRange(target)
+                        else {
+                          setSelected([target.path])
+                          anchor.current = target.path
+                        }
+                        requestAnimationFrame(() =>
+                          containerRef.current
+                            ?.querySelector<HTMLElement>(`[data-file-path="${CSS.escape(target.path)}"]`)
+                            ?.focus(),
+                        )
+                      }
+                    }
+                    if (ev.key === " ") {
+                      ev.preventDefault()
+                      toggleEntry(e)
+                    }
+                    if (ev.key === "Enter") {
+                      ev.preventDefault()
+                      if (e.dir) go(place, e.path)
+                      else {
+                        anchor.current = e.path
+                        setSelected([e.path])
+                      }
+                    }
+                  }}
+                  className={`group/row w-full min-w-0 flex-col items-stretch overflow-hidden ${e.locked ? "cursor-default opacity-60" : "cursor-pointer"}`}
+                >
+                  <div
+                    className={
+                      isNarrow
+                        ? "grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2"
+                        : "grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_4.25rem_7rem] items-center gap-x-2"
+                    }
+                  >
+                    <div className="grid size-5 place-items-center">
+                      <span
+                        className={
+                          picked.length > 1 && isSelected
+                            ? "hidden"
+                            : "group-focus-within/row:hidden [@media(hover:hover)]:group-hover/row:hidden"
+                        }
+                      >
+                        <Icon name={iconOf(e)} size={14} />
+                      </span>
+                      <span
+                        className={
+                          picked.length > 1 && isSelected
+                            ? "flex"
+                            : "hidden group-focus-within/row:flex [@media(hover:hover)]:group-hover/row:flex"
+                        }
+                        onClick={(ev) => ev.stopPropagation()}
+                      >
+                        <Checkbox
+                          aria-label={`Select ${e.name}`}
+                          disabled={e.locked}
+                          checked={isSelected}
+                          onCheckedChange={() => toggleEntry(e)}
+                        />
+                      </span>
+                    </div>
+                    <div className={isNarrow ? "min-w-0" : "flex min-w-0 items-center gap-2"}>
+                      {renaming ? (
+                        <NameBox initial={e.name} onDone={(n) => rename(e, n)} onCancel={() => setNaming(null)} />
+                      ) : (
+                        <span
+                          title={e.name}
+                          className={
+                            isNarrow && isSelected ? "block wrap-anywhere type-chrome" : "flex min-w-0 type-chrome"
+                          }
+                        >
+                          {isNarrow && isSelected ? (
+                            e.name
+                          ) : (
+                            <>
+                              <span className="truncate">{e.name.length > 34 ? e.name.slice(0, -12) : e.name}</span>
+                              {e.name.length > 34 && <span className="shrink-0">{e.name.slice(-12)}</span>}
+                            </>
+                          )}
+                        </span>
+                      )}
+                      {isNarrow && (
+                        <span className="block type-label text-muted-foreground tabular-nums">
+                          {e.locked ? "Locked · " : e.symlink ? "Link · " : ""}
+                          {formatDateTime(e.modified)}
+                        </span>
+                      )}
+                      {!isNarrow && (e.locked || e.symlink) && (
+                        <span className="type-label text-muted-foreground">{e.locked ? "Locked" : "Link"}</span>
+                      )}
+                    </div>
+                    <ItemActions
+                      reveal={isNarrow ? "always" : "hover"}
+                      className={isNarrow ? "order-last" : undefined}
+                      onClick={(ev) => ev.stopPropagation()}
+                    >
+                      {!isNarrow && !e.locked && (
+                        <IconButton
+                          variant="chrome-icon"
+                          size="icon-xs"
+                          label="Rename"
+                          icon={<Icon name="pencil" size={12} />}
+                          onClick={() => setNaming({ kind: "rename", entry: e })}
+                        />
+                      )}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <IconButton
+                              variant="chrome-icon"
+                              size={isNarrow ? "icon-sm" : "icon-xs"}
+                              label={`Actions for ${e.name}`}
+                              icon={<Icon name="ellipsis" size={14} />}
+                            />
+                          }
+                        />
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem disabled={e.locked} onClick={() => toggleEntry(e)}>
+                            {isSelected ? "Remove from selection" : "Add to selection"}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={e.locked} onClick={() => openInNewWindow(e)}>
+                            Open in new window
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={e.locked} onClick={() => handToAgent([e])}>
+                            Hand to agent
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={e.locked} onClick={() => copyFilePath(e)}>
+                            Copy full path
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={e.locked} onClick={() => setNaming({ kind: "rename", entry: e })}>
+                            Rename
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem variant="destructive" disabled={e.locked} onClick={() => void remove(e)}>
+                            Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </ItemActions>
+                    <span className="text-right type-label text-muted-foreground tabular-nums">
+                      {e.dir ? (isNarrow ? "" : "—") : formatSize(e.size)}
+                    </span>
+                    {!isNarrow && (
+                      <span className="type-label text-muted-foreground tabular-nums">
+                        {formatDateTime(e.modified)}
+                      </span>
+                    )}
+                  </div>
+                  {isNarrow && isSelected && current && renderPeekContent(current, true)}
+                  {isNarrow && picked.length > 1 && e === inlineAnchor && (
+                    <div onClick={(ev) => ev.stopPropagation()}>{multiPreview}</div>
+                  )}
+                </Item>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Pinned FootLine (G4) */}
+      <FootLine variant="pane">
+        <FootLineCounts>
+          <span>
+            {picked.length > 1 ? `${picked.length} selected · ` : ""}
+            {needle ? `${shown.length} of ${entries.length}` : entries.length} {entries.length === 1 ? "item" : "items"}
+            {folderCount > 0 ? ` · ${folderCount} ${folderCount === 1 ? "folder" : "folders"}` : ""}
+            {totalBytes > 0 ? ` · ${formatSize(totalBytes)}` : ""}
+            {showHidden ? " · hidden shown" : ""}
+            {remote && here ? ` · ${here.host}` : ""}
+          </span>
+        </FootLineCounts>
+        {picked.length > 1 && (
+          <FootLineActions>
+            <Button variant="ghost" size="xs" onClick={() => handToAgent(picked)}>
+              Hand to agent
+            </Button>
+            <IconButton
+              variant="chrome-icon"
+              size="icon-xs"
+              label="Clear selection"
+              icon={<Icon name="x" size={12} />}
+              onClick={() => setSelected([])}
+            />
+          </FootLineActions>
+        )}
+      </FootLine>
+    </div>
+  )
+
+  const pathBreadcrumbs = (
+    <Breadcrumb className="min-w-0" aria-label="Folder path">
+      <BreadcrumbList className="flex-nowrap">
+        <BreadcrumbItem>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="ghost" size="xs" className="gap-1">
+                  <Icon name={remote ? "server" : "house"} size={13} />
+                  <span className="truncate">{placeName ?? "Place"}</span>
+                  <Icon name="chevron-down" size={11} />
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="start">
+              <DropdownMenuLabel>Places</DropdownMenuLabel>
+              {(places ?? []).map((p) => (
+                <DropdownMenuItem key={p.id} onClick={() => p.id !== place && go(p.id, "")}>
+                  <Icon name={p.remote ? "server" : "folder"} size={13} />
+                  <span>{p.name}</span>
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setAdding(true)}>
+                <Icon name="plus" size={13} />
+                Add a place
+              </DropdownMenuItem>
+              {place && !remote && (
+                <DropdownMenuItem onClick={() => void removePlace()}>
+                  <Icon name="minus" size={13} />
+                  Remove this place
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </BreadcrumbItem>
+        {crumbs.map((seg, i) => {
+          const to = crumbs.slice(0, i + 1).join("/")
+          const last = i === crumbs.length - 1
+          return [
+            <BreadcrumbSeparator key={`${to}/`} />,
+            <BreadcrumbItem key={to} className="min-w-0">
+              {last ? (
+                <BreadcrumbPage className="truncate">{seg}</BreadcrumbPage>
               ) : (
                 <BreadcrumbLink
                   href="#"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    go(place, "")
+                  className="truncate"
+                  onClick={(ev) => {
+                    ev.preventDefault()
+                    go(place, to)
                   }}
                 >
-                  {placeName ?? place}
+                  {seg}
                 </BreadcrumbLink>
               )}
-            </BreadcrumbItem>
-            {crumbs.map((seg, i) => {
-              const to = crumbs.slice(0, i + 1).join("/")
-              return [
-                <BreadcrumbSeparator key={`${to}/`} />,
-                <BreadcrumbItem key={to}>
-                  {i === crumbs.length - 1 ? (
-                    <BreadcrumbPage>{seg}</BreadcrumbPage>
-                  ) : (
-                    <BreadcrumbLink
-                      href="#"
-                      onClick={(e) => {
-                        e.preventDefault()
-                        go(place, to)
-                      }}
-                    >
-                      {seg}
-                    </BreadcrumbLink>
-                  )}
-                </BreadcrumbItem>,
-              ]
-            })}
-          </BreadcrumbList>
-        </Breadcrumb>
-        <Input
-          className="ml-auto h-6 min-w-0 flex-1 text-xs @2xl/files:ml-0 @2xl/files:w-36 @2xl/files:flex-none"
-          placeholder="Filter…"
-          value={filter}
-          aria-label="Filter"
-          onChange={(e) => setFilter(e.target.value)}
-        />
-        <Button
-          variant="outline"
-          size="xs"
-          aria-label="New folder"
-          title="New folder"
-          disabled={!place}
-          onClick={() => setNaming({ kind: "folder" })}
-        >
-          <Icon name="folder-plus" className="text-primary" />
-          <span className="hidden @lg/files:inline">New folder</span>
-        </Button>
-      </header>
-      {adding && <AddPlace onAdd={addPlace} onCancel={() => setAdding(false)} />}
-      {error && <p className="px-3 pt-2 text-destructive">{error}</p>}
-      {note && <p className="px-3 pt-2 text-muted-foreground">{note}</p>}
-      {places?.length === 0 && (
-        <p className="px-3 pt-2 text-muted-foreground">There are no places yet. Add one with the + button.</p>
-      )}
-      {/* A narrow window puts the preview under the list instead of squeezing both. */}
-      <div className="flex min-h-0 flex-1 flex-col @2xl/files:flex-row">
-        <div className="@container/list flex min-h-0 min-w-0 flex-1 basis-0 flex-col overflow-auto">
-          <Table className="table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-3">Name</TableHead>
-                <TableHead className="hidden w-20 text-right @sm/list:table-cell">Size</TableHead>
-                <TableHead className="hidden w-44 @xl/list:table-cell">Modified</TableHead>
-                <TableHead className="w-18">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {naming?.kind === "folder" && (
-                <TableRow>
-                  <TableCell className="py-1 pl-3">
-                    <div className="flex items-center gap-2">
-                      <Icon name="folder" className="size-4 shrink-0 text-muted-foreground" />
-                      <NameBox initial="" onDone={makeFolder} onCancel={() => setNaming(null)} />
-                    </div>
-                  </TableCell>
-                  <TableCell className={sizeCell} />
-                  <TableCell className={timeCell} />
-                  <TableCell />
-                </TableRow>
-              )}
-              {shown.map((e) => {
-                const renaming = naming?.kind === "rename" && naming.entry.path === e.path
-                return (
-                  <TableRow
-                    key={e.path}
-                    data-state={e.path === selection ? "selected" : undefined}
-                    data-locked={e.locked === true}
-                    draggable={!e.locked}
-                    onDragStart={(ev) => {
-                      if (e.locked) return
-                      const ref = `files:${place}:${e.path}`
-                      ev.dataTransfer.setData(
-                        "application/x-surface-cite",
-                        JSON.stringify({
-                          ref,
-                          title: e.name,
-                          kind: e.dir ? "folder" : "file",
-                          sub: `${placeName ?? place} · ${e.dir ? "Folder" : formatSize(e.size)}`,
-                        }),
-                      )
-                      ev.dataTransfer.setData("text/plain", ref)
-                      ev.dataTransfer.effectAllowed = "copy"
-                    }}
-                  >
-                    {renaming ? (
-                      <TableCell className="py-1 pl-3">
-                        <div className="flex items-center gap-2">
-                          {iconFor(e)}
-                          <NameBox initial={e.name} onDone={(n) => rename(e, n)} onCancel={() => setNaming(null)} />
-                        </div>
-                      </TableCell>
-                    ) : (
-                      <TableCell
-                        className="py-0.5 pl-1"
-                        title={e.locked ? "Files does not open things that look like credentials." : e.name}
-                      >
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          className="h-6 max-w-full justify-start gap-1.5 px-1.5 font-sans text-[12.5px] font-normal"
-                          disabled={e.locked}
-                          onClick={(ev) => {
-                            if (ev.metaKey || ev.ctrlKey || ev.shiftKey) {
-                              openInNewWindow(e)
-                            } else if (e.dir) {
-                              go(place, e.path)
-                            } else {
-                              setSelected(e.path)
-                            }
-                          }}
-                        >
-                          {iconFor(e)}
-                          <span className={`truncate ${e.dir ? "font-medium text-foreground" : "text-foreground/90"}`}>
-                            {e.name}
-                          </span>
-                          {e.symlink && <Icon name="link" className="size-3 text-chart-2" />}
-                        </Button>
-                      </TableCell>
-                    )}
-                    <TableCell className={sizeCell}>{e.dir ? "" : formatSize(e.size)}</TableCell>
-                    <TableCell className={timeCell}>{formatTime(e.modified)}</TableCell>
-                    <TableCell className="py-1">
-                      {!e.locked && !renaming && (
-                        <div className="invisible flex justify-end [tr:focus-within_&]:visible [tr:hover_&]:visible">
-                          <IconButton label="Open in new window" onClick={() => openInNewWindow(e)}>
-                            <Icon name="external-link" />
-                          </IconButton>
-                          <IconButton label="Rename" onClick={() => setNaming({ kind: "rename", entry: e })}>
-                            <Icon name="pencil" />
-                          </IconButton>
-                          <IconButton label="Delete" onClick={() => void remove(e)}>
-                            <Icon name="trash" />
-                          </IconButton>
-                        </div>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-          {shown.length === 0 && !error && naming?.kind !== "folder" && (
-            <Empty>
-              <EmptyHeader>
-                <EmptyDescription>{needle ? "Nothing here matches." : "This folder is empty."}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
-        </div>
-        {current && (
-          <section
-            className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-t border-border @2xl/files:border-t-0 @2xl/files:border-l"
-            aria-label={`Preview of ${current.name}`}
-          >
-            <div className="flex items-center gap-1 border-b border-border py-1.5 pr-2 pl-3">
-              <span className="min-w-0 flex-1 truncate font-medium" title={current.path}>
-                {current.name}
-              </span>
-              {/\.md$/i.test(current.name) && !remote && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label="Open in Notes"
-                  title="Open in Notes"
-                  onClick={() => openInNotes(current)}
-                >
-                  <Icon name="notebook-pen" />
-                  <span className="hidden @sm/files:inline">Open in Notes</span>
-                </Button>
-              )}
+            </BreadcrumbItem>,
+          ]
+        })}
+      </BreadcrumbList>
+    </Breadcrumb>
+  )
+
+  return (
+    <div
+      ref={containerRef}
+      className="flex h-full min-h-0 min-w-0 flex-col bg-background"
+      onKeyDown={(ev) => {
+        const el = ev.target as HTMLElement
+        if (el.closest("input,textarea,[contenteditable=true]")) return
+        if (ev.key === "Escape") setSelected([])
+        if ((ev.ctrlKey || ev.metaKey) && ev.key === "a" && el.closest("[data-slot=item]")) {
+          ev.preventDefault()
+          setSelected(shown.filter((e) => !e.locked).map((e) => e.path))
+        }
+      }}
+    >
+      {/* Shared compact ViewHeader (folds cleanly at 390, 08-files) */}
+      <ViewHeader
+        compact
+        leading={
+          <>
+            <IconButton
+              variant="chrome-icon"
+              size="icon-xs"
+              label="Back"
+              disabled={!history.length && !path}
+              icon={<Icon name="arrow-left" size={13} />}
+              onClick={() => {
+                const last = history.at(-1) ?? { place, path: parentPath }
+                setHistory(history.slice(0, -1))
+                setForward([...forward, { place, path }])
+                navigate(last.place, last.path)
+              }}
+            />
+            <IconButton
+              variant="chrome-icon"
+              size="icon-xs"
+              label="Forward"
+              disabled={!forward.length}
+              icon={<Icon name="arrow-right" size={13} />}
+              onClick={() => {
+                const next = forward.at(-1)
+                if (next) {
+                  setHistory([...history, { place, path }])
+                  setForward(forward.slice(0, -1))
+                  navigate(next.place, next.path)
+                }
+              }}
+            />
+          </>
+        }
+        breadcrumbs={pathBreadcrumbs}
+        trailing={
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <IconButton
+                    variant="chrome-icon"
+                    size="icon-sm"
+                    label="Folder actions"
+                    icon={<Icon name="ellipsis" size={14} />}
+                  />
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem disabled={!path} onClick={() => go(place, parentPath)}>
+                  Up one folder
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={loadList}>
+                  <Icon name="refresh-cw" size={13} />
+                  Refresh folder
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setAdding((a) => !a)}>
+                  <Icon name="plus" size={13} />
+                  Add a place
+                </DropdownMenuItem>
+                {place && !remote && (
+                  <DropdownMenuItem onClick={() => void removePlace()}>
+                    <Icon name="minus" size={13} />
+                    Remove this place
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {picked.length > 0 && !isNarrow && (
               <IconButton
-                label="Download"
-                nativeButton={false}
-                render={<a href={api.url(`raw?${at(place, current.path)}&download=1`)} />}
+                variant="chrome-icon"
+                size="icon-sm"
+                aria-pressed={peekSidebar.open}
+                label={peekSidebar.open ? "Hide preview" : "Show preview"}
+                icon={<Icon name="panel-right" size={14} />}
+                onClick={peekSidebar.toggle}
+              />
+            )}
+          </>
+        }
+      >
+        <InputGroup controlSize="xs" className="w-48 max-w-full">
+          <InputGroupAddon>
+            <Icon name="search" size={14} />
+          </InputGroupAddon>
+          <InputGroupInput
+            ref={filterInputRef}
+            placeholder={`Filter ${folderName}`}
+            value={filter}
+            aria-label={`Filter ${folderName}`}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+          <InputGroupAddon align="inline-end">
+            {filter ? (
+              <InputGroupButton
+                size="icon-xs"
+                aria-label="Clear filter"
+                onClick={() => {
+                  setFilter("")
+                  filterInputRef.current?.focus()
+                }}
               >
-                <Icon name="download" />
-              </IconButton>
-              <IconButton label="Close the preview" onClick={() => setSelected("")}>
-                <Icon name="x" />
-              </IconButton>
-            </div>
-            <Preview api={api} place={place} entry={current} limitKb={limitKb} />
-          </section>
-        )}
-      </div>
-      <footer className="truncate border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
-        {needle ? `${shown.length} of ${entries.length}` : entries.length} {entries.length === 1 ? "item" : "items"}
-        {showHidden ? " · hidden files shown" : " · hidden files not shown"}
-        {remote && here ? ` · on ${here.host} over ssh` : ""}
-        {current ? ` · ${current.name}, ${formatSize(current.size)}` : ""}
-      </footer>
+                <Icon name="x" size={12} />
+              </InputGroupButton>
+            ) : (
+              <Kbd size="xs">/</Kbd>
+            )}
+          </InputGroupAddon>
+        </InputGroup>
+        <Button variant="outline" size="sm" disabled={!place} onClick={() => setNaming({ kind: "folder" })}>
+          <Icon name="folder-plus" size={13} />
+          New folder
+        </Button>
+      </ViewHeader>
+
+      {adding && <AddPlace onAdd={addPlace} onCancel={() => setAdding(false)} />}
+      {error && (
+        <div className="border-b border-border bg-destructive/10 px-3 py-1.5">
+          <MessageNotice tone="error">{error}</MessageNotice>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              loadPlaces()
+              loadList()
+            }}
+          >
+            Refresh folder
+          </Button>
+        </div>
+      )}
+      {note && (
+        <div className="border-b border-border px-3 py-1.5">
+          <MessageNotice>{note}</MessageNotice>
+        </div>
+      )}
+      {places?.length === 0 && (
+        <div className="border-b border-border px-3 py-2">
+          <MessageNotice>There are no places yet. Add one from the Place menu.</MessageNotice>
+        </div>
+      )}
+
+      {!isNarrow ? (
+        <SidebarLayout
+          side="right"
+          width="peek"
+          open={picked.length > 0 && peekSidebar.open}
+          onOpenChange={peekSidebar.setOpen}
+          sizePx={peekSidebar.sizePx}
+          onSizeChange={peekSidebar.setSizePx}
+          sidebarTitle={current?.name ?? "Selection"}
+          collapsedHandle={false}
+          narrow="overlay"
+          narrowBelow={760}
+          sidebar={
+            current ? (
+              renderPeekContent(current, false)
+            ) : (
+              <Sidebar surface="peek" label="Selection">
+                <SidebarBody inset="peek">{multiPreview}</SidebarBody>
+              </Sidebar>
+            )
+          }
+          className="min-h-0 flex-1"
+        >
+          {listPane}
+        </SidebarLayout>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{listPane}</div>
+      )}
     </div>
   )
 }

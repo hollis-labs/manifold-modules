@@ -18,6 +18,7 @@ import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "re
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { FootLine, FootLineCounts } from "@/components/ui/foot-line"
 import { Input } from "@/components/ui/input"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { Kbd } from "@/components/ui/kbd"
@@ -25,6 +26,7 @@ import { Markdown } from "@/components/ui/markdown"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ViewHeader } from "@/components/ui/view-header"
 import { citeKinds } from "./refs.ts"
 
 interface Draft {
@@ -193,17 +195,39 @@ function CaptureBox({ win, desk, api }: ViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col" onKeyDown={onKey}>
+      <ViewHeader
+        compact
+        title="Capture"
+        trailing={
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey) void desk.open("frag.outbox")
+              else void desk.setArgs(win.id, { ...win.args, view: "outbox" })
+            }}
+            title="Open the outbox (⌘-click for new window)"
+          >
+            Outbox
+          </Button>
+        }
+      >
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <Switch size="sm" checked={preview} onCheckedChange={togglePreview} aria-label="Preview" />
+          preview
+        </span>
+      </ViewHeader>
       <div className="min-h-0 flex-1 overflow-auto p-3">
         {preview ? (
           draft.content.trim() ? (
             <Markdown>{draft.content}</Markdown>
           ) : (
-            <p className="text-muted-foreground text-sm">Nothing written yet.</p>
+            <p className="text-muted-foreground type-body">Nothing written yet.</p>
           )
         ) : (
           <Textarea
             ref={box}
-            className="h-full min-h-32 resize-none font-mono"
+            className="h-full min-h-32 resize-none"
             value={draft.content}
             disabled={!loaded}
             aria-label="Fragment"
@@ -227,29 +251,16 @@ function CaptureBox({ win, desk, api }: ViewProps) {
           Commit
         </Button>
       </div>
-      <footer className="flex items-center gap-3 border-t px-3 py-1.5 text-xs">
-        <span className={`min-w-0 flex-1 truncate ${TONE[line.tone] ?? ""}`} role="status">
-          {line.text || (status && !status.ready ? `delivery: ${status.reason}` : "")}
-        </span>
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-          <Switch size="sm" checked={preview} onCheckedChange={togglePreview} aria-label="Preview" />
-          preview
-        </span>
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey) void desk.open("frag.outbox")
-            else void desk.setArgs(win.id, { ...win.args, view: "outbox" })
-          }}
-          title="Open the outbox (⌘-click for new window)"
-        >
-          Outbox
-        </Button>
-        <span className="text-muted-foreground">
+      <FootLine>
+        <FootLineCounts className="min-w-0 flex-1">
+          <span className={`min-w-0 flex-1 truncate ${TONE[line.tone] ?? ""}`} role="status">
+            {line.text || (status && !status.ready ? `delivery: ${status.reason}` : "")}
+          </span>
+        </FootLineCounts>
+        <span>
           <Kbd>⌘↵</Kbd> commit
         </span>
-      </footer>
+      </FootLine>
     </div>
   )
 }
@@ -314,19 +325,25 @@ function Outbox({ win, desk, api, onBackToCapture }: ViewProps & { onBackToCaptu
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <ToggleGroup
-          size="sm"
-          spacing={0}
-          value={[filter]}
-          onValueChange={(v: string[]) => v[0] && setFilter(v[0] as Filter)}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="queued">Queued</ToggleGroupItem>
-          <ToggleGroupItem value="needs_attention">Attention</ToggleGroupItem>
-          <ToggleGroupItem value="saved">Saved</ToggleGroupItem>
-          <ToggleGroupItem value="discarded">Discarded</ToggleGroupItem>
-        </ToggleGroup>
+      <ViewHeader
+        compact
+        title="Outbox"
+        controlsAlign="start"
+        viewSwitch={
+          <ToggleGroup
+            size="sm"
+            spacing={0}
+            value={[filter]}
+            onValueChange={(v: string[]) => v[0] && setFilter(v[0] as Filter)}
+          >
+            <ToggleGroupItem value="all">All</ToggleGroupItem>
+            <ToggleGroupItem value="queued">Queued</ToggleGroupItem>
+            <ToggleGroupItem value="needs_attention">Attention</ToggleGroupItem>
+            <ToggleGroupItem value="saved">Saved</ToggleGroupItem>
+            <ToggleGroupItem value="discarded">Discarded</ToggleGroupItem>
+          </ToggleGroup>
+        }
+      >
         <div className="ml-auto flex items-center gap-1">
           <Button
             size="sm"
@@ -361,8 +378,8 @@ function Outbox({ win, desk, api, onBackToCapture }: ViewProps & { onBackToCaptu
             </Button>
           )}
         </div>
-      </div>
-      <div className="flex flex-wrap gap-x-3 border-b px-3 py-1.5 text-muted-foreground text-xs">
+      </ViewHeader>
+      <div className="flex flex-wrap gap-x-3 border-b px-3 py-1.5 text-muted-foreground type-label">
         <span>
           {status ? (status.ready ? `delivering to ${status.fe_url}` : `not delivering: ${status.reason}`) : ""}
         </span>
@@ -373,7 +390,7 @@ function Outbox({ win, desk, api, onBackToCapture }: ViewProps & { onBackToCaptu
         )}
         {check && <span>{check}</span>}
       </div>
-      {error && <p className="px-3 py-1.5 text-destructive text-xs">{error}</p>}
+      {error && <p className="px-3 py-1.5 text-destructive type-label">{error}</p>}
       <div className="min-h-0 flex-1 overflow-auto p-1.5">
         {items.length === 0 && (
           <Empty>

@@ -14,6 +14,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { ViewHeader } from "@/components/ui/view-header"
 
 interface LayoutWindow {
   view: string
@@ -88,25 +89,28 @@ function BuilderView({ win, desk, api }: ViewProps) {
   }
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col overflow-y-auto">
-      <section className="flex shrink-0 flex-col items-start gap-2 border-b border-border p-4 @max-md:p-3">
-        <h2 className="text-sm font-semibold">Flows</h2>
-        <p className="text-sm text-muted-foreground">
-          Describe a way of working to the agent, in its panel: “set up a flow to triage my inbox”, “write an article”.
-          It arranges the windows, sets the mode and its own instructions, adds the reflexes the flow needs, and saves
-          it here. To change one, tell the agent what to change; each change is a new version.
+    <div className="@container flex h-full min-h-0 flex-col overflow-hidden">
+      <ViewHeader
+        compact
+        title="Flows"
+        summary={`${flows.length} saved`}
+        trailing={
+          <Button
+            ref={agentAnchor}
+            variant="outline"
+            size="sm"
+            onClick={() => void desk.run("agent.toggle", { open: true })}
+          >
+            <Bot /> Open the agent
+          </Button>
+        }
+      />
+      {err && (
+        <p role="alert" className="px-3 py-2 type-body text-destructive">
+          {err}
         </p>
-        <Button
-          ref={agentAnchor}
-          variant="outline"
-          size="sm"
-          onClick={() => void desk.run("agent.toggle", { open: true })}
-        >
-          <Bot /> Open the agent
-        </Button>
-        {err && <p className="text-sm text-destructive">{err}</p>}
-      </section>
-      <section ref={flowsAnchor} className="flex-1">
+      )}
+      <section ref={flowsAnchor} className="min-h-0 flex-1 overflow-y-auto">
         {flows.length === 0 && (
           <Empty>
             <EmptyHeader>
@@ -114,7 +118,10 @@ function BuilderView({ win, desk, api }: ViewProps) {
                 <Workflow />
               </EmptyMedia>
               <EmptyTitle>No flows yet</EmptyTitle>
-              <EmptyDescription>Ask the agent to set one up.</EmptyDescription>
+              <EmptyDescription>
+                Describe a way of working to the agent. It can save the windows, mode, instructions and reflexes as a
+                flow.
+              </EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -123,10 +130,10 @@ function BuilderView({ win, desk, api }: ViewProps) {
             const isOpen = open === f.name
             return (
               <li key={f.name}>
-                <Item size="sm" variant={isOpen ? "muted" : "default"}>
+                <Item size="sm" selected={isOpen}>
                   <ItemContent className="min-w-0 cursor-pointer" onClick={() => select(f.name)}>
                     <ItemTitle className={isOpen ? "text-primary" : undefined}>{f.name}</ItemTitle>
-                    <ItemDescription className="line-clamp-1 text-xs">
+                    <ItemDescription className="line-clamp-1">
                       {f.goal} · v{f.version} · {when(f.updated)}
                     </ItemDescription>
                   </ItemContent>
@@ -187,7 +194,7 @@ function FlowDetail({
   const reflexes = Array.isArray(setup.reflexes) ? (setup.reflexes as string[]) : []
   const key = "text-muted-foreground"
   return (
-    <div className="flex flex-col items-start gap-2 px-3 pt-1 pb-3 text-xs">
+    <div className="flex flex-col items-start gap-2 px-3 pt-1 pb-3 type-label">
       {flow.description && <p>{flow.description}</p>}
       <div className="flex flex-wrap items-center gap-1">
         <span className={key}>Windows ({flow.layout?.mode ?? "tile"}):</span>
@@ -214,7 +221,7 @@ function FlowDetail({
         <div className="flex flex-wrap items-center gap-1">
           <span className={key}>Reflexes:</span>
           {reflexes.map((r) => (
-            <Badge key={r} variant="outline" className="font-mono">
+            <Badge key={r} variant="outline" size="xs">
               {r}
             </Badge>
           ))}

@@ -20,7 +20,9 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Item, ItemContent, ItemTitle } from "@/components/ui/item"
 import { Markdown } from "@/components/ui/markdown"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Sidebar, SidebarBody, SidebarPeekHeader } from "@/components/ui/sidebar"
 import { Textarea } from "@/components/ui/textarea"
+import { ViewHeader } from "@/components/ui/view-header"
 
 const REVIEWABLE = /\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|mov|m4v|mp3|wav|m4a|ogg|pdf|html?)$/i
 type Media = "image" | "video" | "audio" | "page"
@@ -85,8 +87,12 @@ function Picker({ onPick }: { onPick: (place: string, path: string, newWindow?: 
   const up = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : ""
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-        <span className="text-sm font-semibold">Look at a file</span>
+      <ViewHeader
+        compact
+        title="Viewer"
+        summary={<span className="type-identifier">/{dir}</span>}
+        controlsAlign="start"
+      >
         <Select
           value={place}
           onValueChange={(v) => {
@@ -106,9 +112,8 @@ function Picker({ onPick }: { onPick: (place: string, path: string, newWindow?: 
             ))}
           </SelectContent>
         </Select>
-        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">/{dir}</span>
-        {error && <span className="text-xs text-destructive">{error}</span>}
-      </div>
+        {error && <span className="type-label text-destructive">{error}</span>}
+      </ViewHeader>
       <div className="min-h-0 flex-1 overflow-auto p-2">
         <div className="flex flex-col gap-0.5">
           {dir && (
@@ -164,7 +169,7 @@ function Picker({ onPick }: { onPick: (place: string, path: string, newWindow?: 
             </Item>
           ))}
           {entries.length === 0 && !error && (
-            <p className="p-3 text-xs text-muted-foreground">Nothing here the Viewer shows.</p>
+            <p className="p-3 type-label text-muted-foreground">Nothing here the Viewer shows.</p>
           )}
         </div>
       </div>
@@ -277,81 +282,85 @@ function Artifact({ place, path, win, desk }: { place: string; path: string } & 
   })
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-        <Button
-          size="xs"
-          variant="ghost"
-          title="Pick another file"
-          onClick={() => {
-            void desk.setArgs(win.id, {})
-            void desk.setTitle(win.id, "Viewer")
-          }}
-        >
-          <Icon name="arrow-left" />
-          Files
-        </Button>
-        <Icon name={iconOf(media)} />
-        <span className="min-w-0 truncate text-sm font-semibold" title={`${place}:${path}`}>
-          {path.split("/").pop()}
-        </span>
-        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{path}</span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+    <div className="@container/viewer flex h-full min-h-0 flex-col bg-background">
+      <ViewHeader
+        compact
+        title={path.split("/").pop()}
+        summary={
+          <span className="type-identifier" title={`${place}:${path}`}>
+            {path}
+          </span>
+        }
+        leading={
           <Button
-            size="icon-sm"
+            size="xs"
             variant="ghost"
-            title="Open in new Viewer window"
-            aria-label="Open in new Viewer window"
-            onClick={() =>
-              void desk.open("viewer", {
-                key: `${ref(place, path)}:${Date.now()}`,
-                title: `Viewer: ${path.split("/").pop()}`,
-                args: { place, path },
-              })
-            }
-          >
-            <Icon name="external-link" />
-          </Button>
-          {media !== "image" && (
-            <Button
-              size="sm"
-              variant={marking ? "secondary" : "outline"}
-              aria-pressed={marking}
-              onClick={() => setMarking(!marking)}
-            >
-              <Icon name="crosshair" />
-              {marking ? "Marking" : "Mark"}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant={showList ? "secondary" : "ghost"}
-            aria-pressed={showList}
-            onClick={() => setShowList(!showList)}
-          >
-            <Icon name="map-pin" />
-            Marks
-            {open.length > 0 && <Badge variant="secondary">{open.length}</Badge>}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            title="Open the folder in a Files window"
+            title="Pick another file"
             onClick={() => {
-              const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""
-              void desk.open("files", {
-                key: `files:${place}:${folder}:${Date.now()}`,
-                title: folder || place,
-                args: { place, path: folder, select: path },
-              })
+              void desk.setArgs(win.id, {})
+              void desk.setTitle(win.id, "Viewer")
             }}
           >
-            <Icon name="folder-open" />
+            <Icon name="arrow-left" />
+            Files
           </Button>
-        </div>
-      </div>
-      {error && <p className="border-b px-3 py-1 text-xs text-destructive">{error}</p>}
-      <div className="flex min-h-0 flex-1">
+        }
+        icon={<Icon name={iconOf(media)} />}
+      >
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          title="Open in new Viewer window"
+          aria-label="Open in new Viewer window"
+          onClick={() =>
+            void desk.open("viewer", {
+              key: `${ref(place, path)}:${Date.now()}`,
+              title: `Viewer: ${path.split("/").pop()}`,
+              args: { place, path },
+            })
+          }
+        >
+          <Icon name="external-link" />
+        </Button>
+        {media !== "image" && (
+          <Button
+            size="sm"
+            variant={marking ? "secondary" : "outline"}
+            aria-pressed={marking}
+            onClick={() => setMarking(!marking)}
+          >
+            <Icon name="crosshair" />
+            {marking ? "Marking" : "Mark"}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant={showList ? "secondary" : "ghost"}
+          aria-pressed={showList}
+          onClick={() => setShowList(!showList)}
+        >
+          <Icon name="map-pin" />
+          Marks
+          {open.length > 0 && <Badge variant="secondary">{open.length}</Badge>}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Open the folder in a Files window"
+          onClick={() => {
+            const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""
+            void desk.open("files", {
+              key: `files:${place}:${folder}:${Date.now()}`,
+              title: folder || place,
+              args: { place, path: folder, select: path },
+            })
+          }}
+        >
+          <Icon name="folder-open" />
+        </Button>
+      </ViewHeader>
+      {error && <p className="border-b px-3 py-1 type-label text-destructive">{error}</p>}
+      <div className="flex min-h-0 flex-1 flex-col @3xl/viewer:flex-row">
         <div className="relative flex min-w-0 flex-1 items-center justify-center overflow-auto bg-desk p-4">
           <div
             ref={stage}
@@ -449,54 +458,59 @@ function Artifact({ place, path, win, desk }: { place: string; path: string } & 
           </div>
         </div>
         {showList && (
-          <div className="flex w-72 shrink-0 flex-col gap-1 overflow-auto border-l p-2">
-            {open.length === 0 && (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>No marks yet</EmptyTitle>
-                  <EmptyDescription>
-                    {media === "image" ? "Drag a box on it, or click for a pin." : "Press Mark, then drag a box."}
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            )}
-            {open.map((m, i) => {
-              const a = m.anchor as Anchor | undefined
-              return (
-                <Item
-                  key={m.id}
-                  size="sm"
-                  variant={m.id === active ? "muted" : "outline"}
-                  render={<a href={`#${m.id}`} />}
-                  onClick={(e) => {
-                    e.preventDefault()
-                    goTo(m)
-                  }}
-                >
-                  <ItemContent>
-                    <ItemTitle>
-                      <span className="font-mono text-xs text-muted-foreground">{i + 1}</span>
-                      {a?.t !== undefined && <Badge variant="outline">{clock(a.t)}</Badge>}
-                      {m.author === "agent" && <Badge variant="secondary">agent</Badge>}
-                    </ItemTitle>
-                    <Markdown className="text-muted-foreground">{m.body}</Markdown>
-                  </ItemContent>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label="Done with this mark"
-                    title="Done"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      e.preventDefault()
-                      void resolveMark(m.id)
-                    }}
-                  >
-                    <Icon name="check" />
-                  </Button>
-                </Item>
-              )
-            })}
+          <div className="h-2/5 min-h-0 shrink-0 border-t border-border @3xl/viewer:h-auto @3xl/viewer:w-80 @3xl/viewer:border-t-0 @3xl/viewer:border-l">
+            <Sidebar surface="peek" label="Marks">
+              <SidebarPeekHeader title="Marks" meta={`${open.length} open`} />
+              <SidebarBody>
+                {open.length === 0 && (
+                  <Empty>
+                    <EmptyHeader>
+                      <EmptyTitle>No marks yet</EmptyTitle>
+                      <EmptyDescription>
+                        {media === "image" ? "Drag a box on it, or click for a pin." : "Press Mark, then drag a box."}
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )}
+                {open.map((m, i) => {
+                  const a = m.anchor as Anchor | undefined
+                  return (
+                    <Item
+                      key={m.id}
+                      size="sm"
+                      selected={m.id === active}
+                      render={<a href={`#${m.id}`} />}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        goTo(m)
+                      }}
+                    >
+                      <ItemContent>
+                        <ItemTitle>
+                          <span className="font-mono type-label text-muted-foreground">{i + 1}</span>
+                          {a?.t !== undefined && <Badge variant="outline">{clock(a.t)}</Badge>}
+                          {m.author === "agent" && <Badge variant="secondary">agent</Badge>}
+                        </ItemTitle>
+                        <Markdown className="text-muted-foreground">{m.body}</Markdown>
+                      </ItemContent>
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label="Done with this mark"
+                        title="Done"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          e.preventDefault()
+                          void resolveMark(m.id)
+                        }}
+                      >
+                        <Icon name="check" />
+                      </Button>
+                    </Item>
+                  )
+                })}
+              </SidebarBody>
+            </Sidebar>
           </div>
         )}
       </div>
@@ -514,7 +528,7 @@ function Artifact({ place, path, win, desk }: { place: string; path: string } & 
           />
           <div className="flex items-center justify-end gap-2">
             {picked.t !== undefined && (
-              <span className="mr-auto text-xs text-muted-foreground">at {clock(picked.t)}</span>
+              <span className="mr-auto type-label text-muted-foreground">at {clock(picked.t)}</span>
             )}
             <Button size="sm" variant="ghost" onClick={() => setPicked(null)}>
               Cancel

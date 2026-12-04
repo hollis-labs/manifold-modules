@@ -12,6 +12,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Markdown } from "@/components/ui/markdown"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ViewHeader } from "@/components/ui/view-header"
 import { AlignWorkbench } from "../../align/web/AlignWorkbench"
 import { ProposalDemo } from "../../align/web/ProposalDemo"
 import { TrackersWorkbench } from "../../trackers/web/TrackersWorkbench"
@@ -220,9 +222,9 @@ function ArchitectureExplorerMock() {
   const badgeForDelta = (delta?: ArchNode["delta"]) => {
     switch (delta) {
       case "added":
-        return <Badge className="border-success/40 bg-success/15 font-mono text-success">+ ADDED</Badge>
+        return <Badge className="border-success/40 bg-success/15 text-success">+ ADDED</Badge>
       case "modified":
-        return <Badge className="border-warning/40 bg-warning/15 font-mono text-warning">~ MODIFIED</Badge>
+        return <Badge className="border-warning/40 bg-warning/15 text-warning">~ MODIFIED</Badge>
       case "removed":
         return (
           <Badge variant="destructive" className="font-mono">
@@ -239,20 +241,18 @@ function ArchitectureExplorerMock() {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border bg-background p-3.5 text-xs">
+    <div className="flex flex-col gap-3 rounded-md border border-border bg-background p-3.5 type-chrome">
       {/* Top Executive Summary Strip (No Wall of Text) */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/80 pb-3">
         <div className="flex max-w-2xl flex-col gap-1">
           <div className="flex items-center gap-2">
-            <Badge variant="outline" className="border-chart-2/40 bg-chart-2/10 font-mono text-chart-2">
-              ARCH DIFF · CW-20261120-0060
-            </Badge>
-            <span className="font-mono text-[11px] text-muted-foreground">Surface Desk · Agent & Card Interaction</span>
+            <Badge variant="outline">ARCH DIFF · CW-20261120-0060</Badge>
+            <span className="type-label text-muted-foreground">Surface Desk · Agent & Card Interaction</span>
           </div>
-          <h3 className="font-mono text-sm font-semibold text-foreground">
+          <h3 className="type-body font-semibold text-foreground">
             Compact Context Chrome, Non-Blocking Card Hold & Single-Line Activity Folding
           </h3>
-          <p className="text-xs text-muted-foreground">
+          <p className="type-chrome text-muted-foreground">
             Reclaims 78% of agent panel header space, decouples multi-question cards from blocking chat turns, and
             collapses tool noise into a 1-line drilldown trigger.
           </p>
@@ -261,23 +261,23 @@ function ArchitectureExplorerMock() {
         {/* KPI Delta Strip */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="rounded-sm border border-border/80 bg-card px-2.5 py-1.5">
-            <div className="font-mono text-[10px] text-muted-foreground uppercase">Header Chrome</div>
-            <div className="font-mono text-sm font-semibold text-success">148px → 32px</div>
+            <div className="type-meta text-muted-foreground uppercase">Header Chrome</div>
+            <div className="type-body font-semibold text-success">148px → 32px</div>
           </div>
           <div className="rounded-sm border border-border/80 bg-card px-2.5 py-1.5">
-            <div className="font-mono text-[10px] text-muted-foreground uppercase">Chat Blocking</div>
-            <div className="font-mono text-sm font-semibold text-primary">1-Click Hold</div>
+            <div className="type-meta text-muted-foreground uppercase">Chat Blocking</div>
+            <div className="type-body font-semibold text-primary">1-Click Hold</div>
           </div>
           <div className="rounded-sm border border-border/80 bg-card px-2.5 py-1.5">
-            <div className="font-mono text-[10px] text-muted-foreground uppercase">Tool Stream</div>
-            <div className="font-mono text-sm font-semibold text-chart-2">1-Line Fold</div>
+            <div className="type-meta text-muted-foreground uppercase">Tool Stream</div>
+            <div className="type-body font-semibold text-muted-foreground">1-Line Fold</div>
           </div>
         </div>
       </div>
 
       {/* Mode Switcher */}
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+        <span className="type-label font-semibold tracking-wider text-muted-foreground uppercase">
           Visual Architecture Delta (Click any node to inspect change contract)
         </span>
         <div className="flex items-center gap-1">
@@ -305,10 +305,10 @@ function ArchitectureExplorerMock() {
         {(viewMode === "split" || viewMode === "current") && (
           <div className="flex flex-col gap-2 rounded-md border border-border/80 bg-desk/50 p-3">
             <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
-              <span className="font-mono text-[11px] font-semibold text-muted-foreground uppercase">
+              <span className="type-label font-semibold text-muted-foreground uppercase">
                 Current Architecture (Before)
               </span>
-              <Badge variant="outline" className="font-mono text-muted-foreground">
+              <Badge variant="outline" className="text-muted-foreground">
                 3 bottlenecks
               </Badge>
             </div>
@@ -324,14 +324,12 @@ function ArchitectureExplorerMock() {
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-semibold text-foreground">{node.title}</span>
+                  <span className="type-chrome font-semibold text-foreground">{node.title}</span>
                   {badgeForDelta(node.delta)}
                 </div>
-                <div className="font-mono text-[10.5px] text-chart-2">{node.layer}</div>
-                <p className="text-[11.5px] text-muted-foreground">{node.summary}</p>
-                {node.metrics && (
-                  <div className="mt-1 font-mono text-[10.5px] text-destructive">Footprint: {node.metrics}</div>
-                )}
+                <div className="type-label text-muted-foreground">{node.layer}</div>
+                <p className="type-label text-muted-foreground">{node.summary}</p>
+                {node.metrics && <div className="mt-1 type-label text-destructive">Footprint: {node.metrics}</div>}
               </Button>
             ))}
           </div>
@@ -340,10 +338,10 @@ function ArchitectureExplorerMock() {
         {(viewMode === "split" || viewMode === "proposed") && (
           <div className="flex flex-col gap-2 rounded-md border border-primary/35 bg-desk/50 p-3">
             <div className="flex items-center justify-between border-b border-primary/25 pb-1.5">
-              <span className="font-mono text-[11px] font-semibold text-primary uppercase">
+              <span className="type-label font-semibold text-primary uppercase">
                 Proposed Architecture (What Changes)
               </span>
-              <Badge className="border-success/40 bg-success/15 font-mono text-success">2 added · 1 upgraded</Badge>
+              <Badge className="border-success/40 bg-success/15 text-success">2 added · 1 upgraded</Badge>
             </div>
             {PROPOSED_ARCH.map((node) => (
               <Button
@@ -359,19 +357,17 @@ function ArchitectureExplorerMock() {
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-semibold text-foreground">{node.title}</span>
+                  <span className="type-chrome font-semibold text-foreground">{node.title}</span>
                   {badgeForDelta(node.delta)}
                 </div>
-                <div className="font-mono text-[10.5px] text-chart-2">{node.layer}</div>
-                <p className="text-[11.5px] text-foreground/90">{node.summary}</p>
+                <div className="type-label text-muted-foreground">{node.layer}</div>
+                <p className="type-label text-foreground/90">{node.summary}</p>
                 {node.changeNote && (
-                  <div className="mt-1 rounded-xs border-l-2 border-primary bg-accent/25 px-2 py-1 text-[11px] text-foreground">
-                    <strong className="font-mono text-primary">Delta:</strong> {node.changeNote}
+                  <div className="mt-1 rounded-xs border-l-2 border-primary bg-accent/25 px-2 py-1 type-label text-foreground">
+                    <strong className="text-primary">Delta:</strong> {node.changeNote}
                   </div>
                 )}
-                {node.metrics && (
-                  <div className="mt-0.5 font-mono text-[10.5px] text-success">Impact: {node.metrics}</div>
-                )}
+                {node.metrics && <div className="mt-0.5 type-label text-success">Impact: {node.metrics}</div>}
               </Button>
             ))}
           </div>
@@ -380,7 +376,7 @@ function ArchitectureExplorerMock() {
 
       {/* Numbered Stage Pipeline (Inspired by ~/Downloads/surface-refs/workflow-process/*) */}
       <div className="flex flex-col gap-2 pt-1">
-        <span className="font-mono text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+        <span className="type-label font-semibold tracking-wider text-muted-foreground uppercase">
           Execution Pipeline
         </span>
         <div className="grid grid-cols-1 gap-2 @xl:grid-cols-4">
@@ -392,21 +388,21 @@ function ArchitectureExplorerMock() {
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="font-mono text-base font-bold text-primary">{step.num}</span>
+                <span className="type-title font-bold text-primary">{step.num}</span>
                 <Badge
                   variant="outline"
                   className={
                     step.status === "done"
-                      ? "border-success/40 bg-success/10 font-mono text-success"
-                      : "border-primary/40 bg-primary/15 font-mono text-primary"
+                      ? "border-success/40 bg-success/10 text-success"
+                      : "border-primary/40 bg-primary/15 text-primary"
                   }
                 >
                   {step.status === "done" ? "VERIFIED" : "IN PROGRESS"}
                 </Badge>
               </div>
-              <div className="font-mono text-xs font-semibold text-foreground">{step.title}</div>
-              <div className="font-mono text-[10.5px] text-chart-2">{step.owner}</div>
-              <ul className="m-0 flex flex-col gap-0.5 pl-3.5 text-[11px] text-muted-foreground">
+              <div className="type-chrome font-semibold text-foreground">{step.title}</div>
+              <div className="type-label text-muted-foreground">{step.owner}</div>
+              <ul className="m-0 flex flex-col gap-0.5 pl-3.5 type-label text-muted-foreground">
                 {step.points.map((pt) => (
                   <li key={pt} className="marker:text-primary">
                     {pt}
@@ -440,25 +436,23 @@ function RepoReviewWorkflowMock() {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border bg-background p-3.5 text-xs">
+    <div className="flex flex-col gap-3 rounded-md border border-border bg-background p-3.5 type-chrome">
       {/* Deliberate Session Goal Banner */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-primary/30 bg-accent/20 px-3 py-2">
         <div className="flex items-center gap-2">
           <Icon name="compass" size={15} className="text-primary" />
           <div>
-            <div className="font-mono text-[10.5px] text-primary uppercase">
-              Active Guided Workflow · Prior Art Triage
-            </div>
-            <div className="font-mono text-xs font-semibold text-foreground">
+            <div className="type-label text-primary uppercase">Active Guided Workflow · Prior Art Triage</div>
+            <div className="type-chrome font-semibold text-foreground">
               “Work through GitHub repo reviews and land novel UI/agent findings to Tesseract”
             </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="border-chart-2/40 bg-chart-2/10 font-mono text-chart-2">
+          <Badge variant="outline">
             {reviewedCount} / {repos.length} reviewed
           </Badge>
-          <Badge className="border-success/40 bg-success/15 font-mono text-success">{landedCount} landed</Badge>
+          <Badge className="border-success/40 bg-success/15 text-success">{landedCount} landed</Badge>
         </div>
       </div>
 
@@ -466,7 +460,7 @@ function RepoReviewWorkflowMock() {
       <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-[240px_1fr]">
         {/* Left Queue Stepper (Not a passive filter table) */}
         <div className="flex flex-col gap-1.5 rounded-sm border border-border/80 bg-card/50 p-2">
-          <div className="px-1 font-mono text-[10.5px] font-semibold text-muted-foreground uppercase">
+          <div className="px-1 type-label font-semibold text-muted-foreground uppercase">
             Session Queue ({repos.length})
           </div>
           {repos.map((r, idx) => (
@@ -479,25 +473,18 @@ function RepoReviewWorkflowMock() {
               }`}
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="font-mono text-[11px] font-semibold text-foreground">
+                <span className="type-label font-semibold text-foreground">
                   0{idx + 1} · {r.repo.split("/")[1]}
                 </span>
                 <Badge
                   variant="outline"
-                  className={
-                    r.status === "landed"
-                      ? "border-success/40 bg-success/15 font-mono text-[10px] text-success"
-                      : r.status === "held"
-                        ? "border-warning/40 bg-warning/15 font-mono text-[10px] text-warning"
-                        : r.status === "skipped"
-                          ? "font-mono text-[10px] text-muted-foreground"
-                          : "border-chart-2/40 bg-chart-2/10 font-mono text-[10px] text-chart-2"
-                  }
+                  size="xs"
+                  tone={r.status === "landed" ? "success" : r.status === "held" ? "attention" : "neutral"}
                 >
                   {r.status}
                 </Badge>
               </div>
-              <span className="truncate text-[11px] text-muted-foreground">{r.tagline}</span>
+              <span className="truncate type-label text-muted-foreground">{r.tagline}</span>
             </Button>
           ))}
         </div>
@@ -507,7 +494,7 @@ function RepoReviewWorkflowMock() {
           <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/70 pb-2">
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-mono text-sm font-bold text-primary">{current.repo}</span>
+                <span className="type-body font-bold text-primary">{current.repo}</span>
                 <Badge variant="secondary" className="font-mono">
                   ★ {current.stars}
                 </Badge>
@@ -515,13 +502,13 @@ function RepoReviewWorkflowMock() {
                   {current.license}
                 </Badge>
               </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">{current.tagline}</p>
+              <p className="mt-0.5 type-chrome text-muted-foreground">{current.tagline}</p>
             </div>
             <Badge
               className={
                 current.goalFit === "High Fit"
-                  ? "border-success/40 bg-success/15 font-mono text-success"
-                  : "border-warning/40 bg-warning/15 font-mono text-warning"
+                  ? "border-success/40 bg-success/15 text-success"
+                  : "border-warning/40 bg-warning/15 text-warning"
               }
             >
               {current.goalFit}
@@ -529,36 +516,32 @@ function RepoReviewWorkflowMock() {
           </div>
 
           {/* Novel Pattern Callout */}
-          <div className="rounded-sm border-l-2 border-chart-2 bg-desk/70 px-3 py-2">
-            <div className="font-mono text-[10.5px] font-semibold text-chart-2 uppercase">
+          <div className="rounded-sm border-l-2 border-border bg-desk/70 px-3 py-2">
+            <div className="type-label font-semibold text-muted-foreground uppercase">
               Extracted Novel Pattern / Prior Art
             </div>
-            <p className="mt-0.5 text-xs text-foreground">{current.novelPattern}</p>
+            <p className="mt-0.5 type-chrome text-foreground">{current.novelPattern}</p>
           </div>
 
           {/* Structured Architecture Comparison Table */}
           <div className="overflow-x-auto rounded-sm border border-border">
-            <table className="w-full border-collapse text-xs">
+            <table className="w-full border-collapse type-chrome">
               <thead className="border-b border-border bg-muted/70">
                 <tr>
-                  <th className="px-2.5 py-1.5 text-left font-mono text-[10.5px] text-muted-foreground uppercase">
-                    Dimension
-                  </th>
-                  <th className="px-2.5 py-1.5 text-left font-mono text-[10.5px] text-muted-foreground uppercase">
+                  <th className="px-2.5 py-1.5 text-left type-label text-muted-foreground uppercase">Dimension</th>
+                  <th className="px-2.5 py-1.5 text-left type-label text-muted-foreground uppercase">
                     {current.repo.split("/")[1]} Approach
                   </th>
-                  <th className="px-2.5 py-1.5 text-left font-mono text-[10.5px] text-muted-foreground uppercase">
+                  <th className="px-2.5 py-1.5 text-left type-label text-muted-foreground uppercase">
                     Surface Desk Architecture
                   </th>
-                  <th className="px-2.5 py-1.5 text-right font-mono text-[10.5px] text-muted-foreground uppercase">
-                    Verdict
-                  </th>
+                  <th className="px-2.5 py-1.5 text-right type-label text-muted-foreground uppercase">Verdict</th>
                 </tr>
               </thead>
               <tbody>
                 {current.ourStackComparison.map((row) => (
                   <tr key={row.aspect} className="border-t border-border/60">
-                    <td className="px-2.5 py-1.5 font-mono font-medium text-foreground">{row.aspect}</td>
+                    <td className="px-2.5 py-1.5 font-medium text-foreground">{row.aspect}</td>
                     <td className="px-2.5 py-1.5 text-muted-foreground">{row.candidate}</td>
                     <td className="px-2.5 py-1.5 text-foreground/90">{row.surface}</td>
                     <td className="px-2.5 py-1.5 text-right">
@@ -566,10 +549,10 @@ function RepoReviewWorkflowMock() {
                         variant="outline"
                         className={
                           row.verdict === "Adopt"
-                            ? "border-success/40 bg-success/15 font-mono text-success"
+                            ? "border-success/40 bg-success/15 text-success"
                             : row.verdict === "Adapt"
-                              ? "border-primary/40 bg-primary/15 font-mono text-primary"
-                              : "font-mono text-muted-foreground"
+                              ? "border-primary/40 bg-primary/15 text-primary"
+                              : "text-muted-foreground"
                         }
                       >
                         {row.verdict}
@@ -585,14 +568,15 @@ function RepoReviewWorkflowMock() {
           <div className="flex flex-col gap-2 rounded-sm border border-border/80 bg-desk/60 p-2.5">
             <div className="flex items-center gap-1.5">
               <span className="size-1.5 rounded-full bg-primary" />
-              <span className="font-mono text-[11px] font-semibold text-primary">Agent Recommendation</span>
+              <span className="type-label font-semibold text-primary">Agent Recommendation</span>
             </div>
-            <p className="text-xs text-foreground/90">{current.recommendation}</p>
+            <p className="type-chrome text-foreground/90">{current.recommendation}</p>
 
             {otherMode && (
               <div className="flex items-center gap-2 pt-1">
                 <Input
-                  className="h-6.5 flex-1 text-xs"
+                  controlSize="xs"
+                  className="flex-1"
                   placeholder="Tell the agent how to handle this repo finding…"
                   value={customNote}
                   onChange={(e) => setCustomNote(e.target.value)}
@@ -629,25 +613,21 @@ function RepoReviewWorkflowMock() {
 function FleetOperationsWorkflowMock() {
   const [approved, setApproved] = useState(false)
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border bg-background p-3.5 text-xs">
+    <div className="flex flex-col gap-3 rounded-md border border-border bg-background p-3.5 type-chrome">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
         <div>
           <div className="flex items-center gap-2">
-            <Badge className="border-primary/40 bg-primary/15 font-mono text-primary">
-              FLEET OPS · REGISTRY ROLLOUT
-            </Badge>
-            <span className="font-mono text-[11px] text-muted-foreground">ops-host tailscale mesh · 4 nodes</span>
+            <Badge className="border-primary/40 bg-primary/15 text-primary">FLEET OPS · REGISTRY ROLLOUT</Badge>
+            <span className="type-label text-muted-foreground">ops-host tailscale mesh · 4 nodes</span>
           </div>
-          <h3 className="mt-1 font-mono text-sm font-semibold text-foreground">
+          <h3 className="mt-1 type-body font-semibold text-foreground">
             Publish @surface/ui Registry v0.4.1 & Roll Out Evolved Blade Runner Theme
           </h3>
         </div>
         <Badge
           variant="outline"
           className={
-            approved
-              ? "border-success/40 bg-success/15 font-mono text-success"
-              : "border-warning/40 bg-warning/15 font-mono text-warning"
+            approved ? "border-success/40 bg-success/15 text-success" : "border-warning/40 bg-warning/15 text-warning"
           }
         >
           {approved ? "ROLLOUT COMPLETE" : "AWAITING CANARY GATE"}
@@ -656,9 +636,7 @@ function FleetOperationsWorkflowMock() {
 
       <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
         <div className="flex flex-col gap-1.5">
-          <span className="font-mono text-[10.5px] font-semibold text-muted-foreground uppercase">
-            Registry & Config Delta
-          </span>
+          <span className="type-label font-semibold text-muted-foreground uppercase">Registry & Config Delta</span>
           <Markdown>{`\`\`\`diff
 @@ registry/theme/surface.css @@
 - --radius-4xl: calc(var(--radius) * 2.6);
@@ -671,9 +649,7 @@ function FleetOperationsWorkflowMock() {
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="font-mono text-[10.5px] font-semibold text-muted-foreground uppercase">
-            Fleet Target Nodes
-          </span>
+          <span className="type-label font-semibold text-muted-foreground uppercase">Fleet Target Nodes</span>
           <div className="flex flex-col gap-1.5">
             {[
               { host: "surface-desk.local (127.0.0.1:8190)", role: "Canary · Local ADE", state: "verified" },
@@ -693,16 +669,12 @@ function FleetOperationsWorkflowMock() {
                 className="flex items-center justify-between rounded-sm border border-border/80 bg-card/70 px-2.5 py-1.5"
               >
                 <div>
-                  <div className="font-mono text-xs font-semibold text-foreground">{n.host}</div>
-                  <div className="text-[11px] text-muted-foreground">{n.role}</div>
+                  <div className="type-chrome font-semibold text-foreground">{n.host}</div>
+                  <div className="type-label text-muted-foreground">{n.role}</div>
                 </div>
                 <Badge
                   variant="outline"
-                  className={
-                    n.state === "verified"
-                      ? "border-success/40 bg-success/15 font-mono text-success"
-                      : "border-chart-2/40 bg-chart-2/10 font-mono text-chart-2"
-                  }
+                  className={n.state === "verified" ? "border-success/40 bg-success/15 text-success" : ""}
                 >
                   {n.state}
                 </Badge>
@@ -711,7 +683,7 @@ function FleetOperationsWorkflowMock() {
           </div>
 
           <div className="mt-auto flex items-center gap-2 rounded-sm border border-primary/30 bg-accent/20 p-2.5">
-            <span className="flex-1 text-xs text-foreground">
+            <span className="flex-1 type-chrome text-foreground">
               {approved
                 ? "All 3 fleet nodes synced and verified against registry checksum."
                 : "Canary verified on surface-desk.local. Promote to tailnet nodes?"}
@@ -748,51 +720,24 @@ export function Workflows(props?: Partial<ViewProps>) {
   }, [requestedTab])
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background text-xs">
-      {/* Top Workbench Switcher: Visual Alignment, Drop Pad, Native Trackers, Golden Samples */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-3 py-1.5">
-        <div className="flex flex-wrap items-center gap-1">
-          <Button
-            variant={topTab === "align" ? "secondary" : "ghost"}
-            size="xs"
-            className="h-6.5 gap-1.5 px-2.5 text-xs"
-            onClick={() => setTopTab("align")}
-          >
-            <Icon name="git-compare-arrows" size={12} className={topTab === "align" ? "text-primary" : ""} />
-            Visual Alignment Proposals
-          </Button>
-          <Button
-            variant={topTab === "droppad" ? "secondary" : "ghost"}
-            size="xs"
-            className="h-6.5 gap-1.5 px-2.5 text-xs"
-            onClick={() => setTopTab("droppad")}
-          >
-            <Icon name="folder-input" size={12} className={topTab === "droppad" ? "text-primary" : ""} />
-            Drop Pad (Collections &amp; File Staging)
-          </Button>
-          <Button
-            variant={topTab === "trackers" ? "secondary" : "ghost"}
-            size="xs"
-            className="h-6.5 gap-1.5 px-2.5 text-xs"
-            onClick={() => setTopTab("trackers")}
-          >
-            <Icon name="list-checks" size={12} className={topTab === "trackers" ? "text-primary" : ""} />
-            Native Trackers
-          </Button>
-          <Button
-            variant={topTab === "samples" ? "secondary" : "ghost"}
-            size="xs"
-            className="h-6.5 gap-1.5 px-2.5 text-xs"
-            onClick={() => setTopTab("samples")}
-          >
-            <Icon name="sparkles" size={12} className={topTab === "samples" ? "text-primary" : ""} />
-            Golden Samples
-          </Button>
-        </div>
-        <Badge variant="outline" className="font-mono text-[10px] text-primary">
-          Show, Don't Tell · Visual Alignment &amp; Execution
-        </Badge>
-      </div>
+    <div className="flex h-full min-h-0 flex-col bg-background type-chrome">
+      <ViewHeader compact title="Workflow samples">
+        <ToggleGroup
+          size="sm"
+          spacing={0}
+          aria-label="Workflow workbench"
+          value={[topTab]}
+          onValueChange={(values: string[]) => {
+            const next = values[0]
+            if (next === "align" || next === "droppad" || next === "trackers" || next === "samples") setTopTab(next)
+          }}
+        >
+          <ToggleGroupItem value="align">Alignment</ToggleGroupItem>
+          <ToggleGroupItem value="droppad">Drop Pad</ToggleGroupItem>
+          <ToggleGroupItem value="trackers">Trackers</ToggleGroupItem>
+          <ToggleGroupItem value="samples">Samples</ToggleGroupItem>
+        </ToggleGroup>
+      </ViewHeader>
 
       {topTab === "align" && (
         <div className="min-h-0 flex-1 overflow-hidden">

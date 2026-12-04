@@ -11,6 +11,7 @@
  * session, deny all, dismiss all (hide what is there now without answering: each stays in its
  * own chat).
  */
+
 import {
   claimCards,
   Icon,
@@ -31,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Markdown } from "@/components/ui/markdown"
 import { RiskBadge } from "@/components/ui/risk-badge"
 import { localSeats, setForwardSeats } from "./forward"
 
@@ -395,11 +397,7 @@ function Row({ item, busy, onAnswer }: { item: Item; busy: boolean; onAnswer: (a
           {item.detail && <p className="mt-0.5 type-chrome text-[var(--color-muted-foreground)]">{item.detail}</p>}
         </div>
       </div>
-      {show && input && (
-        <pre className="type-identifier max-h-48 overflow-auto rounded bg-[var(--color-muted)] p-2 type-label ">
-          {input}
-        </pre>
-      )}
+      {show && input && <Markdown>{`~~~json\n${input}\n~~~`}</Markdown>}
       <div className="flex flex-wrap items-center justify-end gap-1.5">
         {input && (
           <Button size="xs" variant="ghost" onClick={() => setShow((v) => !v)}>

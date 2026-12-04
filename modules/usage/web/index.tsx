@@ -1,25 +1,22 @@
 /**
  * Surface Usage Monitor Module Web UI (`modules/usage/web/index.tsx`).
  *
- * Implements the four Usage Monitor views specified in `registry:document:architecture-usage-intelligence`:
- * - `Now`: Use-it-or-lose-it strip, next resets countdown rail, subscription window cards with
- *   parent-blocked shading, balance & credit accounts with runway, spend-only gateway accounts.
- * - `Trends`: Per-window usage curves with previous-period overlays, captured vs forfeited bars,
- *   spend stacked by provider/model split strictly by `cost_kind`, and balance burn-down.
- * - `Intelligence`: Actionable recommendations with evidence drill-down, burn & exhaustion forecasts,
- *   per-subscription value matrix, and spend anomalies / overage watch.
- * - `Sources`: Read-only collector health, freshness, last success/error, and raw capture viewer.
+ * Implements the 05-usage-overview design:
+ * - Shared ViewHeader with a visible switch for Overview, Trends, Intelligence and Sources.
+ * - OverlayRegion hosting the floating right-hand provider Details OverlayPanel (G15).
  */
 import { Icon, type ModuleWeb, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
 import { useCallback, useEffect, useState } from "react"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { MetaLine } from "@/components/ui/meta-line"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { IconButton } from "@/components/ui/icon-button"
+import { MessageNotice } from "@/components/ui/message"
 import { Spinner } from "@/components/ui/spinner"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ViewHeader } from "@/components/ui/view-header"
+import { OverlayRegion } from "@/components/ui/window-scope"
 import { UsageIntelligenceView } from "./intelligence"
-import { UsageNowView } from "./now"
+import { type UsageFilterKind, UsageNowView } from "./now"
 import { citeKinds } from "./refs.ts"
 import { UsageSourcesView } from "./sources"
 import { UsageTrendsView } from "./trends"
@@ -32,36 +29,25 @@ import {
 
 type UsageTabId = "now" | "trends" | "intelligence" | "sources"
 
-const TABS: { id: UsageTabId; label: string; icon: string; subtitle: string }[] = [
-  {
-    id: "now",
-    label: "Now",
-    icon: "flame",
-    subtitle: "Use-it-or-lose-it expiring capacity, reset countdowns, and all monitored accounts",
-  },
-  {
-    id: "trends",
-    label: "Trends",
-    icon: "trending-up",
-    subtitle: "Period overlays, captured vs. forfeited capacity, spend by cost_kind, and burn-down",
-  },
-  {
-    id: "intelligence",
-    label: "Intelligence",
-    icon: "sparkles",
-    subtitle: "Recommendations with evidence, exhaustion forecasts, anomalies, and subscription value",
-  },
-  {
-    id: "sources",
-    label: "Sources",
-    icon: "database",
-    subtitle: "Read-only collector health, freshness, latest errors, and raw captures",
-  },
-]
+const TAB_LABELS: Record<UsageTabId, string> = {
+  now: "Overview",
+  trends: "Trends",
+  intelligence: "Intelligence",
+  sources: "Sources",
+}
+
+const FILTER_LABELS: Record<UsageFilterKind, string> = {
+  all: "All",
+  attention: "Needs attention",
+  subscription: "Subscriptions",
+  api: "API & Credits",
+  unknown: "Unknown",
+}
 
 export function UsageMonitorView({ win, desk, api }: ViewProps) {
   const argTab = typeof win?.args?.tab === "string" ? (win.args.tab as UsageTabId) : undefined
-  const [tab, setTab] = useState<UsageTabId>(argTab && TABS.some((t) => t.id === argTab) ? argTab : "now")
+  const [tab, setTab] = useState<UsageTabId>(argTab && argTab in TAB_LABELS ? argTab : "now")
+  const [filter, setFilter] = useState<UsageFilterKind>("all")
   const [inspectSourceId, setInspectSourceId] = useState<string | null>(null)
 
   const [nowData, setNowData] = useState<UsageNowPayload | null>(null)
@@ -71,9 +57,7 @@ export function UsageMonitorView({ win, desk, api }: ViewProps) {
   const [error, setError] = useState("")
 
   useEffect(() => {
-    if (argTab && TABS.some((t) => t.id === argTab)) {
-      setTab(argTab)
-    }
+    if (argTab && argTab in TAB_LABELS) setTab(argTab)
   }, [argTab])
 
   const selectTab = (next: UsageTabId) => {
@@ -112,69 +96,85 @@ export function UsageMonitorView({ win, desk, api }: ViewProps) {
 
   useEvent("usage.changed", () => void loadAll(false))
 
-  const activeMeta = TABS.find((t) => t.id === tab) ?? TABS[0]
+  const accountCount = nowData?.accounts?.length ?? 0
+  const summary = nowData
+    ? `Updated ${formatRelativeAge(nowData.fetched_at)}${accountCount > 0 ? ` · ${accountCount} sources` : ""}`
+    : undefined
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background type-chrome">
+    <div className="flex h-full min-h-0 flex-col bg-background">
       <ViewHeader
-        title={
-          <>
-            Usage Monitor{" "}
-            <Badge size="xs" tone={nowData?.live ? "success" : "info"}>
-              {nowData?.live ? "Station v1 · Live" : "Station v1"}
-            </Badge>
-          </>
-        }
-        description={activeMeta.subtitle}
-        icon={<Icon name="gauge" size={16} />}
-        actions={[
-          {
-            id: "refresh",
-            label: "Refresh usage",
-            icon: <Icon name="refresh-cw" size={14} />,
-            onSelect: () => void loadAll(true),
-            disabled: busy,
-            pending: busy,
-          },
-        ]}
-      >
-        <Tabs
-          value={tab}
-          onValueChange={(value) => selectTab(value as UsageTabId)}
-          className="min-w-0 max-w-full overflow-x-auto"
-        >
-          <TabsList aria-label="Usage Monitor views">
-            {TABS.map((t) => (
-              <TabsTrigger key={t.id} value={t.id}>
-                <Icon name={t.icon} size={12} />
-                {t.label}
-              </TabsTrigger>
+        compact
+        title="Usage"
+        controlsAlign="start"
+        summary={summary}
+        viewSwitch={
+          <ToggleGroup
+            aria-label="Usage views"
+            size="sm"
+            spacing={0}
+            value={[tab]}
+            onValueChange={([value]) => {
+              if (Object.hasOwn(TAB_LABELS, value)) selectTab(value as UsageTabId)
+            }}
+          >
+            {(Object.keys(TAB_LABELS) as UsageTabId[]).map((id) => (
+              <ToggleGroupItem key={id} value={id}>
+                {TAB_LABELS[id]}
+              </ToggleGroupItem>
             ))}
-          </TabsList>
-        </Tabs>
-        {nowData && (
-          <MetaLine
-            wrap
-            items={[`${nowData.accounts.length} accounts`, `synced ${formatRelativeAge(nowData.fetched_at)}`]}
+          </ToggleGroup>
+        }
+        trailing={
+          <IconButton
+            label="Usage settings"
+            variant="chrome-icon"
+            size="icon-sm"
+            icon={<Icon name="settings" size={14} />}
+            onClick={() => void desk.open("surface.settings", { args: { section: "modules" } })}
           />
+        }
+      >
+        {tab === "now" && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button size="sm" variant="outline">
+                  <span className="text-muted-foreground">Show</span>
+                  <span>{FILTER_LABELS[filter]}</span>
+                  <Icon name="chevron-down" size={12} />
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end">
+              {(Object.keys(FILTER_LABELS) as UsageFilterKind[]).map((k) => (
+                <DropdownMenuItem key={k} onClick={() => setFilter(k)}>
+                  {FILTER_LABELS[k]}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void loadAll(true)}>
+          {busy ? <Spinner className="size-3.5" /> : <Icon name="refresh-cw" size={13} />}
+          Refresh
+        </Button>
       </ViewHeader>
 
-      {/* Main Scrollable Content Area */}
-      <main className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-          {(error || nowData?.error) && (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-2 rounded-md border border-destructive/45 bg-destructive/10 px-3.5 py-2 text-destructive type-chrome"
-            >
-              <span>{error || nowData?.error}</span>
-              <Button variant="outline" size="xs" onClick={() => void loadAll(true)}>
-                Retry
-              </Button>
-            </div>
-          )}
+      {(error || nowData?.error) && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-destructive/10 px-4 py-1.5"
+        >
+          <MessageNotice tone="error">{error || nowData?.error}</MessageNotice>
+          <Button variant="outline" size="xs" onClick={() => void loadAll(true)}>
+            Retry
+          </Button>
+        </div>
+      )}
 
+      <OverlayRegion className="flex min-h-0 flex-1 flex-col">
+        <main className="min-h-0 flex-1 overflow-y-auto p-4">
           {!nowData && busy && (
             <div className="flex items-center justify-center py-12">
               <Spinner />
@@ -184,10 +184,12 @@ export function UsageMonitorView({ win, desk, api }: ViewProps) {
           {tab === "now" && nowData && (
             <UsageNowView
               data={nowData}
+              filter={filter}
               onInspectSource={(sourceId) => {
                 setInspectSourceId(sourceId)
                 selectTab("sources")
               }}
+              onOpenSettings={() => void desk.open("surface.settings", { args: { section: "modules" } })}
             />
           )}
 
@@ -203,8 +205,8 @@ export function UsageMonitorView({ win, desk, api }: ViewProps) {
               onClearInitialSource={() => setInspectSourceId(null)}
             />
           )}
-        </div>
-      </main>
+        </main>
+      </OverlayRegion>
     </div>
   )
 }

@@ -31,6 +31,7 @@ import { Input } from "@/components/ui/input"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ViewHeader } from "@/components/ui/view-header"
 import { type ViewArgs, type WorkClient, type WorkPreset, type WorkSpace, type Workspace, workClient } from "./api"
 import { Board } from "./board"
 import { Calendar } from "./calendar"
@@ -101,7 +102,7 @@ function WorkWindow({ win, desk, api }: ViewProps) {
   }, [desk, win.id, app.app, workspace, view, item])
 
   return (
-    <div className="work-root flex h-full min-h-0 flex-col">
+    <div className="work-root @container/work flex h-full min-h-0 flex-col">
       {workspace ? (
         <SpaceView
           key={workspace}
@@ -168,23 +169,29 @@ function Workspaces({
 
   return (
     <>
-      <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-        <Icon name={app.icon} size={15} className="text-muted-foreground" />
-        <span className="font-medium text-sm">{app.title}</span>
-        <span className="ml-auto" />
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title="Read again from Caster"
-          aria-label="Refresh"
-          onClick={() => void load(true)}
-        >
-          <Icon name="refresh-cw" />
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setMaking((m) => !m)}>
-          <Icon name="plus" /> New workspace
-        </Button>
-      </header>
+      <ViewHeader
+        compact
+        title={app.title}
+        icon={<Icon name={app.icon} />}
+        summary={loaded ? `${list.length} ${list.length === 1 ? "workspace" : "workspaces"}` : undefined}
+        primaryAction={{
+          id: "new",
+          label: "New workspace",
+          icon: <Icon name="plus" />,
+          onSelect: () => setMaking((m) => !m),
+        }}
+        trailing={
+          <Button
+            variant="chrome-icon"
+            size="icon-sm"
+            title="Read again from Caster"
+            aria-label="Refresh"
+            onClick={() => void load(true)}
+          >
+            <Icon name="refresh-cw" />
+          </Button>
+        }
+      />
       {making && (
         <NewWorkspace
           w={w}
@@ -196,7 +203,7 @@ function Workspaces({
         />
       )}
       {(error || problem) && (
-        <p className="shrink-0 border-b px-3 py-1.5 text-warning text-xs" role="status">
+        <p className="shrink-0 border-b px-3 py-1.5 text-warning type-label" role="status">
           {error || `Showing the copy kept here: ${problem}`}
         </p>
       )}
@@ -348,7 +355,7 @@ function NewWorkspace({ w, presets, done }: { w: WorkClient; presets: WorkPreset
       <Button variant="ghost" size="sm" onClick={() => done()}>
         Cancel
       </Button>
-      {error && <span className="text-warning text-xs">{error}</span>}
+      {error && <span className="text-warning type-label">{error}</span>}
     </div>
   )
 }
@@ -405,8 +412,8 @@ function SpaceView({
     if (!editing.current) void load()
   })
   useEffect(() => {
-    if (sp) void desk.setTitle(winId, `${appTitle}: ${sp.workspace.title}`)
-  }, [desk, winId, appTitle, sp])
+    void desk.setTitle(winId, appTitle)
+  }, [desk, winId, appTitle])
 
   const kinds = useMemo(() => new Map((sp?.kinds ?? []).map((k) => [k.kind, k])), [sp])
   const view =
@@ -414,10 +421,9 @@ function SpaceView({
   const picked = args.item ?? null
   const pick = (id: string | null, newWindow = false) => {
     if (newWindow && id) {
-      const card = sp?.items.find((x) => x.id === id)
       void desk.open(viewId, {
         key: `${viewId}:${ws}:${id}:${Date.now()}`,
-        title: `${appTitle}: ${card?.title || id}`,
+        title: appTitle,
         args: { workspace: ws, view: args.view, item: id },
       })
       return
@@ -426,80 +432,24 @@ function SpaceView({
   }
   const back = () => go({})
 
-  const header = (body: React.ReactNode) => (
-    <header className="flex shrink-0 items-center gap-2 border-b px-2 py-1.5">
-      <Button variant="ghost" size="icon-sm" onClick={back} title="All workspaces" aria-label="All workspaces">
-        <Icon name="arrow-left" />
-      </Button>
-      {body}
-    </header>
+  const backAction = (
+    <Button variant="chrome-icon" size="icon-sm" onClick={back} title="All workspaces" aria-label="All workspaces">
+      <Icon name="arrow-left" />
+    </Button>
   )
-  if (!sp) return header(<span className="text-muted-foreground text-sm">{loadError || <Spinner />}</span>)
+  if (!sp) return <ViewHeader compact leading={backAction} title={appTitle} summary={loadError || <Spinner />} />
 
   const cut = sp.items.filter((x) => x.cut)
   const va: ViewArgs = { w, ws, space: sp, picked, pick, changed: () => void load(), setError }
   return (
     <>
-      {header(
-        <>
-          <span className="truncate font-medium text-sm" title={`caster://work/${sp.workspace.slug}`}>
-            {sp.workspace.title}
-          </span>
-          <Tabs value={view?.id ?? ""} onValueChange={(v) => go({ workspace: ws, view: String(v), item: args.item })}>
-            <TabsList>
-              {sp.views.map((v) => (
-                <TabsTrigger key={v.id} value={v.id}>
-                  <Icon name={viewIcon(v.view)} />
-                  {v.title || v.view}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="ghost" size="icon-sm" title="Add a view" aria-label="Add a view">
-                  <Icon name="plus" />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="start" className="w-44">
-              <DropdownMenuLabel>Add a view</DropdownMenuLabel>
-              {NEW_VIEWS.map((nv) => (
-                <DropdownMenuItem
-                  key={nv.view}
-                  onClick={async () => {
-                    try {
-                      // A flow is about links across kinds: it starts with every kind.
-                      const kindsShown = nv.view === "flow" ? [] : (sp.views[0]?.kinds ?? [])
-                      const { icon: _, ...set } = nv
-                      const r = await w.newView(ws, { ...set, kinds: kindsShown })
-                      go({ workspace: ws, view: r.id, item: args.item })
-                    } catch (e) {
-                      setError(message(e))
-                    }
-                    void load()
-                  }}
-                >
-                  <Icon name={nv.icon} />
-                  {nv.title}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <span className="ml-auto" />
-          {cut.length > 0 && (
-            <Button
-              variant={showCut ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => setShowCut((c) => !c)}
-              title="Items taken out of the views; they stay in Caster"
-            >
-              <Icon name="scissors" /> {cut.length} cut
-            </Button>
-          )}
+      <ViewHeader
+        compact
+        leading={backAction}
+        title={sp.workspace.title}
+        trailing={
           <Button
-            variant="ghost"
+            variant="chrome-icon"
             size="icon-sm"
             title="Read again from Caster"
             aria-label="Refresh"
@@ -507,10 +457,64 @@ function SpaceView({
           >
             <Icon name="refresh-cw" />
           </Button>
-        </>,
-      )}
+        }
+      >
+        <Tabs value={view?.id ?? ""} onValueChange={(v) => go({ workspace: ws, view: String(v), item: args.item })}>
+          <TabsList>
+            {sp.views.map((v) => (
+              <TabsTrigger key={v.id} value={v.id}>
+                <Icon name={viewIcon(v.view)} />
+                {v.title || v.view}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button variant="ghost" size="icon-sm" title="Add a view" aria-label="Add a view">
+                <Icon name="plus" />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="start" className="w-44">
+            <DropdownMenuLabel>Add a view</DropdownMenuLabel>
+            {NEW_VIEWS.map((nv) => (
+              <DropdownMenuItem
+                key={nv.view}
+                onClick={async () => {
+                  try {
+                    // A flow is about links across kinds: it starts with every kind.
+                    const kindsShown = nv.view === "flow" ? [] : (sp.views[0]?.kinds ?? [])
+                    const { icon: _, ...set } = nv
+                    const r = await w.newView(ws, { ...set, kinds: kindsShown })
+                    go({ workspace: ws, view: r.id, item: args.item })
+                  } catch (e) {
+                    setError(message(e))
+                  }
+                  void load()
+                }}
+              >
+                <Icon name={nv.icon} />
+                {nv.title}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <span className="ml-auto" />
+        {cut.length > 0 && (
+          <Button
+            variant={showCut ? "secondary" : "ghost"}
+            size="sm"
+            onClick={() => setShowCut((c) => !c)}
+            title="Items taken out of the views; they stay in Caster"
+          >
+            <Icon name="scissors" /> {cut.length} cut
+          </Button>
+        )}
+      </ViewHeader>
       {(error || loadError || problem) && (
-        <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-warning text-xs" role="status">
+        <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-warning type-label" role="status">
           {error || loadError || `Showing the copy kept here: ${problem}`}
           {error && (
             <Button
@@ -527,11 +531,11 @@ function SpaceView({
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className={`flex min-w-0 flex-1 flex-col ${picked ? "@max-3xl/work:hidden" : ""}`}>
           {showCut && (
             <div className="flex max-h-40 shrink-0 flex-col gap-1 overflow-y-auto border-b p-2">
               {cut.map((x) => (
-                <div key={x.id} className="flex items-center gap-2 text-sm">
+                <div key={x.id} className="flex items-center gap-2 type-body">
                   <Button variant="link" size="xs" onClick={() => pick(x.id)}>
                     {kinds.get(x.kind)?.label ?? x.kind} · {x.title}
                   </Button>
@@ -565,7 +569,7 @@ function SpaceView({
           ) : view.view === "calendar" ? (
             <Calendar {...va} view={view} />
           ) : (
-            <p className="p-4 text-muted-foreground text-sm">
+            <p className="p-4 text-muted-foreground type-body">
               This workspace has a {view.view} view, which is not known here.
             </p>
           )}

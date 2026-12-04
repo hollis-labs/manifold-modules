@@ -3,10 +3,10 @@ import type { ReactNode } from "react"
 export function Section({ title, about, children }: { title: string; about?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
-      <header>
+      <div>
         <h2 className="type-title">{title}</h2>
         {about && <p className="type-body text-muted-foreground">{about}</p>}
-      </header>
+      </div>
       <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">{children}</div>
     </section>
   )

@@ -3,10 +3,12 @@ import { Icon, type ModuleWeb, useEvent, useSetting, type ViewProps } from "@hol
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { FootLine, FootLineCounts } from "@/components/ui/foot-line"
 import { Input } from "@/components/ui/input"
 import { Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Markdown } from "@/components/ui/markdown"
 import { Textarea } from "@/components/ui/textarea"
+import { ViewHeader } from "@/components/ui/view-header"
 
 interface ScratchItem {
   id: string
@@ -64,6 +66,16 @@ function Scratch({ win, desk, api }: ViewProps) {
   const open = items.filter((i) => !i.done).length
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <ViewHeader compact title="Scratch" controlsAlign="start">
+        <Input
+          controlSize="xs"
+          className="w-48 max-w-full"
+          placeholder="Filter…"
+          aria-label="Filter"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+      </ViewHeader>
       <div className="flex flex-col gap-2 border-b p-3">
         <Textarea
           ref={box}
@@ -79,15 +91,8 @@ function Scratch({ win, desk, api }: ViewProps) {
             }
           }}
         />
-        <div className="flex items-center gap-2">
-          <Input
-            className="flex-1"
-            placeholder="Filter…"
-            aria-label="Filter"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <Button disabled={!text.trim()} onClick={add}>
+        <div className="flex justify-end">
+          <Button size="sm" disabled={!text.trim()} onClick={add}>
             Keep
           </Button>
         </div>
@@ -133,9 +138,11 @@ function Scratch({ win, desk, api }: ViewProps) {
           </Item>
         ))}
       </div>
-      <footer className="border-t px-3 py-1.5 text-muted-foreground text-xs">
-        {open} open{showDone ? ` · ${items.length - open} done` : " · finished items hidden"}
-      </footer>
+      <FootLine>
+        <FootLineCounts>
+          {open} open{showDone ? ` · ${items.length - open} done` : " · finished items hidden"}
+        </FootLineCounts>
+      </FootLine>
     </div>
   )
 }
