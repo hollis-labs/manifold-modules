@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0] - 2026-12-12
+
+- Chat: owners can **Settle** an approval in the approval overlay (one row, or **Settle all**). It leaves the attention queue while the decision itself is untouched, and it can be found and restored in Requests. This needs a host with Surface's settlement interface (Surface v0.31.0 or later); older hosts keep **Dismiss all** (#3).
+- Move to Surface v0.32.0 and Substrate `70c58ddc26e8` (Substrate's opt-in service discovery and telemetry modules).
+
 ## [0.2.0] - 2026-12-03
 
 - Adopt Surface v0.30.0 shared headers, sidebars, activity timelines, cards and navigation across the module views. Apps can read the updated registry requirements for their selected modules from `collection.json`.
