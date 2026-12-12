@@ -1,6 +1,6 @@
 module github.com/hollis-labs/manifold-modules
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/coder/websocket v1.8.15
@@ -13,8 +13,8 @@ require (
 	github.com/hollis-labs/substrate v0.1.1-0.20261201061028-6f985c952f12
 	github.com/hollis-labs/surface v0.30.0
 	github.com/tdewolff/parse/v2 v2.25.0
-	golang.org/x/net v0.62.0
-	golang.org/x/sys v0.49.0
+	golang.org/x/net v0.64.0
+	golang.org/x/sys v0.50.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.60.1
 )
