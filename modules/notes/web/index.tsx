@@ -143,6 +143,21 @@ function focusWhenFree(pick: () => HTMLElement | null | undefined) {
   window.requestAnimationFrame(go)
 }
 
+/** One quiet line under the header for a state that needs the owner: what happened and what to do. */
+function Notice({ tone, children, ...props }: { tone: "warning" | "danger" | "info" } & ComponentProps<"div">) {
+  const color =
+    tone === "warning"
+      ? "bg-warning/10 text-warning"
+      : tone === "danger"
+        ? "bg-destructive/10 text-destructive"
+        : "bg-muted text-muted-foreground"
+  return (
+    <div className={`flex min-w-0 flex-wrap items-center gap-x-2 px-3 py-1 type-label ${color}`} {...props}>
+      {children}
+    </div>
+  )
+}
+
 /** One row of the list: a note, or a line of a note the search found. */
 function NoteRow({
   title,
@@ -751,6 +766,12 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
   const [text, setText] = useState("")
   const [status, setStatus] = useState<"saved" | "dirty" | "saving" | "failed" | "conflict" | "missing">("saved")
   const [error, setError] = useState("")
+  // The note could not be read when it opened (so there is nothing safe to edit), and whether it ever has been.
+  const [loadError, setLoadError] = useState("")
+  const everLoaded = useRef(false)
+  // After settling a conflict: the words set aside, so the choice can be undone for as long as the owner
+  // has not written on. Held in memory only.
+  const [swap, setSwap] = useState<{ kind: "theirs" | "mine"; text: string } | null>(null)
   const [selection, setSelection] = useState("")
   const [showMarks, setShowMarks] = useState(true)
   const [asking, setAsking] = useState<Question | null>(null)
@@ -791,6 +812,8 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
       api
         .get<Loaded>(`note?path=${encodeURIComponent(path)}`)
         .then((r) => {
+          everLoaded.current = true
+          setLoadError("")
           setLoaded(r)
           const left = opening ? place.draft : undefined
           if (left) {
@@ -816,7 +839,9 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
         })
         .catch((e: Error) => {
           if (e instanceof ApiError && e.status === 404) setStatus("missing")
-          setError(e.message)
+          // Never read yet: nothing to edit, and typing would save over a note that was not seen.
+          if (!everLoaded.current) setLoadError(e.message)
+          else setError(e.message)
         })
     },
     [api, path, place],
@@ -845,6 +870,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
     try {
       const n = await api.put<Note>("note", { path, text: sending, rev: revRef.current })
       revRef.current = n.rev ?? ""
+      setError("")
       if (place.draft?.text === sending) place.draft = undefined
       if (textRef.current === sending) {
         dirtyRef.current = false
@@ -854,6 +880,8 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
       }
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setStatus("conflict")
+      else if (e instanceof ApiError && e.status === 404)
+        setStatus("missing") // gone meanwhile: the words are still held
       else {
         // Not saved, and not going to retry on its own: the words stay, the status says so, and
         // Retry (or Ctrl/Cmd+S, or the next keystroke) tries again.
@@ -964,6 +992,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
     textRef.current = v
     dirtyRef.current = true
     setText(v)
+    setSwap(null)
     if (status !== "conflict") setStatus("dirty")
   }
 
@@ -1004,6 +1033,49 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
     })
   }
 
+  /** The note as it is now, for settling a conflict against its real revision (not one seen long ago). */
+  const latest = async () => api.get<Loaded>(`note?path=${encodeURIComponent(path)}`)
+  /** Conflict: use the other version. The owner's words are set aside, and can be brought back. */
+  const useTheirs = async () => {
+    try {
+      const r = await latest()
+      const mine = textRef.current
+      revRef.current = r.note.rev ?? ""
+      textRef.current = r.note.text ?? ""
+      setText(textRef.current)
+      dirtyRef.current = false
+      setLoaded(r)
+      setError("")
+      setStatus("saved")
+      setSwap({ kind: "theirs", text: mine })
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  /** Conflict: keep the owner's words over the other version, against the revision that is there now. */
+  const keepMine = async () => {
+    try {
+      const r = await latest()
+      revRef.current = r.note.rev ?? ""
+      setLoaded(r)
+      setError("")
+      setStatus("dirty")
+      setSwap({ kind: "mine", text: r.note.text ?? "" })
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  /** Undo that choice: the words set aside come back and the ones on screen are set aside instead. */
+  const exchange = () => {
+    if (!swap) return
+    const now = textRef.current
+    textRef.current = swap.text
+    dirtyRef.current = true
+    setText(swap.text)
+    setStatus("dirty")
+    setSwap({ kind: swap.kind === "theirs" ? "mine" : "theirs", text: now })
+  }
+
   const remove = async () => {
     const yes = await desk.confirm({
       title: `Delete “${title}”?`,
@@ -1016,14 +1088,27 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
       focusWhenFree(() => menuTrigger.current)
       return
     }
+    // Only once the note is really gone are the unsaved words let go.
+    const unsaved = dirtyRef.current
     dirtyRef.current = false
-    await api.del(`note?path=${encodeURIComponent(path)}`)
-    await desk.setArgs(win.id, {})
+    try {
+      await api.del(`note?path=${encodeURIComponent(path)}`)
+      await desk.setArgs(win.id, {})
+    } catch (e) {
+      dirtyRef.current = unsaved
+      setError(`Not deleted: ${(e as Error).message}`)
+      focusWhenFree(() => menuTrigger.current)
+    }
   }
 
   const renameTo = async (to: string) => {
     if (to === path.replace(/\.md$/, "")) return
     await save()
+    // A rename moves the file; words that could not be saved would be left behind. Settle that first.
+    if (dirtyRef.current) {
+      setError("Not renamed: the note has unsaved words. Save them first.")
+      return
+    }
     try {
       const n = await api.post<Note>("rename", { from: path, to })
       // The note's place goes with it, and focus comes back to it once it has opened.
@@ -1129,6 +1214,31 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
   )
   const goTo = (id: string) =>
     page.current?.querySelector(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" })
+
+  if (!loaded && loadError && status !== "missing") {
+    return (
+      <>
+        <ViewHeader compact title={path} leading={<SidebarToggle />} />
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>This note could not be opened</EmptyTitle>
+            <p className="text-destructive">{loadError}</p>
+            <EmptyDescription>Nothing was changed. It cannot be edited until it has been read.</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button
+              onClick={() => {
+                setLoadError("")
+                load(true, true)
+              }}
+            >
+              Try again
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </>
+    )
+  }
 
   if (status === "missing") {
     // Gone while the owner had unsaved words: they are still held, and can be put back.
@@ -1278,40 +1388,54 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
           </Tooltip>
         )}
       </ViewHeader>
-      {status === "conflict" && (
-        <div className="flex flex-wrap items-center gap-x-2 bg-warning/10 px-3 py-1 type-label text-warning">
-          This note was changed elsewhere while you were writing.
-          <Button variant="link" size="xs" onClick={() => load(true)}>
-            take that version
+      {status === "conflict" ? (
+        <Notice tone="warning" role="alert">
+          <span className="min-w-0">Changed elsewhere while you were writing.</span>
+          <Button variant="link" size="xs" onClick={() => void useTheirs()}>
+            use theirs
           </Button>
+          <Button variant="link" size="xs" onClick={() => void keepMine()}>
+            keep mine
+          </Button>
+        </Notice>
+      ) : status === "failed" ? (
+        <Notice tone="danger" role="alert">
+          <span className="min-w-0 truncate" title={error}>
+            Not saved{error ? `: ${error}` : ""}. Your words are kept.
+          </span>
           <Button
             variant="link"
             size="xs"
             onClick={() => {
-              revRef.current = loaded?.note.rev ?? ""
-              setStatus("dirty")
+              setError("")
+              void save()
             }}
           >
-            keep mine
+            retry
           </Button>
-        </div>
-      )}
-      {error && (
-        <p className="flex flex-wrap items-center gap-x-2 px-3 py-1.5 text-destructive">
-          {error}
-          {status === "failed" && (
-            <Button
-              variant="link"
-              size="xs"
-              onClick={() => {
-                setError("")
-                void save()
-              }}
-            >
-              retry
+        </Notice>
+      ) : swap ? (
+        <Notice tone="info" role="status">
+          <span className="min-w-0">
+            {swap.kind === "theirs"
+              ? "Using the other version."
+              : "Keeping your words; the other version goes when this saves."}
+          </span>
+          <Button variant="link" size="xs" onClick={exchange}>
+            {swap.kind === "theirs" ? "get my words back" : "use the other version instead"}
+          </Button>
+        </Notice>
+      ) : (
+        error && (
+          <Notice tone="danger" role="alert">
+            <span className="min-w-0 truncate" title={error}>
+              {error}
+            </span>
+            <Button variant="link" size="xs" onClick={() => setError("")}>
+              dismiss
             </Button>
-          )}
-        </p>
+          </Notice>
+        )
       )}
       {/* A narrow window stacks the text, the preview and the marks instead of squeezing them. */}
       <WindowStage
@@ -1352,6 +1476,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
                     data-note-focus="editor"
                     autoFocus={startedWriting.current}
                     value={text}
+                    readOnly={!loaded}
                     spellCheck
                     aria-label="The note's Markdown"
                     onChange={(e) => change(e.target.value)}
