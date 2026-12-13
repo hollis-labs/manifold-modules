@@ -568,7 +568,7 @@ function Notes({ win, desk, api }: ViewProps) {
           <Empty>
             <EmptyHeader>
               <EmptyTitle>The notes could not be listed</EmptyTitle>
-              <EmptyDescription className="text-destructive">{listError}</EmptyDescription>
+              <p className="text-destructive">{listError}</p>
             </EmptyHeader>
             <EmptyContent>
               <Button variant="outline" size="sm" onClick={loadList}>
