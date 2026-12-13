@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.2] - 2026-12-13
+
+- Drafts: the **New** button shows its icon again. It used `file-plus-2`, a lucide alias that is no longer in the icon set; it now uses `file-plus-corner`, as Diagram does.
+- This is v0.3.0 plus that fix only, released from `maint/v0.3`. It retracts v0.3.1.
+
+## [0.3.1] - 2026-12-13 (retracted)
+
+- Tagged from main by mistake: besides the Drafts icon fix (#7) it carries the unreleased Chat roster work (#6), which adds a Chat module store (migrations 0001-0005) and Exo, Tether and machine integrations, with no changelog entry. Use v0.3.2 for the icon fix alone; the Chat work will be released and documented separately.
+
 ## [0.3.0] - 2026-12-12
 
 - Chat: owners can **Settle** an approval in the approval overlay (one row, or **Settle all**). It leaves the attention queue while the decision itself is untouched, and it can be found and restored in Requests. This needs a host with Surface's settlement interface (Surface v0.31.0 or later); older hosts keep **Dismiss all** (#3).

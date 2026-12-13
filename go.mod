@@ -2,6 +2,9 @@ module github.com/hollis-labs/manifold-modules
 
 go 1.26.12
 
+// v0.3.1 was tagged from main with undocumented Chat roster work (#6); use v0.3.2.
+retract v0.3.1
+
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
