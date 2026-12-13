@@ -726,7 +726,7 @@ function Notes({ win, desk, api }: ViewProps) {
   const library = (
     <Sidebar label="Note library">
       <SidebarHeader>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 py-2">
           <InputGroup>
             <InputGroupInput
               ref={search}
@@ -1530,6 +1530,18 @@ function Editor({
     )
   }
 
+  // Keep the text edge fixed when switching modes, including room for a wide reading outline.
+  const documentInset = "border border-transparent px-4 pt-5 @xl/main:px-6 @xl/main:pt-8"
+  // Balance the outline gutter on both sides, even when Edit opens before headings are known.
+  const gutters = layout === "split" ? "" : "@4xl/document:mx-44"
+  const editorInset =
+    layout === "split" ? "px-2 py-3 @xl/main:px-4" : `${documentInset} ${gutters} pb-3 focus-within:border-focus-line`
+  const documentColumn = "mx-auto w-full max-w-[68ch] type-reading"
+  const noteMeta = (
+    <p className="mb-3 shrink-0 truncate type-meta text-muted-foreground">
+      {[...(folder ? [folder] : []), `Edited ${edited}`].join(" · ")}
+    </p>
+  )
   return (
     <div className="@container/main flex min-h-0 min-w-0 flex-1 flex-col">
       <ViewHeader
@@ -1694,13 +1706,10 @@ function Editor({
         }}
         list={
           <div className="flex min-h-0 flex-1 flex-col @3xl/main:flex-row" data-layout={layout}>
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col divide-y divide-border @2xl/main:flex-row @2xl/main:divide-x @2xl/main:divide-y-0">
+            <div className="@container/document flex min-h-0 min-w-0 flex-1 flex-col divide-y divide-border @2xl/main:flex-row @2xl/main:divide-x @2xl/main:divide-y-0">
               {/* Mounted while reading, only hidden, so its draft, selection and undo survive Read. */}
-              {/* The writing column has the reading's measure and edge, so Read and Edit do not shift the
-                  text, and one thin line in the focus colour frames it while it has focus. The empty
-                  margins hand a click or a wheel to the field. */}
               <div
-                className={`flex min-h-0 min-w-0 flex-1 basis-0 justify-center px-2 py-3 @xl/main:px-4 ${layout === "preview" ? "hidden" : ""}`}
+                className={`flex min-h-0 min-w-0 flex-1 basis-0 justify-center ${layout === "preview" ? "hidden" : editorInset}`}
                 onMouseDown={(e) => {
                   if (e.target !== e.currentTarget) return
                   e.preventDefault()
@@ -1711,9 +1720,12 @@ function Editor({
                 }}
               >
                 <div
-                  className={`min-h-0 w-full rounded-md border border-transparent focus-within:border-focus-line ${layout === "split" ? "" : "max-w-[68ch] type-reading"}`}
+                  className={`flex min-h-0 min-w-0 flex-col ${layout === "split" ? "w-full rounded-md border border-transparent focus-within:border-focus-line" : documentColumn}`}
                 >
+                  {layout === "edit" && noteMeta}
+                  {/* TextEditor owns its px-4 py-3 inset. Extend its box into the gutter. */}
                   <TextEditor
+                    className={layout === "split" ? undefined : "-mx-4 -mt-3 w-auto flex-1"}
                     ref={area}
                     markdown
                     data-note-focus="editor"
@@ -1756,11 +1768,11 @@ function Editor({
                 </div>
               </div>
               {layout !== "edit" && (
-                <div className="flex min-h-0 min-w-0 flex-1 basis-0">
+                <div className="relative flex min-h-0 min-w-0 flex-1 basis-0">
                   {layout === "preview" && headings.length > 2 && (
                     <nav
                       aria-label="Outline"
-                      className="hidden w-44 shrink-0 flex-col gap-px overflow-auto border-r border-border py-3 @4xl/main:flex"
+                      className="absolute inset-y-0 left-0 hidden w-44 flex-col gap-px overflow-auto border-r border-border py-3 @4xl/document:flex"
                     >
                       {headings.map((h) => (
                         <Button
@@ -1783,7 +1795,7 @@ function Editor({
                     tabIndex={-1}
                     aria-label={`${title}, reading`}
                     aria-keyshortcuts="e"
-                    className="notes-preview min-h-0 min-w-0 flex-1 overflow-auto border border-transparent px-4 pt-5 pb-16 outline-none focus-visible:border-focus-line focus-visible:shadow-none @xl/main:px-6 @xl/main:pt-8"
+                    className={`notes-preview min-h-0 min-w-0 flex-1 overflow-auto pb-16 outline-none focus-visible:border-focus-line focus-visible:shadow-none ${documentInset} ${gutters}`}
                     onDoubleClick={() => layout === "preview" && show("edit")}
                     onScroll={(e) => {
                       place.readScroll = e.currentTarget.scrollTop
@@ -1802,13 +1814,8 @@ function Editor({
                     }}
                   >
                     {/* A line of about 68 characters at the reading size; tables and code scroll within it. */}
-                    <div className="mx-auto max-w-[68ch] type-reading">
-                      {/* Where the note is and when it last changed, quietly, above its own heading. */}
-                      <div className="mb-3">
-                        <p className="type-meta text-muted-foreground">
-                          {[...(folder ? [folder] : []), `Edited ${edited}`].join(" · ")}
-                        </p>
-                      </div>
+                    <div className={documentColumn}>
+                      {noteMeta}
                       <Markdown size="document" images components={components} onHeadings={setHeadings}>
                         {drawn}
                       </Markdown>
