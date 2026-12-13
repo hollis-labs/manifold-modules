@@ -500,47 +500,64 @@ function Notes({ win, desk, api }: ViewProps) {
       submit()
     }
   })
+  // Nothing matches: the way to make the note sits right under the search. Otherwise it ends the list.
+  const none = listed && shown.length === 0 && found.length === 0
+  const createRow = q && !exact && (
+    <Button
+      data-note-row=""
+      variant="ghost"
+      size="sm"
+      className="justify-start"
+      title={`Start a note called ${q}`}
+      onClick={() => void create()}
+    >
+      <Icon name="plus" />
+      <span className="truncate">Create “{q}”</span>
+    </Button>
+  )
   const library = (
     <Sidebar label="Note library">
       <SidebarHeader>
-        <InputGroup>
-          <InputGroupInput
-            ref={search}
-            placeholder="Find or name a new note…"
-            aria-label="Find or name a new note"
-            aria-keyshortcuts="/"
-            value={query}
-            onChange={(e) => changeQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                // Pressed before the text search has answered: do it the moment it does.
-                if (pending) enterFor.current = q
-                else submit()
-              } else if (e.key === "ArrowDown" && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                // From the box into the list, on the current note if it is there.
-                const all = rows()
-                ;(all.find((r) => r.getAttribute("aria-current")) ?? all[0])?.focus()
-              } else if (e.key === "Escape") {
-                // One layer at a time: the words first, then the search itself.
-                e.preventDefault()
-                e.stopPropagation()
-                if (query) changeQuery("")
-                else leaveFind()
-              }
-            }}
-          />
-          <InputGroupAddon align="inline-end">
-            <InputGroupButton size="icon-xs" title="New note" aria-label="New note" onClick={() => void create()}>
-              <Icon name="plus" />
-            </InputGroupButton>
-          </InputGroupAddon>
-        </InputGroup>
-        {createError && (
-          <p role="alert" className="px-1 pt-1.5 type-label text-destructive">
-            {createError}
-          </p>
-        )}
+        <div className="min-w-0 flex-1">
+          <InputGroup>
+            <InputGroupInput
+              ref={search}
+              placeholder="Find or name a new note…"
+              aria-label="Find or name a new note"
+              aria-keyshortcuts="/"
+              value={query}
+              onChange={(e) => changeQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  // Pressed before the text search has answered: do it the moment it does.
+                  if (pending) enterFor.current = q
+                  else submit()
+                } else if (e.key === "ArrowDown" && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  // From the box into the list, on the current note if it is there.
+                  const all = rows()
+                  ;(all.find((r) => r.getAttribute("aria-current")) ?? all[0])?.focus()
+                } else if (e.key === "Escape") {
+                  // One layer at a time: the words first, then the search itself.
+                  e.preventDefault()
+                  e.stopPropagation()
+                  if (query) changeQuery("")
+                  else leaveFind()
+                }
+              }}
+            />
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton size="icon-xs" title="New note" aria-label="New note" onClick={() => void create()}>
+                <Icon name="plus" />
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
+          {createError && (
+            <p role="alert" className="px-1 pt-1.5 type-label text-destructive">
+              {createError}
+            </p>
+          )}
+        </div>
       </SidebarHeader>
       <SidebarBody
         ref={listBody}
@@ -577,6 +594,7 @@ function Notes({ win, desk, api }: ViewProps) {
             </EmptyContent>
           </Empty>
         )}
+        {none && createRow}
         {shown.map((n) => (
           <NoteRow
             key={n.path}
@@ -595,7 +613,7 @@ function Notes({ win, desk, api }: ViewProps) {
             onOpen={(newWin) => open(h.path, newWin)}
           />
         ))}
-        {listed && shown.length === 0 && found.length === 0 && (
+        {none && (
           <Empty>
             <EmptyHeader>
               <EmptyTitle>{q ? (pending ? "Looking…" : `No note matches “${q}”`) : "No notes yet"}</EmptyTitle>
@@ -617,19 +635,7 @@ function Notes({ win, desk, api }: ViewProps) {
             )}
           </Empty>
         )}
-        {q && !exact && (
-          <Button
-            data-note-row=""
-            variant="ghost"
-            size="sm"
-            className="justify-start"
-            title={`Start a note called ${q}`}
-            onClick={() => void create()}
-          >
-            <Icon name="plus" />
-            <span className="truncate">Create “{q}”</span>
-          </Button>
-        )}
+        {!none && createRow}
       </SidebarBody>
       <SidebarFooter>
         <FootLine>
