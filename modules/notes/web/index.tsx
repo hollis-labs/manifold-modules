@@ -112,6 +112,10 @@ interface Place {
   readScroll?: number
   /** Which of the two last had focus. */
   focus?: "editor" | "reader"
+  /** Words not yet saved when the note was left (to another note), and the revision they began from. */
+  draft?: { text: string; rev: string }
+  /** The save that leaving started, so coming straight back reads what it wrote. */
+  saving?: Promise<void>
 }
 type Places = MutableRefObject<Map<string, Place>>
 
@@ -666,13 +670,23 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
   const openMarks = marks.filter((m) => m.status === "open")
 
   const load = useCallback(
-    (force: boolean) => {
+    (force: boolean, opening = false) => {
       api
         .get<Loaded>(`note?path=${encodeURIComponent(path)}`)
         .then((r) => {
           setLoaded(r)
-          // Take the server's text unless the owner has unsaved words of their own.
-          if (force || !dirtyRef.current) {
+          const left = opening ? place.draft : undefined
+          if (left) {
+            // Words left unsaved when this note was last walked away from come back as they were,
+            // against the revision they began from: still the server's, or a conflict to settle.
+            place.draft = undefined
+            revRef.current = left.rev
+            textRef.current = left.text
+            setText(left.text)
+            dirtyRef.current = true
+            setStatus(r.note.rev === left.rev ? "dirty" : "conflict")
+          } else if (force || !dirtyRef.current) {
+            // Take the server's text unless the owner has unsaved words of their own.
             revRef.current = r.note.rev ?? ""
             textRef.current = r.note.text ?? ""
             setText(textRef.current)
@@ -688,9 +702,18 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
           setError(e.message)
         })
     },
-    [api, path],
+    [api, path, place],
   )
-  useEffect(() => load(true), [load])
+  // Opening waits for the save that leaving this note started, so it reads what that wrote.
+  useEffect(() => {
+    let live = true
+    void (place.saving ?? Promise.resolve()).then(() => {
+      if (live) load(true, true)
+    })
+    return () => {
+      live = false
+    }
+  }, [load, place])
   // The agent (or another window) saved this note: show it, unless the owner is mid-edit.
   useEvent<{ path: string }>("notes.changed", (ev) => {
     if (ev.data?.path === path) load(false)
@@ -705,6 +728,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
     try {
       const n = await api.put<Note>("note", { path, text: sending, rev: revRef.current })
       revRef.current = n.rev ?? ""
+      if (place.draft?.text === sending) place.draft = undefined
       if (textRef.current === sending) {
         dirtyRef.current = false
         setStatus("saved")
@@ -720,7 +744,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
         setStatus((s) => (s === "conflict" ? s : "failed"))
       }
     }
-  }, [api, path])
+  }, [api, path, place])
 
   // Save a moment after the typing stops, and when the window goes away.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each keystroke restarts the wait
@@ -729,7 +753,16 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
     const t = window.setTimeout(() => void save(), 900)
     return () => window.clearTimeout(t)
   }, [status, text, save])
-  useEffect(() => () => void save(), [save])
+  useEffect(
+    () => () => {
+      // Leaving with unsaved words: keep them (in case the save fails) and start the save.
+      if (dirtyRef.current) place.draft = { text: textRef.current, rev: revRef.current }
+      place.saving = save().finally(() => {
+        place.saving = undefined
+      })
+    },
+    [save, place],
+  )
 
   useEffect(() => {
     desk.setDirty(win.id, status === "dirty" || status === "saving" || status === "failed" || status === "conflict")
