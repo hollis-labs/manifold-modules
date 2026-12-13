@@ -130,10 +130,10 @@ function registerNoteActions() {
   if (registered) return
   registered = true
   const mine = (o: ObjectRef) => o.kind === "notes.note" && !!handlersOf(o)
-  // The menu's own "Open in new window" opens the object's card; this one opens the note itself.
+  // The menu's own "Open in new window" opens the object's card; this one is named for what it opens.
   registerObjectAction({
     id: "notes.open-window",
-    label: "Open note in new window",
+    label: "Open in new Notes window",
     icon: "external-link",
     group: "open",
     order: 10,
@@ -329,6 +329,10 @@ function Notes({ win, desk, api }: ViewProps) {
     return () => observer.disconnect()
   }, [])
 
+  // With the note gone (deleted, closed) the next thing to do is find another.
+  useEffect(() => {
+    if (!path) wantSearch.current = true
+  }, [path])
   useEffect(() => {
     if (!wantSearch.current || !search.current) return
     wantSearch.current = false
@@ -627,7 +631,7 @@ interface EditorProps extends ViewProps {
 function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [text, setText] = useState("")
-  const [status, setStatus] = useState<"saved" | "dirty" | "saving" | "conflict" | "missing">("saved")
+  const [status, setStatus] = useState<"saved" | "dirty" | "saving" | "failed" | "conflict" | "missing">("saved")
   const [error, setError] = useState("")
   const [selection, setSelection] = useState("")
   const [showMarks, setShowMarks] = useState(true)
@@ -712,7 +716,12 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
       }
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setStatus("conflict")
-      else setError((e as Error).message)
+      else {
+        // Not saved, and not going to retry on its own: the words stay, the status says so, and
+        // Retry (or Ctrl/Cmd+S, or the next keystroke) tries again.
+        setError((e as Error).message)
+        setStatus((s) => (s === "conflict" ? s : "failed"))
+      }
     }
   }, [api, path])
 
@@ -726,7 +735,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
   useEffect(() => () => void save(), [save])
 
   useEffect(() => {
-    desk.setDirty(win.id, status === "dirty" || status === "saving" || status === "conflict")
+    desk.setDirty(win.id, status === "dirty" || status === "saving" || status === "failed" || status === "conflict")
   }, [desk, win.id, status])
 
   const title = loaded?.note.title ?? path
@@ -773,6 +782,18 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
     // A reading has no selection of the Markdown's: what the agent sees is what is selected now.
     if (layout === "preview") setSelection("")
   }, [layout, ready])
+
+  // A note that opens with nothing focused (after a rename, say) and had focus before takes it back;
+  // one that opens while the owner is on something else is left alone.
+  const recovered = useRef(false)
+  useLayoutEffect(() => {
+    if (!ready || recovered.current) return
+    recovered.current = true
+    const idle = !document.activeElement || document.activeElement === document.body
+    if (!idle || !place.focus) return
+    const el = place.focus === "editor" && layout !== "preview" ? area.current : page.current
+    el?.focus({ preventScroll: true })
+  }, [ready])
 
   /** Show another layout. Writing takes focus; reading leaves it where it was unless asked. */
   const show = (next: LayoutMode, focus: "editor" | "reader" | null = next === "preview" ? null : "editor") => {
@@ -852,6 +873,8 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
     await save()
     try {
       const n = await api.post<Note>("rename", { from: path, to })
+      // The note's place goes with it, and focus comes back to it once it has opened.
+      places.current.set(n.path, { ...place })
       onOpen(n.path)
     } catch (e) {
       setError((e as Error).message)
@@ -951,15 +974,30 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
     page.current?.querySelector(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" })
 
   if (status === "missing") {
+    // Gone while the owner had unsaved words: they are still held, and can be put back.
+    const kept = dirtyRef.current ? textRef.current : ""
+    const restore = async () => {
+      try {
+        await api.post<Note>("notes", { path: path.replace(/\.md$/, ""), text: kept })
+        load(true)
+      } catch (e) {
+        setError((e as Error).message)
+      }
+    }
     return (
       <>
         <ViewHeader compact title={path} leading={<SidebarToggle />} />
         <Empty>
           <EmptyHeader>
             <EmptyDescription>There is no note at {path}.</EmptyDescription>
+            {kept && <EmptyDescription>Your unsaved words are still here.</EmptyDescription>}
+            {error && <EmptyDescription className="text-destructive">{error}</EmptyDescription>}
           </EmptyHeader>
           <EmptyContent>
-            <Button onClick={() => void onCreate(path.replace(/\.md$/, ""))}>Create it</Button>
+            {kept && <Button onClick={() => void restore()}>Restore it with my words</Button>}
+            <Button variant={kept ? "outline" : "default"} onClick={() => void onCreate(path.replace(/\.md$/, ""))}>
+              Create it empty
+            </Button>
           </EmptyContent>
         </Empty>
       </>
@@ -980,7 +1018,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
         summary={
           <span
             role="status"
-            className={`ml-1 shrink-0 type-label ${status === "conflict" ? "text-warning" : "text-muted-foreground"}`}
+            className={`ml-1 shrink-0 type-label ${status === "conflict" ? "text-warning" : status === "failed" ? "text-destructive" : "text-muted-foreground"}`}
             data-status={status}
           >
             {status === "saved"
@@ -989,7 +1027,9 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
                 ? "saving…"
                 : status === "dirty"
                   ? "unsaved"
-                  : "changed elsewhere"}
+                  : status === "failed"
+                    ? "not saved"
+                    : "changed elsewhere"}
           </span>
         }
         viewSwitch={
@@ -1073,7 +1113,23 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
           </Button>
         </div>
       )}
-      {error && <p className="px-3 py-1.5 text-destructive">{error}</p>}
+      {error && (
+        <p className="flex flex-wrap items-center gap-x-2 px-3 py-1.5 text-destructive">
+          {error}
+          {status === "failed" && (
+            <Button
+              variant="link"
+              size="xs"
+              onClick={() => {
+                setError("")
+                void save()
+              }}
+            >
+              retry
+            </Button>
+          )}
+        </p>
+      )}
       {/* A narrow window stacks the text, the preview and the marks instead of squeezing them. */}
       <WindowStage
         tool={
@@ -1108,6 +1164,13 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
                     place.focus = "editor"
                   }}
                   onKeyDown={(e) => {
+                    // Ctrl/Cmd+S keeps the words now (the browser's own Save is not wanted here).
+                    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+                      e.preventDefault()
+                      setError("")
+                      void save()
+                      return
+                    }
                     // Escape steps out of writing, to the reading; the words stay where they are.
                     if (e.key !== "Escape" || layout !== "edit" || e.nativeEvent.isComposing) return
                     e.preventDefault()
