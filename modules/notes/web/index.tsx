@@ -16,8 +16,6 @@ import {
   type Mark,
   type ModuleWeb,
   ObjectActionsMenu,
-  type ObjectRef,
-  registerObjectAction,
   replyMark,
   resolveMark,
   SystemInstancePane,
@@ -50,6 +48,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { FootLine } from "@/components/ui/foot-line"
 import { Input } from "@/components/ui/input"
@@ -116,48 +121,22 @@ const typing = (t: EventTarget | null) =>
 /** True inside a dialog, whose own keys are not the note's. */
 const inDialog = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('[role="dialog"]')
 
-/** What the note's own menu needs from the editor that shows it, carried on the object. */
-interface NoteHandlers {
-  openWindow: () => void
-  rename: () => void
-  remove: () => void
-}
-const handlersOf = (o: ObjectRef) => o.meta?.notes as NoteHandlers | undefined
-// The menu's secondary actions for a note. Registered once; the handlers come with each object, so
-// two windows on two notes (or one) never run each other's.
-let registered = false
-function registerNoteActions() {
-  if (registered) return
-  registered = true
-  const mine = (o: ObjectRef) => o.kind === "notes.note" && !!handlersOf(o)
-  // The menu's own "Open in new window" opens the object's card; this one is named for what it opens.
-  registerObjectAction({
-    id: "notes.open-window",
-    label: "Open in new Notes window",
-    icon: "external-link",
-    group: "open",
-    order: 10,
-    when: mine,
-    run: (o) => handlersOf(o)?.openWindow(),
-  })
-  registerObjectAction({
-    id: "notes.rename",
-    label: "Rename…",
-    icon: "pencil-line",
-    group: "organize",
-    order: 10,
-    when: mine,
-    run: (o) => handlersOf(o)?.rename(),
-  })
-  registerObjectAction({
-    id: "notes.delete",
-    label: "Delete…",
-    icon: "trash",
-    group: "danger",
-    danger: true,
-    when: mine,
-    run: (o) => handlersOf(o)?.remove(),
-  })
+/**
+ * Give focus to an element once nothing makes it inert. The window behind a closing dialog is
+ * inert for a frame or two, and some dialogs hand focus back after we do, so look once more.
+ */
+function focusWhenFree(pick: () => HTMLElement | null | undefined) {
+  let frames = 0
+  const go = () => {
+    const el = pick()
+    if (el?.closest("[inert]") && frames++ < 15) return void window.requestAnimationFrame(go)
+    el?.focus({ preventScroll: true })
+    window.setTimeout(() => {
+      const now = document.activeElement
+      if (el?.isConnected && (!now || now === document.body)) el.focus({ preventScroll: true })
+    }, 150)
+  }
+  window.requestAnimationFrame(go)
 }
 
 /** One row of the list: a note, or a line of a note the search found. */
@@ -339,7 +318,6 @@ function Notes({ win, desk, api }: ViewProps) {
     search.current.focus()
     search.current.select()
   })
-  useEffect(registerNoteActions, [])
 
   const loadList = useCallback(() => {
     api
@@ -822,9 +800,10 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
 
   // A question dialog gives focus back to what asked it (or, if that is gone, to the note).
   const askedFrom = useRef<HTMLElement | null>(null)
-  const ask = (q: Question) => {
+  const menuTrigger = useRef<HTMLButtonElement>(null)
+  const ask = (q: Question, from?: HTMLElement | null) => {
     const here = document.activeElement
-    askedFrom.current = here instanceof HTMLElement && here !== document.body ? here : null
+    askedFrom.current = from ?? (here instanceof HTMLElement && here !== document.body ? here : null)
     setAsking(q)
   }
   // Once the dialog has finished closing. The window behind it can still be inert for a frame or
@@ -832,18 +811,13 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
   const askClosed = () => {
     const back = askedFrom.current
     askedFrom.current = null
-    let frames = 0
-    const restore = () => {
-      const target =
-        back?.isConnected && back.offsetParent !== null
-          ? back
-          : place.focus === "editor" && layout !== "preview"
-            ? area.current
-            : page.current
-      if (target?.closest("[inert]") && frames++ < 15) return void window.requestAnimationFrame(restore)
-      target?.focus({ preventScroll: true })
-    }
-    window.requestAnimationFrame(restore)
+    focusWhenFree(() =>
+      back?.isConnected && back.offsetParent !== null
+        ? back
+        : place.focus === "editor" && layout !== "preview"
+          ? area.current
+          : page.current,
+    )
   }
 
   const markSelection = () => {
@@ -868,7 +842,11 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
       confirmLabel: "Delete",
       danger: true,
     })
-    if (!yes) return
+    if (!yes) {
+      // Declined: back to the menu that offered it, with the note untouched.
+      focusWhenFree(() => menuTrigger.current)
+      return
+    }
     dirtyRef.current = false
     await api.del(`note?path=${encodeURIComponent(path)}`)
     await desk.setArgs(win.id, {})
@@ -887,13 +865,17 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
     }
   }
   const rename = () =>
-    ask({
-      title: "Rename the note",
-      about: "A name, or a path like folder/name.",
-      initial: path.replace(/\.md$/, ""),
-      confirmLabel: "Rename",
-      answer: (to) => void renameTo(to),
-    })
+    ask(
+      {
+        title: "Rename the note",
+        about: "A name, or a path like folder/name.",
+        initial: path.replace(/\.md$/, ""),
+        confirmLabel: "Rename",
+        answer: (to) => void renameTo(to),
+      },
+      // Cancel or rename, focus comes back to the menu that offered it (or, renamed, to the note).
+      menuTrigger.current,
+    )
 
   const follow = useCallback(
     (name: string, newWindow = false) => {
@@ -1061,16 +1043,42 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
           </ToggleGroup>
         }
         // Open in a new window, Rename and Delete are in the note's menu, with the rest.
+        // The note's own actions are one overflow menu, the dangerous ones last and each asking before
+        // it acts. The SDK's generic object menu is kept as it is, under its own share icon.
         trailing={
-          <ObjectActionsMenu
-            object={{
-              kind: "notes.note",
-              id: path,
-              title,
-              body: text,
-              meta: { notes: { openWindow: () => onOpen(path, true), rename, remove: () => void remove() } },
-            }}
-          />
+          <>
+            <ObjectActionsMenu icon="share-2" object={{ kind: "notes.note", id: path, title, body: text }} />
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    ref={menuTrigger}
+                    variant="chrome-icon"
+                    size="icon-sm"
+                    aria-label="Note actions"
+                    title="Note actions"
+                  >
+                    <Icon name="ellipsis" />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => onOpen(path, true)}>
+                  <Icon name="external-link" />
+                  Open note in new window
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={rename}>
+                  <Icon name="pencil-line" />
+                  Rename…
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onClick={() => void remove()}>
+                  <Icon name="trash" />
+                  Delete…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
         }
       >
         <Tooltip>
