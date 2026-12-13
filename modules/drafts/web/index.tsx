@@ -138,7 +138,7 @@ function DraftList({ win, desk, api }: ViewProps) {
         primaryAction={{
           id: "new-draft",
           label: "New draft",
-          icon: <Icon name="file-plus-2" size={13} />,
+          icon: <Icon name="file-plus-corner" size={13} />,
           onSelect: () => void create(),
         }}
       >
