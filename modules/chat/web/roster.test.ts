@@ -147,3 +147,40 @@ test("new source membership is opt-in and private removal cleans only that refer
   assert.equal(inRoster(app, back.update(membershipChange(app.seat, true, back)).membership ?? {}), true)
   assert.deepEqual(list, ["a:same", "b:same"])
 })
+
+test("removal persists across roster reloads for every kind of agent, including local defaults", () => {
+  for (const [source, kind, assistant] of [
+    ["local", undefined, true],
+    ["local", undefined, false],
+    ["primary", undefined, false],
+    ["app", "app", true],
+    ["service", "service", false],
+    ["registry", "mail", false],
+    ["tasks", "exo", false],
+    ["queue", "exo-queue", false],
+  ] as const) {
+    const seat = `${source}:same`
+    const agent = { seat, assistant, source: { kind } }
+    const other = "unrelated:same"
+    const choices = {
+      membership: { [other]: true, ...(kind || assistant ? { [seat]: true } : {}) },
+      hidden: [seat],
+      pinned: [seat, other],
+      groups: [{ id: "a", name: "Team", members: [seat, other] }],
+      aliases: { [seat]: "Alias" },
+    }
+    assert.equal(inRoster(agent, choices.membership), true)
+    const next = { ...choices, ...membershipChange(seat, false, choices) }
+    const reloaded = personalRoster(
+      { source: "primary", tag: "v2", preferences: JSON.parse(JSON.stringify(next)) },
+      choices,
+    )
+    assert.equal(inRoster(agent, reloaded.membership), false)
+    assert.equal(reloaded.membership[other], true)
+    assert.deepEqual(reloaded.hidden, [])
+    assert.deepEqual(reloaded.pinned, [other])
+    assert.deepEqual(reloaded.groups[0].members, [other])
+    assert.equal(reloaded.aliases[seat], "Alias")
+    assert.equal(inRoster(agent, membershipChange(seat, true, reloaded).membership ?? {}), true)
+  }
+})

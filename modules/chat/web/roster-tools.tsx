@@ -130,18 +130,17 @@ export function RosterTools(props: Props) {
         <Icon name="search" /> Browse agents
       </Button>
       {props.canManage && <LocalSetup api={props.api} />}
-      {props.canManage && (
-        <Machines
-          machines={props.machines}
-          api={props.api}
-          reload={props.reload}
-          add={props.changeMembership}
-          browse={() => {
-            void props.discover()
-            setPanel("browse")
-          }}
-        />
-      )}
+      <Machines
+        roster={<RosterList {...props} />}
+        machines={props.machines}
+        api={props.api}
+        reload={props.reload}
+        add={props.changeMembership}
+        browse={() => {
+          void props.discover()
+          setPanel("browse")
+        }}
+      />
       {offline.length > 0 && (
         <MessageNotice tone="error">{offline.map((s) => s.name).join(", ")} unavailable</MessageNotice>
       )}
@@ -341,6 +340,85 @@ function ConnectionsPanel({
         )}
       </DialogFooter>
     </DialogContent>
+  )
+}
+
+// Keep rows removed in this dialog in place so a second click cannot
+// accidentally remove a different agent. Re-adding never calls an agent.
+function RosterList({ available, membership, sources, aliases, changeMembership }: Props) {
+  const [query, search] = useState("")
+  const [removed, keep] = useState<string[]>([])
+  const [busy, working] = useState("")
+  const [error, fail] = useState("")
+  const change = async (key: string, include: boolean) => {
+    working(key)
+    fail("")
+    try {
+      await changeMembership(key, include)
+      keep((prev) => (include ? prev.filter((k) => k !== key) : [...prev, key]))
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "Could not update your roster.")
+    } finally {
+      working("")
+    }
+  }
+  const rows = available
+    .filter((a) => inRoster(a, membership) || removed.includes(a.seat))
+    .map((a) => ({
+      key: a.seat,
+      name: a.name,
+      detail: a.address ?? a.source.name,
+      added: inRoster(a, membership),
+    }))
+  for (const key of Object.keys(membership)) {
+    if (!membership[key] || available.some((a) => a.seat === key)) continue
+    const split = key.indexOf(":")
+    const source = sources.find((s) => s.id === key.slice(0, split))
+    const id = key.slice(split + 1)
+    rows.push({
+      key,
+      name: aliases[key] || (key.startsWith("mail:") ? `Registry contact · ${id.slice(0, 8)}` : id),
+      detail: `${source?.name ?? "Disconnected"} · Unavailable`,
+      added: true,
+    })
+  }
+  const term = query.trim().toLowerCase()
+  const visible = rows.filter((r) => [r.name, r.detail].some((value) => value.toLowerCase().includes(term)))
+  return (
+    <>
+      {(rows.length > 5 || query) && (
+        <Input
+          aria-label="Search my roster"
+          placeholder="Find an agent or source"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+      )}
+      {!visible.length && <p>{term ? "No matching agents." : "Your roster is empty."}</p>}
+      <div className="flex max-h-[45vh] flex-col gap-3 overflow-y-auto">
+        {visible.map((r) => {
+          const label = r.added ? "Remove from chat" : "Add back"
+          return (
+            <div key={r.key} className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="truncate">{r.name}</div>
+                <div className="truncate type-chrome text-muted-foreground">{r.detail}</div>
+              </div>
+              <Button
+                size="xs"
+                variant={r.added ? "outline" : "default"}
+                disabled={!!busy}
+                aria-label={`${label} — ${r.name} · ${r.detail}`}
+                onClick={() => void change(r.key, !r.added)}
+              >
+                {busy === r.key ? "Saving…" : label}
+              </Button>
+            </div>
+          )
+        })}
+      </div>
+      {error && <MessageNotice tone="error">{error}</MessageNotice>}
+    </>
   )
 }
 

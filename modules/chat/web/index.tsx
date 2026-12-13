@@ -370,15 +370,17 @@ function ChatView({ win, desk, api }: ViewProps) {
     [api, desk, reload, select, surfaceMCP],
   )
 
+  const rosterError = (err: unknown) =>
+    desk.confirm({
+      title: "Could not save your roster",
+      message: err instanceof Error ? err.message : String(err),
+      confirmLabel: "OK",
+    })
   const savePreferences = (change: RosterChange) => {
-    void save(change).catch((err: unknown) =>
-      desk.confirm({
-        title: "Could not save your roster",
-        message: err instanceof Error ? err.message : String(err),
-        confirmLabel: "OK",
-      }),
-    )
+    void save(change).catch(rosterError)
   }
+  const changeMembership = (key: string, include: boolean) =>
+    save(membershipChange(key, include, { membership, groups, hidden, pinned: pins }))
   const available = useMemo(
     () =>
       agents.map((s) => {
@@ -389,6 +391,20 @@ function ChatView({ win, desk, api }: ViewProps) {
   )
   const every = useMemo(() => available.filter((a) => inRoster(a, membership)), [available, membership])
   const selected = resolveSession(wanted, every)
+  // An intentional removal clears the selected thread in each open window.
+  // Keep the selection during a source outage so reconnect still works.
+  const selectedAgent = available.find((a) => a.sessions.some((s) => ref(a.source, s.id) === selected))?.seat
+  const lastSelection = useRef<{ session: string; agent: string } | null>(null)
+  useEffect(() => {
+    if (!wanted || wanted !== lastSelection.current?.session) lastSelection.current = null
+    if (wanted && selectedAgent) lastSelection.current = { session: wanted, agent: selectedAgent }
+    const key = lastSelection.current?.agent
+    if (key && membership[key] === false) {
+      lastSelection.current = null
+      writeArgs({ session: "" })
+      if (slim) setShowRoster(true)
+    }
+  }, [wanted, selectedAgent, membership, writeArgs, slim])
   const renameSeat = (seat: string, name: string) => {
     const next = { ...aliases, [seat]: name.trim() }
     if (!next[seat]) delete next[seat]
@@ -497,6 +513,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     onSelect: (id: string) => select(id ? ref(s.source, id) : ""),
     onPin: togglePin,
     onHide: () => toggleHide(s.seat),
+    onRemove: () => void changeMembership(s.seat, false).catch(rosterError),
     onDetails: () => setDetails(s),
     onManage:
       canManage && s.lock?.definition && machines.hosts.some((m) => m.source === s.source.id)
@@ -641,9 +658,7 @@ function ChatView({ win, desk, api }: ViewProps) {
           available={available}
           membership={membership}
           aliases={aliases}
-          changeMembership={(key, include) =>
-            save(membershipChange(key, include, { membership, groups, hidden, pinned: pins }))
-          }
+          changeMembership={changeMembership}
           groups={groups}
           groupID={group?.id ?? ""}
           sourceID={sourceID}
@@ -900,6 +915,7 @@ function SeatRow({
   now,
   onPin,
   onHide,
+  onRemove,
   onDetails,
   onManage,
   onRename,
@@ -919,6 +935,7 @@ function SeatRow({
   now: number
   onPin: (seat: string) => void
   onHide: () => void
+  onRemove: () => void
   onDetails: () => void
   onManage?: () => void
   onRename: (name: string) => void
@@ -1030,6 +1047,7 @@ function SeatRow({
                 hidden={hidden}
                 onPin={() => onPin(seat.seat)}
                 onHide={onHide}
+                onRemove={onRemove}
                 onDetails={onDetails}
                 onManage={onManage}
                 onRename={() => setRenamingSeat(true)}

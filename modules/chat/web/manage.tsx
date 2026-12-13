@@ -62,6 +62,7 @@ export function SeatMenu({
   hidden,
   onPin,
   onHide,
+  onRemove,
   onDetails,
   onManage,
   onRename,
@@ -71,6 +72,7 @@ export function SeatMenu({
   hidden: boolean
   onPin: () => void
   onHide: () => void
+  onRemove: () => void
   onDetails: () => void
   onManage?: () => void
   onRename: () => void
@@ -82,8 +84,8 @@ export function SeatMenu({
           <IconButton
             variant="chrome-icon"
             size="icon-xs"
-            title={`${seat.name}: pin, hide, details`}
-            label={`${seat.name}: pin, hide, details`}
+            title={`Actions for ${seat.name}`}
+            label={`Actions for ${seat.name} · ${seat.address ?? seat.source.name}`}
             icon={<Icon name="ellipsis" size={12} />}
           />
         }
@@ -108,6 +110,10 @@ export function SeatMenu({
         <DropdownMenuItem onClick={onDetails}>
           <Icon name="info" size={13} /> Details and archived sessions
           {seat.archived ? ` (${seat.archived})` : ""}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={onRemove}>
+          <Icon name="minus" size={13} /> Remove from chat
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

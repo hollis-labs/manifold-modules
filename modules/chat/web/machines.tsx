@@ -1,5 +1,5 @@
 import { Icon, type ModuleAPI } from "@hollis-labs/surface-page/sdk"
-import { useEffect, useId, useState } from "react"
+import { type ReactNode, useEffect, useId, useState } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -40,7 +40,7 @@ export function useMachines(api: ModuleAPI, enabled: boolean) {
       .catch(() => {})
     return () => ctrl.abort()
   }, [api, enabled, open])
-  return { hosts, open, show }
+  return { hosts: enabled ? hosts : [], open, show }
 }
 
 interface Shared {
@@ -52,26 +52,27 @@ interface Shared {
 export function Machines({
   machines: { hosts, open, show },
   browse,
+  roster,
   ...shared
 }: Shared & {
   machines: ReturnType<typeof useMachines>
+  roster: ReactNode
   browse: () => void
 }) {
-  if (!hosts.length) return null
   const close = () => show(null)
   return (
     <>
-      <Button size="xs" variant="ghost" className="justify-start" onClick={() => show("deploy")}>
-        <Icon name="plus" /> Deploy agent
+      <Button size="xs" variant="ghost" className="justify-start" onClick={() => show({})}>
+        <Icon name="settings-2" /> Manage agents
       </Button>
-      {hosts.some((m) => m.source) && (
-        <Button size="xs" variant="ghost" className="justify-start" onClick={() => show({})}>
-          <Icon name="settings-2" /> Manage agents
+      {hosts.length > 0 && (
+        <Button size="xs" variant="ghost" className="justify-start" onClick={() => show("deploy")}>
+          <Icon name="plus" /> Deploy agent
         </Button>
       )}
-      {open === "deploy" && <Deploy {...shared} hosts={hosts} browse={browse} close={close} />}
+      {hosts.length > 0 && open === "deploy" && <Deploy {...shared} hosts={hosts} browse={browse} close={close} />}
       {open && open !== "deploy" && (
-        <Manage {...shared} hosts={hosts.filter((m) => m.source)} initial={open} close={close} />
+        <Manage {...shared} roster={roster} hosts={hosts.filter((m) => m.source)} initial={open} close={close} />
       )}
     </>
   )
@@ -452,16 +453,25 @@ function Manage({
   api,
   hosts,
   initial,
+  roster,
   reload,
   add,
   close,
 }: Shared & {
   hosts: Machine[]
   initial: { source?: string; workspace?: string }
+  roster: ReactNode
   close: () => void
 }) {
-  const [source, pick] = useState(initial.source ?? hosts[0]?.source)
+  const [source, pick] = useState(initial.source ?? "")
   const machine = hosts.find((m) => m.source === source)
+  const switchList = (next: string) => {
+    if (source === next) return
+    pick(next)
+    set(undefined)
+    fail("")
+    search("")
+  }
   const [catalog, set] = useState<Catalog>()
   const [row, select] = useState<Installation>()
   const [profile, provider] = useState("")
@@ -534,7 +544,7 @@ function Manage({
   )
   const title =
     action === "remove"
-      ? "Remove agent?"
+      ? "Remove from machine?"
       : action === "restore"
         ? "Restore agent?"
         : action === "change"
@@ -555,68 +565,80 @@ function Manage({
           <DialogDescription>
             {row
               ? `${row.name} · ${machine?.name} / ${row.workspace}`
-              : "Choose a paired machine to change a provider or model, remove an agent, or restore one."}
+              : source
+                ? "Change a provider or model, remove an installation, or restore one on this machine."
+                : "Remove agents from your personal roster and groups. Their sessions and history stay with the original app. Use Browse agents to add them again."}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 type-body">
           {!row && (
             <>
-              <div className="flex flex-wrap gap-2">
-                {hosts.map((m) => (
+              {hosts.length > 0 && (
+                <div className="flex flex-wrap gap-2">
                   <Button
-                    key={m.source}
                     size="sm"
-                    aria-pressed={m.source === source}
-                    variant={m.source === source ? "default" : "outline"}
-                    onClick={() => {
-                      if (source === m.source) return
-                      pick(m.source)
-                      set(undefined)
-                      fail("")
-                      search("")
-                    }}
+                    aria-pressed={!source}
+                    variant={!source ? "default" : "outline"}
+                    onClick={() => switchList("")}
                   >
-                    {m.name}
+                    My roster
                   </Button>
-                ))}
-              </div>
-              {!machine ? (
-                <p>Connect a paired machine in Deploy agent.</p>
-              ) : !catalog && !error ? (
-                <p>Loading agents…</p>
-              ) : catalog && !rows.length ? (
-                <p>No managed agents on this machine.</p>
-              ) : null}
-              {rows.length > 5 && (
-                <Input
-                  id={id}
-                  aria-label="Find agent"
-                  placeholder="Find by name, provider or model"
-                  value={filter}
-                  onChange={(e) => search(e.target.value)}
-                />
-              )}
-              {rows.length > 0 && !visible.length && <p>No matching agents.</p>}
-              <div className="flex max-h-[45vh] flex-col gap-2 overflow-y-auto">
-                {visible.map((v) => (
-                  <div key={v.workspace} className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 flex-col items-start">
-                      <span className="max-w-full truncate">{v.name}</span>
-                      <span className="max-w-full truncate type-chrome text-muted-foreground">
-                        {v.workspace} · {v.profile} · {v.model}
-                      </span>
-                    </span>
+                  {hosts.map((m) => (
                     <Button
-                      variant="outline"
+                      key={m.source}
                       size="sm"
-                      aria-label={`${v.removed ? "View removed" : "Manage"} ${v.name}`}
-                      onClick={() => edit(v)}
+                      aria-pressed={m.source === source}
+                      variant={m.source === source ? "default" : "outline"}
+                      onClick={() => switchList(m.source)}
                     >
-                      {v.removed ? "Removed" : "Manage"}
+                      {m.name}
                     </Button>
+                  ))}
+                </div>
+              )}
+              {!source ? (
+                roster
+              ) : (
+                <>
+                  {!machine ? (
+                    <p>Connect a paired machine in Deploy agent.</p>
+                  ) : !catalog && !error ? (
+                    <p>Loading agents…</p>
+                  ) : catalog && !rows.length ? (
+                    <p>No managed agents on this machine.</p>
+                  ) : null}
+                  {rows.length > 5 && (
+                    <Input
+                      id={id}
+                      aria-label="Find agent"
+                      placeholder="Find by name, provider or model"
+                      value={filter}
+                      onChange={(e) => search(e.target.value)}
+                    />
+                  )}
+                  {rows.length > 0 && !visible.length && <p>No matching agents.</p>}
+                  <div className="flex max-h-[45vh] flex-col gap-2 overflow-y-auto">
+                    {visible.map((v) => (
+                      <div key={v.workspace} className="flex items-center justify-between gap-2">
+                        <span className="flex min-w-0 flex-col items-start">
+                          <span className="max-w-full truncate">{v.name}</span>
+                          <span className="max-w-full truncate type-chrome text-muted-foreground">
+                            {v.workspace} · {v.profile} · {v.model}
+                          </span>
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-label={`${v.removed ? "View removed" : "Manage"} ${v.name}`}
+                          onClick={() => edit(v)}
+                        >
+                          {v.removed ? "Removed" : "Manage"}
+                        </Button>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </>
+              )}
             </>
           )}
           {row &&
@@ -672,8 +694,8 @@ function Manage({
                 {action === "remove" && (
                   <p>
                     This stops the agent and removes it from this machine’s active agents for everyone. The workspace
-                    and history stay on the machine for restore. To change only your view, hide the agent in your
-                    roster.
+                    and history stay on the machine for restore. To change only your own roster, choose Remove from chat
+                    instead.
                   </p>
                 )}
                 {row.removed && (
@@ -696,7 +718,7 @@ function Manage({
                 fail("")
               }}
             >
-              Remove agent
+              Remove from machine
             </Button>
           )}
           <Button

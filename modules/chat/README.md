@@ -8,6 +8,8 @@ Each signed-in person can use **Set personal alias**, pin and reorder agents, hi
 
 The module stores personal choices in its own SQLite store. With authentication disabled, everyone using that app shares one local profile. Existing app settings remain shared configuration. They seed the owner or local profile until its first save. New personal choices never go into app settings.
 
+Choose **⋯ → Remove from chat** on any agent, or open **Manage agents** to edit the full personal roster. With paired machines, the first tab is **My roster**. This list includes hidden agents and saved references to unavailable sources. It works without Tether or any deployment permissions. Removing an entry clears its pin, personal groups and current selection, preserving its alias. Use **Add back** in the open dialog or **Browse agents** later. Re-adding does not restore pins or group membership. No agent process, upstream identity, task or history is deleted.
+
 ## Personal groups and connections
 
 In the agent sidebar, open **Connections** to add a trusted service. Give it a distinct label, its HTTPS URL (or loopback HTTP) and, if required, a dedicated bearer token. A signed-in owner can connect private services. The additional routes are unavailable to other accounts and service keys. With authentication off, anyone who can access the app acts as its single operator. Only use that mode in a trusted local environment.
@@ -109,8 +111,8 @@ The destination must run Tether with an enabled catalog. Select a role or choose
 
 ### Manage installed agents
 
-Use **Manage agents** to pick a connected machine, or choose **Manage agent** from an installed agent's menu. Only the designated pairing owner sees these controls. The machine checks its own catalog, installation version and idle state. The separate `tether.install` credential authorizes changes for all installer-managed workspaces on that machine. Review existing key grants before upgrading the host.
+Choose a machine tab in **Manage agents**, or choose **Manage agent** from an installed agent's menu. Only the designated pairing owner sees machine controls. The machine checks its own catalog, installation version and idle state. The separate `tether.install` credential authorizes changes for all installer-managed workspaces on that machine. Review existing key grants before upgrading the host.
 
 - **Review changes → Save changes** changes the provider or model for one installation. The next message starts a fresh provider session. Existing messages stay visible in chat. Earlier turns are not forwarded to the new session.
-- **Remove agent → Confirm removal** stops the agent and takes it out of service for everyone using that machine. Its saved workspace and history remain there. Find it under **Manage agents → Removed** on the same machine to restore it.
+- **Remove from machine → Confirm removal** stops the agent and takes it out of service for everyone using that machine. Its saved workspace and history remain there. Find it under **Manage agents → [machine] → Removed** to restore it.
 - For a personal list change, use **Hide from the roster** or **Remove from chat**. These never modify the installation.
