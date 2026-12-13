@@ -1,5 +1,44 @@
 # Changelog
 
+## [Unreleased]
+
+### Chat: a personal roster across apps, services and paired machines (#6)
+
+What users get:
+
+- **A personal roster.** Each signed-in person keeps their own aliases, pins, order, hidden agents, filters and personal groups. **Remove from chat** and **Manage agents → My roster** edit the list, and **Browse agents** adds agents back. Removing an entry never deletes an agent, its history or its upstream identity. The existing `pinned_seats`, `seat_names`, `hidden_seats` and `hidden_kinds` settings now only seed the owner's profile until its first save.
+- **Connections.** Add other Manifold apps, agent services and Exo hubs to one roster, each with its own label and credential. Disconnect revokes the route and deletes the local token file. It doesn't touch the remote service or its token.
+- **Session controls** on connected services that support maintenance: pause, stop, strict resume, or start fresh with a handoff note.
+- **Create local agent** (owner only, identity enabled): install a first local assistant from an operator-approved model catalog.
+- **Deploy agent** to an explicitly paired machine, then switch an installed agent's model or remove and restore it from **Manage agents**.
+- Chat with directory contacts through an optional mailbox, and follow Exo tasks in chat.
+- The approvals overlay keeps settled requests filtered out across every source.
+
+New Chat module store. Apps must back it up:
+
+- Chat now declares a module store, `<app data>/modules/chat/chat.db`, with migrations `0001`-`0005`: `roster_preferences` (per-viewer preferences) and `chat_sources` (connections, with `kind` and per-grant targets). The migrations run on first start.
+- Every app that includes Chat must declare this store's backup in its deploy descriptor (a `sqlite_backup` preflight entry for `modules/chat/chat.db`) and add it to the host backup sources. Without that entry, the `deploy.stores` check fails, as it does for Studio today. This store is separate from the app's top-level `chat.db`.
+- Connection tokens are stored as per-connection files (mode 0600) in the module data directory, in plaintext by default. Set `SURFACE_CHAT_TOKEN_STORE=systemd` to encrypt new tokens with user-scoped systemd credentials. Keep that directory and its backups private.
+- The collection's registry requirements now include `checkbox` and `textarea`.
+
+Integrations: all of them are optional. Local agents and the primary `chat.url` service work without any of them, and a missing integration leaves local and direct chat available.
+
+| Integration | Turn it on with | Needs |
+|---|---|---|
+| Manifold app or agent service | **Connections** | The remote app's or service's URL, plus a dedicated key if it requires one |
+| Tether v2 sessions | **Connections → Agent service** | A Tether key with `tether.session` |
+| Exo tasks | **Connections → Exo tasks** | An Exo hub key. Read-only by default; **Allow queued messages** also needs the hub's write permission |
+| Paired machines (**Deploy agent**, **Manage agents**) | `SURFACE_CHAT_MACHINES` | Per host: a Tether catalog, a `tether.session` key and a separate `tether.install` key |
+| Mailbox | `SURFACE_CHAT_MAILBOX` | A Messaging address and credential, plus a trusted directory executable |
+| First local agent | `SURFACE_CHAT_APP_ID`, `SURFACE_CHAT_LOCAL_MODELS` and related settings | Identity enabled and a loopback OpenAI-compatible model |
+
+Exo, Tether and the paired machines keep control of their own runtimes. Disconnecting a connection leaves remote tasks, sessions and installations running. `modules/chat/README.md` has the setup steps.
+
+Upgrade notes:
+
+- Drain any queued chat messages before upgrading. The new client won't replay messages that were queued against the old unqualified chat endpoint.
+- The browser proxy no longer forwards `PATCH /seats/{id}`. Session titles have their own route.
+
 ## [0.3.2] - 2026-12-13
 
 - Released from `maint/v0.3` as v0.3.0 plus the Drafts icon fix below (#7) only. It retracts v0.3.1.
