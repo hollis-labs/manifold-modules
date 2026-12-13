@@ -8,6 +8,7 @@ permissions:
 jobs:
   collection:
     runs-on: [self-hosted, build]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
@@ -15,6 +16,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false   # self-hosted: the Go caches persist on the builder; saving them hung the job
       - uses: actions/setup-node@v4
         with:
           node-version: 24
