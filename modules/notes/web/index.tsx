@@ -324,6 +324,16 @@ function Notes({ win, desk, api }: ViewProps) {
   const [libraryOpen, setLibraryOpen] = useState(true)
   const search = useRef<HTMLInputElement>(null)
   const places: Places = useRef(new Map())
+  // The window is dirty while the open note has unsaved words and also while a note that was left holds
+  // some (a save that failed) or is still being saved: closing then asks first.
+  const [editorDirty, setEditorDirty] = useState(false)
+  const [held, setHeld] = useState(false)
+  const refreshHeld = useCallback(() => {
+    setHeld([...places.current.values()].some((p) => p.draft || p.saving))
+  }, [])
+  useEffect(() => {
+    desk.setDirty(win.id, editorDirty || held)
+  }, [desk, win.id, editorDirty, held])
   // Finding takes the keys at once: with no note open, on "/", and on the way back to the list.
   const wantSearch = useRef(!path)
   // Where focus was when finding began; Escape goes back to it.
@@ -725,6 +735,8 @@ function Notes({ win, desk, api }: ViewProps) {
                 desk={desk}
                 api={api}
                 places={places}
+                onHold={refreshHeld}
+                onDirty={setEditorDirty}
                 onOpen={open}
                 onCreate={create}
               />
@@ -757,11 +769,15 @@ function Notes({ win, desk, api }: ViewProps) {
 interface EditorProps extends ViewProps {
   path: string
   places: Places
+  /** The window's held words (a left note's draft or leaving save) changed: recount them. */
+  onHold: () => void
+  /** Whether this note has unsaved words. */
+  onDirty: (dirty: boolean) => void
   onOpen: (path: string, newWindow?: boolean) => void
   onCreate: (name: string) => Promise<void>
 }
 
-function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps) {
+function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreate }: EditorProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [text, setText] = useState("")
   const [status, setStatus] = useState<"saved" | "dirty" | "saving" | "failed" | "conflict" | "missing">("saved")
@@ -820,6 +836,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
             // Words left unsaved when this note was last walked away from come back as they were,
             // against the revision they began from: still the server's, or a conflict to settle.
             place.draft = undefined
+            onHold()
             revRef.current = left.rev
             textRef.current = left.text
             setText(left.text)
@@ -844,7 +861,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
           else setError(e.message)
         })
     },
-    [api, path, place],
+    [api, path, place, onHold],
   )
   // Opening waits for the save that leaving this note started, so it reads what that wrote.
   useEffect(() => {
@@ -871,7 +888,10 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
       const n = await api.put<Note>("note", { path, text: sending, rev: revRef.current })
       revRef.current = n.rev ?? ""
       setError("")
-      if (place.draft?.text === sending) place.draft = undefined
+      if (place.draft?.text === sending) {
+        place.draft = undefined
+        onHold()
+      }
       if (textRef.current === sending) {
         dirtyRef.current = false
         setStatus("saved")
@@ -889,7 +909,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
         setStatus((s) => (s === "conflict" ? s : "failed"))
       }
     }
-  }, [api, path, place])
+  }, [api, path, place, onHold])
 
   // Save a moment after the typing stops, and when the window goes away.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each keystroke restarts the wait
@@ -904,14 +924,17 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
       if (dirtyRef.current) place.draft = { text: textRef.current, rev: revRef.current }
       place.saving = save().finally(() => {
         place.saving = undefined
+        onHold()
       })
+      onHold()
     },
-    [save, place],
+    [save, place, onHold],
   )
 
   useEffect(() => {
-    desk.setDirty(win.id, status === "dirty" || status === "saving" || status === "failed" || status === "conflict")
-  }, [desk, win.id, status])
+    onDirty(status === "dirty" || status === "saving" || status === "failed" || status === "conflict")
+  }, [onDirty, status])
+  useEffect(() => () => onDirty(false), [onDirty])
 
   const title = loaded?.note.title ?? path
   const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""
