@@ -290,8 +290,17 @@ function Notes({ win, desk, api }: ViewProps) {
   const [notes, setNotes] = useState<Note[]>([])
   const [folder, setFolder] = useState("")
   const [query, setQuery] = useState("")
-  const [hits, setHits] = useState<Hit[] | null>(null)
+  /** The lines the search found, and the words they were found for. */
+  const [hits, setHits] = useState<{ q: string; list: Hit[] } | null>(null)
   const [error, setError] = useState("")
+  // Not loaded yet (so "no notes" is not claimed early), failed to load, or a note that could not be made.
+  const [listed, setListed] = useState(false)
+  const [listError, setListError] = useState("")
+  const [createError, setCreateError] = useState("")
+  const making = useRef(false)
+  const listBody = useRef<HTMLDivElement>(null)
+  /** Where the list was scrolled before a query narrowed it, so clearing puts it back. */
+  const listScroll = useRef<number | null>(null)
   const path = typeof win.args.path === "string" ? win.args.path : ""
 
   const frame = useRef<HTMLDivElement>(null)
@@ -329,9 +338,10 @@ function Notes({ win, desk, api }: ViewProps) {
       .then((r) => {
         setNotes(r.notes)
         setFolder(r.folder)
-        setError("")
+        setListed(true)
+        setListError("")
       })
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => setListError(e.message))
   }, [api])
   useEffect(loadList, [loadList])
   useEvent("notes.changed", loadList)
@@ -355,13 +365,18 @@ function Notes({ win, desk, api }: ViewProps) {
       setHits(null)
       return
     }
+    // Only the latest query's answer is kept; an older one arriving late is dropped.
+    let live = true
     const t = window.setTimeout(() => {
       api
         .get<Hit[]>(`search?q=${encodeURIComponent(q)}`)
-        .then(setHits)
-        .catch(() => setHits([]))
+        .then((list) => live && setHits({ q, list }))
+        .catch(() => live && setHits({ q, list: [] }))
     }, 180)
-    return () => window.clearTimeout(t)
+    return () => {
+      live = false
+      window.clearTimeout(t)
+    }
   }, [api, query])
 
   const open = useCallback(
@@ -386,16 +401,42 @@ function Notes({ win, desk, api }: ViewProps) {
   )
 
   const create = async (name?: string) => {
+    // One at a time: a double click or a held Enter makes one note, not two.
+    if (making.current) return
     const title =
       (name ?? query).trim() || `Untitled ${new Date().toISOString().slice(0, 16).replace("T", " ").replace(":", "")}`
+    making.current = true
+    setCreateError("")
     try {
       const n = await api.post<Note>("notes", { path: title, text: `# ${title.split("/").pop()}\n\n` })
       setQuery("")
       openNew(n.path)
     } catch (e) {
-      setError((e as Error).message)
+      // A name that is already a note opens that note (nothing is overwritten); anything else says why.
+      const mine = `${title.replace(/^\/+/, "").replace(/\.md$/i, "")}.md`.toLowerCase()
+      const existing =
+        e instanceof ApiError && e.status === 409 ? notes.find((n) => n.path.toLowerCase() === mine) : undefined
+      if (existing) {
+        setQuery("")
+        open(existing.path)
+      } else setCreateError((e as Error).message)
+    } finally {
+      making.current = false
     }
   }
+
+  /** The search box's words. Narrowing the list remembers where it was scrolled; clearing returns there. */
+  const changeQuery = (next: string) => {
+    if (query === "" && next !== "" && listBody.current) listScroll.current = listBody.current.scrollTop
+    setCreateError("")
+    setQuery(next)
+  }
+  const cleared = query === ""
+  useLayoutEffect(() => {
+    if (!cleared || listScroll.current === null || !listBody.current) return
+    listBody.current.scrollTop = listScroll.current
+    listScroll.current = null
+  }, [cleared])
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -433,6 +474,32 @@ function Notes({ win, desk, api }: ViewProps) {
   }
   const rows = () => [...(frame.current?.querySelectorAll<HTMLElement>("[data-note-row]") ?? [])]
 
+  const q = query.trim()
+  // The text search answers a moment after the words; until it does, Enter waits instead of making
+  // a note the search was about to find. The last answer stays on screen meanwhile (no flicker).
+  const pending = q.length >= 2 && hits?.q !== q
+  const found = hits?.list ?? []
+  const exact = notes.some(
+    (n) => n.title.toLowerCase() === q.toLowerCase() || n.path.replace(/\.md$/i, "").toLowerCase() === q.toLowerCase(),
+  )
+  /** What Enter does in the search: open the one note, go to lines found in the text, or make the note. */
+  const submit = () => {
+    if (shown.length === 1) open(shown[0].path)
+    else if (shown.length === 0) {
+      // Words in the text go to those lines; only when nothing at all matches is a note made.
+      if (found.length > 0) rows()[0]?.focus()
+      else void create()
+    }
+  }
+  const enterFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (enterFor.current === null) return
+    if (enterFor.current !== q) enterFor.current = null
+    else if (!pending) {
+      enterFor.current = null
+      submit()
+    }
+  })
   const library = (
     <Sidebar label="Note library">
       <SidebarHeader>
@@ -443,11 +510,13 @@ function Notes({ win, desk, api }: ViewProps) {
             aria-label="Find or name a new note"
             aria-keyshortcuts="/"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => changeQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && shown.length === 0) void create()
-              else if (e.key === "Enter" && shown.length === 1) open(shown[0].path)
-              else if (e.key === "ArrowDown" && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                // Pressed before the text search has answered: do it the moment it does.
+                if (pending) enterFor.current = q
+                else submit()
+              } else if (e.key === "ArrowDown" && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 // From the box into the list, on the current note if it is there.
                 const all = rows()
@@ -456,7 +525,7 @@ function Notes({ win, desk, api }: ViewProps) {
                 // One layer at a time: the words first, then the search itself.
                 e.preventDefault()
                 e.stopPropagation()
-                if (query) setQuery("")
+                if (query) changeQuery("")
                 else leaveFind()
               }
             }}
@@ -467,8 +536,15 @@ function Notes({ win, desk, api }: ViewProps) {
             </InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
+        {createError && (
+          <p role="alert" className="px-1 pt-1.5 type-label text-destructive">
+            {createError}
+          </p>
+        )}
       </SidebarHeader>
       <SidebarBody
+        ref={listBody}
+        aria-busy={pending || undefined}
         className="gap-0.5"
         onKeyDown={(e) => {
           const all = rows()
@@ -485,8 +561,22 @@ function Notes({ win, desk, api }: ViewProps) {
         }}
       >
         <span className="sr-only" role="status">
-          {query.trim() ? `${shown.length} matching notes` : ""}
+          {pending ? "Searching" : q ? `${shown.length} notes match, ${found.length} lines in the text` : ""}
         </span>
+        {!listed && !listError && <p className="px-2.5 py-3.5 text-muted-foreground">Loading notes…</p>}
+        {!listed && listError && (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>The notes could not be listed</EmptyTitle>
+              <EmptyDescription className="text-destructive">{listError}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="outline" size="sm" onClick={loadList}>
+                Try again
+              </Button>
+            </EmptyContent>
+          </Empty>
+        )}
         {shown.map((n) => (
           <NoteRow
             key={n.path}
@@ -496,8 +586,8 @@ function Notes({ win, desk, api }: ViewProps) {
             onOpen={(newWin) => open(n.path, newWin)}
           />
         ))}
-        {hits && hits.length > 0 && <SidebarGroupLabel>In the text</SidebarGroupLabel>}
-        {hits?.map((h) => (
+        {found.length > 0 && <SidebarGroupLabel>In the text</SidebarGroupLabel>}
+        {found.map((h) => (
           <NoteRow
             key={`${h.path}:${h.line}`}
             title={h.text}
@@ -505,21 +595,40 @@ function Notes({ win, desk, api }: ViewProps) {
             onOpen={(newWin) => open(h.path, newWin)}
           />
         ))}
-        {shown.length === 0 && !hits?.length && (
+        {listed && shown.length === 0 && found.length === 0 && (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>{query.trim() ? `No note matches “${query.trim()}”` : "No notes yet"}</EmptyTitle>
+              <EmptyTitle>{q ? (pending ? "Looking…" : `No note matches “${q}”`) : "No notes yet"}</EmptyTitle>
               <EmptyDescription>
-                {query.trim() ? "Press Enter to start a note with this name." : "Type a name above to start one."}
+                {q
+                  ? pending
+                    ? "Searching the text of your notes."
+                    : "Nothing has these words. Press Enter, or choose Create, to start a note with this name."
+                  : "Type a name above, or start one here."}
               </EmptyDescription>
             </EmptyHeader>
-            <EmptyContent>
-              <Button variant="outline" size="sm" onClick={() => void create()}>
-                <Icon name="plus" />
-                New note
-              </Button>
-            </EmptyContent>
+            {!q && (
+              <EmptyContent>
+                <Button variant="outline" size="sm" onClick={() => void create()}>
+                  <Icon name="plus" />
+                  New note
+                </Button>
+              </EmptyContent>
+            )}
           </Empty>
+        )}
+        {q && !exact && (
+          <Button
+            data-note-row=""
+            variant="ghost"
+            size="sm"
+            className="justify-start"
+            title={`Start a note called ${q}`}
+            onClick={() => void create()}
+          >
+            <Icon name="plus" />
+            <span className="truncate">Create “{q}”</span>
+          </Button>
         )}
       </SidebarBody>
       <SidebarFooter>
@@ -601,9 +710,11 @@ function Notes({ win, desk, api }: ViewProps) {
             ) : (
               <Empty>
                 <EmptyHeader>
-                  <EmptyTitle>No note open</EmptyTitle>
+                  <EmptyTitle>{listed && notes.length === 0 ? "Your notebook is empty" : "No note open"}</EmptyTitle>
                   <EmptyDescription>
-                    Pick a note from the list, or type a name and press Enter to start one.
+                    {listed && notes.length === 0
+                      ? "Start the first note, or type a name in the search and press Enter."
+                      : "Pick a note from the list, or type a name and press Enter to start one."}
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>
