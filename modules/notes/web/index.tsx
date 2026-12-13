@@ -542,57 +542,76 @@ function Notes({ win, desk, api }: ViewProps) {
         findNote()
       }}
     >
-      <div className="h-full min-h-0" inert={listOver}>
-        <SidebarLayout
-          width="md"
-          narrow="stack"
-          sidebarTitle="Notes"
-          backLabel="All notes"
-          open={narrow ? false : libraryOpen}
-          onOpenChange={(open) => {
-            if (!narrow) return setLibraryOpen(open)
-            // "All notes" is a way to find one: its search is ready to type in.
-            if (open) wantSearch.current = true
-            setBrowse(open)
-          }}
-          collapsedHandle={false}
-          sidebar={library}
-        >
-          {!path && <ViewHeader compact title="Notes" leading={<SidebarToggle />} />}
-          {error && !path ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyDescription className="text-destructive">{error}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : path ? (
-            <Editor
-              key={path}
-              path={path}
-              win={win}
-              desk={desk}
-              api={api}
-              places={places}
-              onOpen={open}
-              onCreate={create}
-            />
-          ) : (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>No note open</EmptyTitle>
-                <EmptyDescription>
-                  Pick a note from the list, or type a name and press Enter to start one.
-                </EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button variant="outline" size="sm" onClick={() => void create()}>
-                  <Icon name="plus" />
-                  New note
-                </Button>
-              </EmptyContent>
-            </Empty>
-          )}
-        </SidebarLayout>
+      <div className="flex h-full min-h-0 flex-col" inert={listOver}>
+        {/* A narrow window's way back to the list. The layout below always draws the same tree (it is
+            told never to switch to its own narrow mode), so the note is not remounted, and loses
+            neither its undo history nor its focus, when the window crosses the narrow width. */}
+        {narrow && path && (
+          <div className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-2.5 py-1.5">
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                wantSearch.current = true
+                setBrowse(true)
+              }}
+            >
+              <Icon name="arrow-left" />
+              All notes
+            </Button>
+          </div>
+        )}
+        <div className="min-h-0 flex-1">
+          <SidebarLayout
+            width="md"
+            narrowBelow={0}
+            sidebarTitle="Notes"
+            open={narrow ? false : libraryOpen}
+            onOpenChange={(open) => {
+              if (!narrow) return setLibraryOpen(open)
+              // "All notes" is a way to find one: its search is ready to type in.
+              if (open) wantSearch.current = true
+              setBrowse(open)
+            }}
+            collapsedHandle={false}
+            sidebar={library}
+          >
+            {!path && <ViewHeader compact title="Notes" leading={<SidebarToggle />} />}
+            {error && !path ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyDescription className="text-destructive">{error}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : path ? (
+              <Editor
+                key={path}
+                path={path}
+                win={win}
+                desk={desk}
+                api={api}
+                places={places}
+                onOpen={open}
+                onCreate={create}
+              />
+            ) : (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>No note open</EmptyTitle>
+                  <EmptyDescription>
+                    Pick a note from the list, or type a name and press Enter to start one.
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button variant="outline" size="sm" onClick={() => void create()}>
+                    <Icon name="plus" />
+                    New note
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            )}
+          </SidebarLayout>
+        </div>
       </div>
       {listOver && <div className="absolute inset-0 z-10 flex min-h-0 flex-col bg-background">{library}</div>}
     </div>
