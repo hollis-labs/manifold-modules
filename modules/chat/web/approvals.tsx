@@ -34,7 +34,12 @@ import {
 } from "@/components/ui/dialog"
 import { Markdown } from "@/components/ui/markdown"
 import { RiskBadge } from "@/components/ui/risk-badge"
-import { localSeats, setForwardSeats } from "./forward"
+import { setForwardSeats } from "./forward"
+import { useRosterPreferences } from "./preferences"
+import { answerApprovals, approvalKey, approvalTitle, pendingApprovals, type SeatApproval } from "./request-model"
+import { agentLabel, inRoster } from "./roster"
+import type { Source } from "./sources"
+import { useAgents } from "./use-agents"
 
 const POLL_MS = 3000
 const DISMISSED_KEY = "chat.approvals.dismissed"
@@ -45,20 +50,6 @@ interface Grant {
   granted_at: string
 }
 const isBridge = (c: ServerCard) => !c.status && (c.subject ?? "").startsWith("mcp:")
-
-interface SeatApproval {
-  session: string
-  seat: string
-  seat_name: string
-  title?: string
-  conversation_id: string
-  approval_id: string
-  tool: string
-  description?: string
-  input?: unknown
-  standing: boolean
-  expires_at?: string
-}
 
 /** One row of the queue, whichever source it came from. */
 interface Item {
@@ -75,11 +66,10 @@ interface Item {
 
 type Answer = "once" | "session" | "deny"
 
-function fromSeat(a: SeatApproval, names: Record<string, string>): Item {
-  const seat = names[a.seat] || a.seat_name
+function fromSeat(a: SeatApproval): Item {
   return {
-    key: `seat:${a.conversation_id}:${a.approval_id}`,
-    from: a.title ? `${seat} · ${a.title}` : seat,
+    key: approvalKey(a),
+    from: approvalTitle(a),
     what: a.tool || "a tool call",
     detail: a.description,
     input: a.input,
@@ -126,12 +116,10 @@ async function answerCard(c: ServerCard, a: Answer) {
   })
 }
 
-export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
+export function ApprovalsOverlay({ api, onSources }: { api: ModuleAPI; onSources: (s: Source[]) => void }) {
   const autoOpen = useSetting<boolean>("chat.approvals_auto_open") ?? true
   const snoozeMin = useSetting<number>("chat.approvals_snooze_minutes") ?? 10
-  const names = (useSetting<Record<string, string>>("chat.seat_names") ?? {}) as Record<string, string>
-  const namesRef = useRef(names)
-  namesRef.current = names
+  const { aliases, membership } = useRosterPreferences(api)
   const [seatItems, setSeatItems] = useState<SeatApproval[]>([])
   const [cards, setCards] = useState<ServerCard[]>([])
   const [open, setOpen] = useState(false)
@@ -173,14 +161,17 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
 
   useEffect(() => claimCards("chat.approvals", isBridge), [])
 
+  const polling = useRef<AbortController | null>(null)
   const loadSeats = useCallback(async () => {
-    try {
-      const r = await api.get<{ approvals: SeatApproval[] }>("h/approvals")
-      setSeatItems(r.approvals ?? [])
-    } catch {
-      // The seat host is away: the queue shows what it has.
-    }
+    polling.current?.abort()
+    const controller = new AbortController()
+    polling.current = controller
+    const pending = await pendingApprovals(api, controller.signal).catch(() => [])
+    if (!controller.signal.aborted) setSeatItems(pending)
   }, [api])
+  useEffect(() => () => polling.current?.abort(), [])
+  useEvent("chat.sources.changed", () => void loadSeats())
+  useEvent("chat.roster.changed", () => void loadSeats())
   const loadCards = useCallback(async () => {
     const r = await fetch("/api/cards", { credentials: "same-origin" }).catch(() => null)
     if (r?.ok) setCards(((await r.json()) as ServerCard[]).filter(isBridge))
@@ -196,19 +187,18 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
   }, [loadSeats, loadCards])
   useEvent("cards.changed", () => void loadCards())
 
-  // The seats Forward offers, kept fresh from here: this overlay is on every page.
+  // The overlay keeps Forward available when there is no chat window.
+  const { agents, sources, error: sourceError } = useAgents(api, 30000)
   useEffect(() => {
-    const read = () =>
-      void api
-        .get<{ seats: { seat: string; name: string }[] }>("h/seats")
-        .catch(() => ({ seats: [] as { seat: string; name: string }[] }))
-        .then(async (r) => [...(r.seats ?? []), ...(await localSeats<{ seat: string; name: string }>())])
-        .then((all) => setForwardSeats(all.map((s) => ({ seat: s.seat, name: namesRef.current[s.seat] || s.name }))))
-        .catch(() => {})
-    read()
-    const t = setInterval(read, 30_000)
-    return () => clearInterval(t)
-  }, [api])
+    if (sources.length && !sourceError) onSources(sources)
+  }, [sources, sourceError, onSources])
+  useEffect(
+    () =>
+      setForwardSeats(
+        agents.filter((a) => inRoster(a, membership)).map((a) => ({ ...a, name: agentLabel(a, aliases) })),
+      ),
+    [agents, aliases, membership],
+  )
 
   // The chat in front shows its own session's approvals inline: the queue is for the others.
   const front = useFocusedWindow()
@@ -216,15 +206,15 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
     front?.module === "chat" ? String((front.args as { session?: string } | undefined)?.session ?? "") : ""
   const items = useMemo(
     () =>
-      [...seatItems.filter((a) => a.session !== inFront).map((a) => fromSeat(a, names)), ...cards.map(fromCard)].filter(
+      [...seatItems.filter((a) => a.session !== inFront).map(fromSeat), ...cards.map(fromCard)].filter(
         (i) => !dismissed.has(i.key),
       ),
-    [seatItems, cards, dismissed, names, inFront],
+    [seatItems, cards, dismissed, inFront],
   )
   // What the chat in front shows inline counts as seen: leaving that chat does not open the
   // queue over the next window; the button says it is waiting.
   useEffect(() => {
-    for (const a of seatItems) if (a.session === inFront) seen.current.add(`seat:${a.conversation_id}:${a.approval_id}`)
+    for (const a of seatItems) if (a.session === inFront) seen.current.add(approvalKey(a))
   }, [seatItems, inFront])
 
   // Open for something new; close when nothing is left.
@@ -245,15 +235,8 @@ export function ApprovalsOverlay({ api }: { api: ModuleAPI }) {
       setError("")
       try {
         const seat = list.filter((i) => i.seat).map((i) => i.seat as SeatApproval)
-        if (seat.length) {
-          const r = await api.post<{ results: { approval_id: string; error?: string }[] }>("h/approvals/answer", {
-            approvals: seat.map((s) => ({ conversation_id: s.conversation_id, approval_id: s.approval_id })),
-            decision: a === "deny" ? "deny" : "allow",
-            scope: a === "session" ? "conversation" : "once",
-          })
-          const failed = r.results.filter((x) => x.error)
-          if (failed.length) setError(failed.map((x) => x.error).join("; "))
-        }
+        if (seat.length)
+          await answerApprovals(api, seat, a === "deny" ? "deny" : "allow", a === "session" ? "conversation" : "once")
         for (const i of list) if (i.card) await answerCard(i.card, a)
       } catch (err) {
         setError(err instanceof Error ? err.message : "The answer did not reach the agent.")

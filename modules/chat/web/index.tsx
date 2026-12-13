@@ -47,7 +47,6 @@ import {
   type ViewProps,
 } from "@hollis-labs/surface-page/sdk"
 import {
-  type ComponentProps,
   type DragEvent,
   type FormEvent,
   memo,
@@ -96,7 +95,9 @@ import { ViewHeader } from "@/components/ui/view-header"
 import { OverlayRegion } from "@/components/ui/window-scope"
 import { ActivityLine, ActivityOverlay, type ContextChip, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
-import { LOCAL_PREFIX, LOCAL_SEATS, localSeats, setForwardSeats } from "./forward"
+import { TaskThread } from "./exo"
+import { setForwardSeats } from "./forward"
+import { MailThread, useMailbox } from "./mailbox"
 import {
   AskToggle,
   fetchPatch,
@@ -108,77 +109,29 @@ import {
   UsageMeter,
 } from "./manage"
 import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
+import { useRosterPreferences } from "./preferences"
 import { seatApprovalRequests } from "./requests"
-import { movePin, orderRoster, parsePins } from "./roster"
+import { agentLabel, inRoster, membershipChange, movePin, orderRoster, type RosterChange, shownAgents } from "./roster"
 import { ROSTER_MAX, ROSTER_MIN } from "./roster-split"
+import { RosterTools } from "./roster-tools"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
+import {
+  hasLifecycle,
+  isExo,
+  localAgents,
+  ref,
+  resolveSession,
+  type Seat,
+  type Session,
+  type Source,
+  type State,
+  scopedAPI,
+  sourceTitle,
+  wire,
+} from "./sources"
+import { TetherControls } from "./tether"
+import { useAgents } from "./use-agents"
 
-type State = "stopped" | "starting" | "idle" | "running" | "stalled" | "waiting" | "crashed"
-
-interface Session {
-  id: string
-  seat: string
-  title?: string
-  created_at: string
-  conversation_id?: string
-  state: State
-  last_error?: string
-  last_event_at?: string
-  active_run?: string
-  ask?: boolean
-}
-
-interface Seat {
-  seat: string
-  name: string
-  summary?: string
-  shape: "continuity" | "concurrent"
-  max_sessions: number
-  adapter: string
-  model?: string
-  effort?: string
-  version?: string
-  error?: string
-  lock?: { repo_sha?: string; [k: string]: unknown }
-  mcp_servers?: string[]
-  surface_tools?: string[]
-  dir?: string
-  archived?: number
-  /** One of the app's own seats (a Nanite agent in this app), not the seat host's. */
-  local?: boolean
-  local_id?: string
-  /** Where its conversation wire is (local seats: the app's /api/agent). */
-  wire_base?: string
-  /** The owner's name for the seat as its host has it (kept in step with chat.seat_names). */
-  display_name?: string
-  /** The seat's own name when the owner renamed it here (chat.seat_names). */
-  defined_name?: string
-  /** The part it plays (lead, specialist, orchestrator, reviewer, worker), from its definition. */
-  kind?: string
-  sessions: Session[]
-}
-
-/** Tell the seat's host (the seat host, or this app for its own seats) the owner's name for it. */
-async function pushSeatName(api: ModuleAPI, seat: string, name: string) {
-  const local = seat.startsWith(LOCAL_PREFIX)
-  const url = local
-    ? `${LOCAL_SEATS}/${encodeURIComponent(seat.slice(LOCAL_PREFIX.length))}`
-    : api.url(`h/seats/${encodeURIComponent(seat)}`)
-  await fetch(url, {
-    method: "PATCH",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ display_name: name }),
-  }).catch(() => undefined)
-}
-
-interface SeatsReply {
-  host: string
-  seats: Seat[]
-}
-
-const WIRE_BASE = "/api/m/chat/h/chat/v1"
-const POLL_MS = 4000
 /** Narrower than this (CSS pixels of the window), the roster opens as an OverlayPanel drawer (G7/G17). */
 const SLIM_PX = 640
 
@@ -263,37 +216,7 @@ function since(iso: string | undefined, now: number): string {
   return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`
 }
 
-function useSeats(api: ModuleAPI) {
-  const [reply, setReply] = useState<SeatsReply | null>(null)
-  const [error, setError] = useState("")
-  const load = useCallback(async () => {
-    // The seat host's seats and the app's own, in one roster.
-    const [remote, local] = await Promise.all([
-      api.get<SeatsReply>("h/seats").then(
-        (r) => ({ ok: true as const, r }),
-        (err: unknown) => ({ ok: false as const, err }),
-      ),
-      localSeats<Seat>(),
-    ])
-    if (remote.ok) {
-      setReply({ ...remote.r, seats: [...remote.r.seats, ...local] })
-      setError("")
-    } else {
-      setReply({ host: "this app", seats: local })
-      setError(
-        local.length ? "" : remote.err instanceof Error ? remote.err.message : "The seat host could not be reached.",
-      )
-    }
-  }, [api])
-  useEffect(() => {
-    void load()
-    const t = setInterval(() => void load(), POLL_MS)
-    return () => clearInterval(t)
-  }, [load])
-  return { reply, error, reload: load }
-}
-
-type SessionRuntime = { sessionId: string; store: ConversationStore; queue: SessionQueue }
+type SessionRuntime = { key: string; base: string; store: ConversationStore; queue: SessionQueue }
 // A session with a queued message keeps its conversation open after its last chat window
 // goes (another window in front, a closed window), so the message still goes when the run ends.
 const sessionRuntimes = createSessionRuntimeRegistry<SessionRuntime>(
@@ -312,7 +235,7 @@ function acquireRuntime(at: QueuedSession): SessionRuntime {
     const store = createConversationStore({ base: at.base, agent: at.session, historyRuns: at.historyRuns })
     const queue = createSessionQueue(
       {
-        send: (text) => store.trySend(text, { queued: true }),
+        send: (text, quick) => store.trySend(text, { queued: true, ...(quick ? { quick: true } : {}) }),
         sendNow: (text) => store.trySend(text, { queued: true, now: true }),
         onRunEnd: store.onRunEnd,
         inputElsewhere: () => {
@@ -330,27 +253,54 @@ function acquireRuntime(at: QueuedSession): SessionRuntime {
     void store.start().then(() => {
       if (queue.get().length && !store.get().run) void queue.flush()
     })
-    return { sessionId: at.session, store, queue }
+    return { key, base: at.base, store, queue }
   })
 }
 
-/** After a reload: send what was queued in this browser, with or without a chat window. */
-function resumeQueuedSessions() {
+// Resume only queues tied to a currently authorized source. Old unbound
+// queues must never follow a replacement host.
+function reconcileSessions(sources: Source[]) {
+  const allowed = new Set(sources.map(wire))
+  sessionRuntimes.disconnect((entry) => !allowed.has(entry.base))
   for (const at of queuedSessions()) {
-    if (sessionRuntimes.has(runtimeKey(at))) continue
+    if (!allowed.has(at.base) || sessionRuntimes.has(runtimeKey(at))) continue
     acquireRuntime(at)
     sessionRuntimes.release(runtimeKey(at))
   }
 }
 
-function ChatOverlay(props: ComponentProps<typeof ApprovalsOverlay>) {
-  useEffect(resumeQueuedSessions, [])
-  return <ApprovalsOverlay {...props} />
+function ChatOverlay(props: { api: ModuleAPI }) {
+  return <ApprovalsOverlay {...props} onSources={reconcileSessions} />
 }
 
 function ChatView({ win, desk, api }: ViewProps) {
-  const { reply, error, reload } = useSeats(api)
-  const selected = (win.args?.session as string | undefined) ?? ""
+  const { agents: liveAgents, sources: liveSources, canManage, error, reload, mailbox } = useAgents(api)
+  const {
+    aliases,
+    filter,
+    pinned: pins,
+    hidden,
+    groups,
+    membership,
+    save,
+    reload: reloadPreferences,
+  } = useRosterPreferences(api)
+  const mail = useMailbox(
+    api,
+    mailbox,
+    Object.keys(membership).some((k) => k.startsWith("mail:") && membership[k]),
+  )
+  const agents = useMemo(() => [...liveAgents, ...mail.contacts], [liveAgents, mail.contacts])
+  const sources = mailbox ? [...liveSources, mail.source] : liveSources
+  const primary = sources.find((s) => s.primary)
+  const primaryID = primary?.id
+  const primaryAPI = useMemo(
+    () => (primaryID ? scopedAPI(api, { id: primaryID, name: "Primary" }) : undefined),
+    [api, primaryID],
+  )
+  const wanted = String(win.args?.session ?? "")
+  const [groupID, setGroupID] = useState("")
+  const [sourceID, setSourceID] = useState("")
   const [busy, setBusy] = useState("")
   // A dev copy of the app names its own MCP endpoint, so new sessions' cards come here.
   const surfaceMCP = (useSetting<string>("chat.surface_mcp_url") ?? "").trim()
@@ -388,12 +338,11 @@ function ChatView({ win, desk, api }: ViewProps) {
   )
 
   const open = useCallback(
-    async (seat: string) => {
-      setBusy(seat)
+    async (seat: Seat) => {
+      setBusy(seat.seat)
       try {
-        const local = seat.startsWith(LOCAL_PREFIX)
-        const s = local
-          ? await fetch(`${LOCAL_SEATS}/${encodeURIComponent(seat.slice(LOCAL_PREFIX.length))}/sessions`, {
+        const s = seat.local
+          ? await fetch(`${localAgents}/${encodeURIComponent(seat.agentID)}/sessions`, {
               method: "POST",
               credentials: "same-origin",
             }).then(async (r) => {
@@ -401,11 +350,11 @@ function ChatView({ win, desk, api }: ViewProps) {
                 throw new Error(((await r.json().catch(() => ({}))) as { message?: string }).message ?? `${r.status}`)
               return (await r.json()) as Session
             })
-          : await api.post<Session>(
-              `h/seats/${encodeURIComponent(seat)}/sessions`,
-              surfaceMCP ? { surface_mcp: surfaceMCP } : undefined,
+          : await scopedAPI(api, seat.source).post<Session>(
+              `h/seats/${encodeURIComponent(seat.agentID)}/sessions`,
+              seat.source.primary && surfaceMCP ? { surface_mcp: surfaceMCP } : undefined,
             )
-        select(s.id)
+        select(ref(seat.source, s.id))
         await reload()
       } catch (err) {
         await desk.confirm({
@@ -420,37 +369,43 @@ function ChatView({ win, desk, api }: ViewProps) {
     [api, desk, reload, select, surfaceMCP],
   )
 
-  // Display names the owner gave seats here; the seat's definition keeps its own.
-  const names = (useSetting<Record<string, string>>("chat.seat_names") ?? {}) as Record<string, string>
-  const every = useMemo(
-    () =>
-      (reply?.seats ?? []).map((s) =>
-        names[s.seat] ? { ...s, name: names[s.seat] as string, defined_name: s.name } : s,
-      ),
-    [reply, names],
-  )
-  const renameSeat = (seat: string, name: string) => {
-    const next = { ...names }
-    if (name.trim()) next[seat] = name.trim()
-    else delete next[seat]
-    void setSetting("chat.seat_names", next)
-    void pushSeatName(api, seat, name.trim())
+  const savePreferences = (change: RosterChange) => {
+    void save(change).catch((err: unknown) =>
+      desk.confirm({
+        title: "Could not save your roster",
+        message: err instanceof Error ? err.message : String(err),
+        confirmLabel: "OK",
+      }),
+    )
   }
-  // The agent's host learns the owner's name for it too (cards and the agent use it): pushed
-  // on rename, and on load wherever the host's copy differs.
-  useEffect(() => {
-    for (const s of reply?.seats ?? []) {
-      const want = names[s.seat] ?? ""
-      if ((s.display_name ?? "") !== want) void pushSeatName(api, s.seat, want)
-    }
-  }, [reply, names, api])
-  useEffect(() => setForwardSeats(every.map((s) => ({ seat: s.seat, name: s.name }))), [every])
-  const hidden = parsePins(useSetting<string>("chat.hidden_seats"))
+  const available = useMemo(
+    () =>
+      agents.map((s) => {
+        const label = agentLabel(s, aliases)
+        return label === s.name ? s : { ...s, name: label, defined_name: s.name }
+      }),
+    [agents, aliases],
+  )
+  const every = useMemo(() => available.filter((a) => inRoster(a, membership)), [available, membership])
+  const selected = resolveSession(wanted, every)
+  const renameSeat = (seat: string, name: string) => {
+    const next = { ...aliases, [seat]: name.trim() }
+    if (!next[seat]) delete next[seat]
+    savePreferences({ aliases: next })
+  }
+  useEffect(() => setForwardSeats(every), [every])
   const [showHidden, setShowHidden] = useState(false)
-  const shown = showHidden ? every : every.filter((s) => !hidden.includes(s.seat))
+  const group = groups.find((g) => g.id === groupID)
+  const filtered = every.filter(
+    (a) => (!group || group.members.includes(a.seat)) && (!sourceID || a.source.id === sourceID),
+  )
+  const shown = shownAgents(filtered, hidden, showHidden)
+  const hiddenCount = filtered.filter((a) => hidden.includes(a.seat)).length
 
   // Agency, division or cell, and kinds: the window's own view of the roster (org.tsx).
-  const org = useRosterOrg(api, writeArgs, win, every, shown)
+  const org = useRosterOrg(primaryAPI, primaryID, writeArgs, win, every, shown, filter, (next) =>
+    savePreferences({ filter: next }),
+  )
   const all = org.listed
   // The manager takes the conversation's place, in a slim window too, with or without a session;
   // closing it goes back to where it was opened from. The session's runtime stays with the window.
@@ -467,44 +422,44 @@ function ChatView({ win, desk, api }: ViewProps) {
     })
   }
   const toggleHide = (seat: string) =>
-    void setSetting(
-      "chat.hidden_seats",
-      (hidden.includes(seat) ? hidden.filter((h) => h !== seat) : [...hidden, seat]).join(","),
-    )
+    savePreferences({
+      hidden: hidden.includes(seat) ? hidden.filter((h) => h !== seat) : [...hidden, seat],
+    })
   const [details, setDetails] = useState<Seat | null>(null)
   // Read once: the panel takes its width when it mounts, and the owner's drag keeps it from then on.
   const savedRosterWidth = useSetting<number>("chat.roster_width")
   const [rosterWidth] = useState(() =>
     savedRosterWidth && savedRosterWidth >= ROSTER_MIN ? Math.min(savedRosterWidth, ROSTER_MAX) : undefined,
   )
-  const pins = parsePins(useSetting<string>("chat.pinned_seats"))
   const recentMin = useSetting<number>("chat.recent_minutes") ?? 15
   const now = Date.now()
   // In a cell the lead comes first, ahead of pins; pins and recency order the rest.
   const roster = org.leadFirst(orderRoster(all, pins, recentMin * 60_000, now))
-  const savePins = (next: string[]) => void setSetting("chat.pinned_seats", next.join(","))
+  const savePins = (next: string[]) => savePreferences({ pinned: next })
   const togglePin = (seat: string) => savePins(pins.includes(seat) ? pins.filter((p) => p !== seat) : [...pins, seat])
   const [dragging, setDragging] = useState("")
   const dropOn = (before: string | null) => {
     if (dragging) savePins(movePin(pins, dragging, before))
     setDragging("")
   }
-  const session = useMemo(() => every.flatMap((s) => s.sessions).find((s) => s.id === selected), [every, selected])
-  const seat = useMemo(() => every.find((s) => s.seat === session?.seat), [every, session])
+  const seat = every.find((a) => a.sessions.some((s) => ref(a.source, s.id) === selected))
+  const session = seat?.sessions.find((s) => ref(seat.source, s.id) === selected)
+  const paneAPI = useMemo(() => (seat ? scopedAPI(api, seat.source) : api), [api, seat?.source.id])
+  const detailsAPI = useMemo(() => (details ? scopedAPI(api, details.source) : api), [api, details])
   // Session state belongs above both responsive layouts and survives roster navigation.
   const runtimes = useRef(new Map<string, SessionRuntime>())
   const [runtime, setRuntime] = useState<SessionRuntime | null>(null)
   const historyMessages = useSetting<number>("chat.history_messages") ?? 25
-  const wireBase = seat?.wire_base ?? WIRE_BASE
+  const wireBase = seat ? wire(seat.source) : ""
   useEffect(() => {
-    if (!selected || !session || !seat) {
+    if (!selected || !session || !seat || seat.source.kind === "mail" || isExo(seat.source)) {
       setRuntime(null)
       return
     }
-    const at = { base: wireBase, session: selected, historyRuns: Math.max(1, Math.ceil(historyMessages / 2)) }
+    const at = { base: wireBase, session: session.id, historyRuns: Math.max(1, Math.ceil(historyMessages / 2)) }
     const key = runtimeKey(at)
     let current = runtimes.current.get(key)
-    if (!current) {
+    if (!current || !sessionRuntimes.has(key)) {
       current = acquireRuntime(at)
       runtimes.current.set(key, current)
     }
@@ -532,12 +487,12 @@ function ChatView({ win, desk, api }: ViewProps) {
   }, [slim, showRoster, runtime])
 
   const rowProps = (s: Seat, leadTag?: boolean) => ({
-    api,
+    api: scopedAPI(api, s.source),
     seat: s,
-    selected,
+    selected: seat?.seat === s.seat ? (session?.id ?? "") : "",
     busy: busy === s.seat,
-    onOpen: open,
-    onSelect: select,
+    onOpen: () => void open(s),
+    onSelect: (id: string) => select(id ? ref(s.source, id) : ""),
     onPin: togglePin,
     onHide: () => toggleHide(s.seat),
     onDetails: () => setDetails(s),
@@ -589,7 +544,8 @@ function ChatView({ win, desk, api }: ViewProps) {
       : filterDivId
         ? org.agencies.filter((a) => a.divisions.some((d) => d.id === filterDivId))
         : org.agencies
-    const foldUnassignedIntoSingle = org.scope === "all" && agenciesToShow.length === 1
+    const foldUnassignedIntoSingle =
+      org.scope === "all" && agenciesToShow.length === 1 && unassigned.every((s) => s.source.primary)
 
     const groups = agenciesToShow
       .map((agency) => {
@@ -634,15 +590,17 @@ function ChatView({ win, desk, api }: ViewProps) {
   }, [org.supported, org.agencies, org.scope, roster.rest])
 
   const rosterEl = (
-    <Sidebar label="Agent seats">
+    <Sidebar label="Agents">
       {/* Same 40px height and hairline as ViewHeader compact beside it so one line runs across. */}
       <SidebarHeader>
         {org.supported ? (
-          <RosterScopeControls org={org} host={reply?.host ?? ""} onManage={openManager} />
+          <RosterScopeControls org={org} host={primary?.name ?? ""} onManage={openManager} />
         ) : (
           <>
-            <SectionLabel>Seats</SectionLabel>
-            <span className="min-w-0 flex-1 truncate type-label text-muted-foreground">{reply ? reply.host : ""}</span>
+            <SectionLabel>Agents</SectionLabel>
+            <span className="min-w-0 flex-1 truncate type-label text-muted-foreground">
+              {sources.length > 1 ? `${sources.length} sources` : "This app"}
+            </span>
           </>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -656,13 +614,37 @@ function ChatView({ win, desk, api }: ViewProps) {
             variant="chrome-icon"
             size="icon-xs"
             title="Refresh"
-            onClick={() => void refreshAll(reload, org.reload)}
+            onClick={() => {
+              void reloadPreferences()
+              void mail.discover()
+              void refreshAll(reload, org.reload)
+            }}
             label="Refresh the roster"
             icon={<Icon name="refresh-cw" size={12} />}
           />
         </div>
       </SidebarHeader>
       <SidebarBody>
+        <RosterTools
+          api={api}
+          sources={sources}
+          canManage={canManage}
+          agents={every}
+          discover={mail.discover}
+          available={available}
+          membership={membership}
+          aliases={aliases}
+          changeMembership={(key, include) =>
+            save(membershipChange(key, include, { membership, groups, hidden, pinned: pins }))
+          }
+          groups={groups}
+          groupID={group?.id ?? ""}
+          sourceID={sourceID}
+          onGroup={setGroupID}
+          onSource={setSourceID}
+          saveGroups={(groups) => save({ groups })}
+          reload={reload}
+        />
         {error && (
           <MessageNotice tone="error" className="px-2 py-1">
             {error}
@@ -753,30 +735,35 @@ function ChatView({ win, desk, api }: ViewProps) {
         ) : (
           roster.rest.length > 0 && (
             <SidebarGroup>
-              {roster.pinned.length > 0 && <SidebarGroupLabel>All seats</SidebarGroupLabel>}
+              {roster.pinned.length > 0 && <SidebarGroupLabel>All agents</SidebarGroupLabel>}
               {roster.rest.map((s) => (
                 <SeatRow key={s.seat} {...rowProps(s)} recent={roster.recent.has(s.seat)} />
               ))}
             </SidebarGroup>
           )
         )}
-        {reply && every.length === 0 && (
-          <p className="px-2 py-1 type-chrome text-muted-foreground">No seats on this host.</p>
+        {!!(group || sourceID) && filtered.length === 0 && (
+          <MessageNotice tone="quiet">No agents available in this selection.</MessageNotice>
         )}
-        <RosterOrgNotes org={org} hasSeats={!!reply && every.length > 0} onManage={openManager} />
+        {!group && !sourceID && sources.length > 0 && every.length === 0 && (
+          <p className="px-2 py-1 type-chrome text-muted-foreground">
+            {available.length ? "Choose agents in Browse agents." : "No agents here yet."}
+          </p>
+        )}
+        <RosterOrgNotes org={org} hasSeats={!!sources.length && every.length > 0} onManage={openManager} />
       </SidebarBody>
       <SidebarFooter>
         <FootLine variant="pane">
           <FootLineCounts>
             <span>
-              {hidden.length > 0
-                ? `${hidden.length} hidden${runningCount > 0 ? ` · ${runningCount} running` : ""}`
+              {hiddenCount > 0
+                ? `${hiddenCount} hidden${runningCount > 0 ? ` · ${runningCount} running` : ""}`
                 : runningCount > 0
-                  ? `${every.length} seats · ${runningCount} running`
-                  : `${every.length} ${every.length === 1 ? "seat" : "seats"}`}
+                  ? `${every.length} agents · ${runningCount} running`
+                  : `${every.length} ${every.length === 1 ? "agent" : "agents"}`}
             </span>
           </FootLineCounts>
-          {hidden.length > 0 && (
+          {hiddenCount > 0 && (
             <FootLineActions>
               <Button variant="ghost" size="xs" onClick={() => setShowHidden((v) => !v)}>
                 {showHidden ? "Hide" : "Show"}
@@ -786,26 +773,32 @@ function ChatView({ win, desk, api }: ViewProps) {
         </FootLine>
       </SidebarFooter>
       <SeatDetails
-        api={api}
+        key={details?.seat ?? ""}
+        api={detailsAPI}
         seat={details}
         open={!!details}
         onOpenChange={(o) => !o && setDetails(null)}
         onChanged={reload}
-        onSelect={select}
+        onSelect={(id) => {
+          if (details) select(ref(details.source, id))
+        }}
       />
     </Sidebar>
   )
 
   const threadEl = (
     <main className="flex size-full min-w-0 flex-col bg-background">
-      {org.managing ? (
+      {org.managing && primaryAPI ? (
         <OrgManager
-          api={api}
+          key={primaryID}
+          api={primaryAPI}
           desk={desk}
-          agencies={org.agencies}
+          agencies={org.original}
           status={org.status}
           error={org.error}
-          agents={every.map((s) => ({ seat: s.seat, name: s.name, kind: kindOf(s.kind) }))}
+          agents={every
+            .filter((s) => s.source.primary)
+            .map((s) => ({ seat: s.agentID, name: s.name, kind: kindOf(s.kind) }))}
           state={org.manager}
           setState={org.setManager}
           onChanged={org.reload}
@@ -815,12 +808,16 @@ function ChatView({ win, desk, api }: ViewProps) {
             closeManager()
           }}
         />
-      ) : session && seat && runtime?.sessionId === selected ? (
+      ) : seat && isExo(seat.source) ? (
+        <TaskThread key={seat.seat} agent={seat} api={api} />
+      ) : seat?.source.kind === "mail" && mail.sender ? (
+        <MailThread key={seat.seat} agent={seat} sender={mail.sender} api={api} />
+      ) : session && seat && runtime?.key === `${wireBase}:${session.id}` ? (
         <SessionPane
-          key={`${session.id}:${session.conversation_id ?? ""}`}
+          key={`${selected}:${session.conversation_id ?? ""}`}
           store={runtime.store}
           queue={runtime.queue}
-          api={api}
+          api={paneAPI}
           desk={desk}
           seat={seat}
           session={session}
@@ -835,8 +832,12 @@ function ChatView({ win, desk, api }: ViewProps) {
           <ViewHeader compact leading={<SidebarToggle />} title="Agent chat" />
           <ConversationEmptyState
             icon={<Icon name="messages-square" size={28} />}
-            title="Pick a seat"
-            description="A continuity seat keeps one long-running session; a concurrent seat can run several."
+            title={wanted && !session ? "Session unavailable" : "Pick an agent"}
+            description={
+              wanted && !session
+                ? "Check the original connection or pick another agent."
+                : "Some agents keep a single conversation. Others can run several sessions."
+            }
           />
         </div>
       )}
@@ -857,7 +858,7 @@ function ChatView({ win, desk, api }: ViewProps) {
         onSizeChange={(px) => void setSetting("chat.roster_width", px).catch(() => {})}
         narrow="overlay"
         narrowBelow={SLIM_PX}
-        sidebarTitle="Agent seats"
+        sidebarTitle="Agents"
         shortcut
         collapsedHandle={false}
         sidebar={rosterEl}
@@ -900,7 +901,7 @@ function SeatRow({
   seat: Seat
   selected: string
   busy: boolean
-  onOpen: (seat: string) => void
+  onOpen: () => void
   onSelect: (id: string) => void
   pinned?: boolean
   hidden?: boolean
@@ -939,7 +940,7 @@ function SeatRow({
   const openSeat = () => {
     if (only) onSelect(only.id)
     else if (latest) onSelect(latest.id)
-    else if (continuity || canAdd) onOpen(seat.seat)
+    else if (continuity || canAdd) onOpen()
   }
   const aggState = !continuity && seat.sessions.length > 0 ? aggregateSeatState(seat.sessions) : undefined
   const rowState: State | undefined = seat.error ? "crashed" : (only?.state ?? aggState)
@@ -972,6 +973,7 @@ function SeatRow({
           <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
           <RenameField
             value={seat.name}
+            label="Personal alias (clear to reset)"
             onSave={(name) => {
               setRenamingSeat(false)
               onRename(name)
@@ -984,15 +986,17 @@ function SeatRow({
           lead={lead}
           disabled={busy}
           selected={active}
-          title={seat.error || seat.summary}
+          title={seat.error || seat.summary || sourceTitle(seat)}
           onClick={() => (seat.error ? onDetails() : openSeat())}
           meta={rowAge && <span className={recent ? "text-foreground" : undefined}>{rowAge}</span>}
           detail={
-            exceptionState && (
+            exceptionState ? (
               <>
                 <span className={stateTextTone[exceptionState]}>{exceptionLabel}</span>
-                {exceptionReason && ` · ${exceptionReason}`}
+                {exceptionReason && ` · ${exceptionReason}`} · {seat.source.name}
               </>
+            ) : (
+              (seat.address ?? seat.source.name)
             )
           }
           actions={
@@ -1006,7 +1010,7 @@ function SeatRow({
                   className="size-6 text-muted-foreground"
                   title={`New session with ${seat.name}`}
                   aria-label={`New session with ${seat.name}`}
-                  onClick={() => onOpen(seat.seat)}
+                  onClick={() => onOpen()}
                 >
                   {busy ? <Spinner className="size-3" /> : <Icon name="plus" size={13} />}
                 </Button>
@@ -1179,6 +1183,7 @@ function SessionPane({
     },
     [api, session.id, store, onChanged, onSelect],
   )
+  const held = seat.source.kind === "service" && session.maintenance_hold === true
   const stopped = session.state === "stopped" || session.state === "crashed"
   const titled = seat.shape !== "continuity" || !!session.title || renaming
   const showLogs = useCallback(async () => {
@@ -1211,7 +1216,7 @@ function SessionPane({
               )}
             </div>
           }
-          title={seat.name}
+          title={sourceTitle(seat)}
           summary={
             <span className="inline-flex min-w-0 max-w-full items-center gap-2">
               {titled && (
@@ -1232,20 +1237,36 @@ function SessionPane({
                 aria-pressed={searching}
                 onClick={() => setSearching((v) => !v)}
               />
+              {seat.source.kind === "service" &&
+                typeof session.maintenance_hold === "boolean" &&
+                session.conversation_id && (
+                  <TetherControls
+                    api={api}
+                    agent={seat.agentID}
+                    title={sourceTitle(seat)}
+                    session={session}
+                    refresh={onChanged}
+                  />
+                )}
               <SessionActions
-                local={!!seat.local}
+                local={!hasLifecycle(seat.source) || held}
                 running={!stopped}
                 continuity={seat.shape === "continuity"}
                 disabled={!!acting}
                 onAct={(verb) => void act(verb)}
                 onRename={() => setRenaming(true)}
                 onLogs={() => void showLogs()}
-                onPopOut={() => void desk.open("chat", { key: session.id, args: { session: session.id } })}
+                onPopOut={() =>
+                  void desk.open("chat", {
+                    key: ref(seat.source, session.id),
+                    args: { session: ref(seat.source, session.id) },
+                  })
+                }
               />
             </>
           }
         >
-          {!seat.local && stopped && (
+          {hasLifecycle(seat.source) && !held && stopped && (
             <Button size="xs" variant="outline" disabled={!!acting} onClick={() => void act("start")}>
               <Icon name="play" size={12} />
               Start
@@ -1258,8 +1279,12 @@ function SessionPane({
             </span>
           )}
           {scopeNote && <MetaLine items={[scopeNote]} />}
-          {!seat.local && <UsageMeter api={api} session={session.id} seat={seat.seat} refresh={turnsDone} />}
-          {!seat.local && <AskToggle api={api} session={session.id} ask={!!session.ask} onChanged={onChanged} />}
+          {hasLifecycle(seat.source) && (
+            <UsageMeter api={api} session={session.id} seat={seat.agentID} refresh={turnsDone} />
+          )}
+          {hasLifecycle(seat.source) && (
+            <AskToggle api={api} session={session.id} ask={!!session.ask} onChanged={onChanged} />
+          )}
         </ViewHeader>
         {renaming && (
           <div className="px-3 py-2">
@@ -1306,7 +1331,7 @@ function SessionPane({
       {store && searching && <SearchBar store={store} onJump={setFocus} onClose={() => setSearching(false)} />}
       <ConversationLayout>
         <OverlayRegion className="relative flex min-h-0 flex-1 flex-col">
-          {store && <Thread store={store} session={session.id} seatName={seat.name} focus={focus} />}
+          {store && <Thread store={store} session={ref(seat.source, session.id)} seatName={seat.name} focus={focus} />}
           {store && <ActivityOverlay store={store} open={activityOpen} onOpenChange={setActivityOpen} />}
         </OverlayRegion>
         <ConversationLane>
@@ -1322,12 +1347,21 @@ function SessionPane({
               onDrop={handleCiteDrop}
             />
           )}
-          {store && (
+          {held && (
+            <p className="py-3 text-center type-body text-muted-foreground">
+              New messages paused in Tether. Open Session controls to continue.
+            </p>
+          )}
+          {seat.source.kind === "service" && !held && session.pending_handoff && (
+            <p className="type-chrome text-muted-foreground">Tether will include your handoff with the next message.</p>
+          )}
+          {store && !held && (
             <Composer
               store={store}
               queue={queue}
-              session={session.id}
+              session={ref(seat.source, session.id)}
               seatName={seat.name}
+              quickModel={seat.assistant && seat.local ? seat.quickModel : undefined}
               contextChips={contextChips}
               onClearContext={clearContext}
               onDragOver={handleCiteDragOver}
@@ -1423,7 +1457,7 @@ const Thread = memo(function Thread({
                 <ConversationEmptyState
                   icon={<Icon name="message-circle" size={24} />}
                   title="Say hello"
-                  description="The seat's agent answers here."
+                  description="The agent answers here."
                 />
               )}
               {ids.map((id, idx) => (
@@ -1706,11 +1740,11 @@ function queueReason(refusal: QueueRefusal | null, seatName: string): string {
     case "busy":
       return `Not sent yet. ${seatName} is still finishing.`
     case "unreachable":
-      return "Not sent. The seat host is not answering."
+      return "Not sent. The agent service is not answering."
     case "unsupported":
       return `Not sent now. ${seatName} cannot take a message while it works; it goes when it finishes.`
     default:
-      return `Not sent. ${refusal.message || "The seat host refused it."}`
+      return `Not sent. ${refusal.message || "The agent service refused it."}`
   }
 }
 
@@ -1742,6 +1776,7 @@ function Composer({
   queue: sessionQueue,
   session,
   seatName,
+  quickModel,
   contextChips = [],
   onClearContext,
   onDragOver,
@@ -1751,11 +1786,14 @@ function Composer({
   queue: SessionQueue
   session: string
   seatName: string
+  quickModel?: string
   contextChips?: ContextChip[]
   onClearContext?: () => void
   onDragOver?: (e: DragEvent) => void
   onDrop?: (e: DragEvent) => void
 }) {
+  const [quickChoice, setQuickChoice] = useState(true)
+  const quick = !!quickModel && quickChoice
   const busy = useChatBusy(store)
   // The host takes a message into the running run: Send now is offered, and only then.
   const steer = useChat(store, (s) => s.steer === true)
@@ -1766,6 +1804,7 @@ function Composer({
   const shared = useMemo(() => sessionDraft(session), [session])
   const draft = useSyncExternalStore(shared.subscribe, shared.get)
   const setDraft = shared.set
+  const needsFull = quick && (contextChips.length > 0 || new TextEncoder().encode(draft.trim()).length > 8000)
   const queue = useSyncExternalStore(sessionQueue.subscribe, sessionQueue.get)
   const refusal = useSyncExternalStore(sessionQueue.subscribe, sessionQueue.refusal)
   const textarea = useRef<HTMLTextAreaElement>(null)
@@ -1774,10 +1813,10 @@ function Composer({
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const text = appendContextRefs(shared.get().trim(), contextChips)
-    if (!text) return
+    if (!text || needsFull) return
     setDraft("")
     onClearContext?.()
-    sessionQueue.enqueue(text)
+    sessionQueue.enqueue(text, quick)
     // Read the store, not this render: a send accepted a moment ago already made the agent busy.
     if (!store.get().run) void sessionQueue.flush()
   }
@@ -1790,12 +1829,14 @@ function Composer({
     onClearContext?.()
     void sessionQueue.sendNow(sessionQueue.enqueue(text))
   }
-  const offerNow = busy && steer
+  const offerNow = busy && steer && !quickModel
 
   /** Out of the queue and into the composer, before any draft, with the caret at the end. */
   const edit = (id: string) => {
+    const original = queue.find((q) => q.id === id)
     const text = sessionQueue.take(id)
     if (text === undefined) return
+    if (quickModel && original) setQuickChoice(original.quick === true)
     const current = shared.get()
     const next = current.trim() ? `${text}\n\n${current}` : text
     setDraft(next)
@@ -1889,7 +1930,10 @@ function Composer({
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-0.5">
-                    {steer && (
+                    {quickModel && (
+                      <span className="type-chrome text-muted-foreground">{q.quick ? "Quick chat" : "Full tools"}</span>
+                    )}
+                    {steer && !quickModel && (
                       <Button type="button" size="xs" variant="ghost" onClick={() => void sessionQueue.sendNow(q.id)}>
                         Send now
                       </Button>
@@ -1929,6 +1973,38 @@ function Composer({
             )}
           </div>
         )}
+        {quickModel && (
+          <div className="flex flex-wrap items-center gap-2 px-1">
+            <fieldset className="flex items-center gap-1" aria-label="Assistant mode">
+              <Button
+                size="xs"
+                variant={quick ? "secondary" : "ghost"}
+                aria-pressed={quick}
+                onClick={() => setQuickChoice(true)}
+              >
+                Quick chat
+              </Button>
+              <Button
+                size="xs"
+                variant={!quick ? "secondary" : "ghost"}
+                aria-pressed={!quick}
+                onClick={() => setQuickChoice(false)}
+              >
+                Full tools
+              </Button>
+            </fieldset>
+            <span className="type-chrome text-muted-foreground">
+              {quick ? `${quickModel} · Recent text only` : "App tools and context · May take several minutes"}
+            </span>
+          </div>
+        )}
+        {needsFull && (
+          <MessageNotice tone="quiet">
+            {contextChips.length > 0
+              ? "Choose Full tools to use attached context."
+              : "Shorten the message to 8,000 bytes or choose Full tools."}
+          </MessageNotice>
+        )}
         <PromptInput onSubmit={submit}>
           <PromptInputTextarea
             ref={textarea}
@@ -1937,7 +2013,7 @@ function Composer({
             placeholder={
               !busy
                 ? `Message ${seatName}…`
-                : steer
+                : offerNow
                   ? `Steer ${seatName}…`
                   : `${seatName} is working. Enter queues your message.`
             }
@@ -1965,7 +2041,7 @@ function Composer({
               status={busy && !draft.trim() ? "streaming" : "ready"}
               queueCount={queue.length}
               onStop={store.stop}
-              disabled={!busy && !draft.trim()}
+              disabled={needsFull || (!busy && !draft.trim())}
             />
           </PromptInputFooter>
         </PromptInput>

@@ -146,20 +146,22 @@ func (m *mod) mountUsage() {
 
 func (m *mod) sessionUsage(w http.ResponseWriter, r *http.Request) {
 	var u hostUsage
-	if err := m.hostGet(r.Context(), "/sessions/"+url.PathEscape(r.PathValue("id"))+"/usage", &u); err != nil {
+	if err := m.hostGet(r.Context(), r.PathValue("source"), "/sessions/"+url.PathEscape(r.PathValue("id"))+"/usage", &u); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"code": "seat_host", "message": err.Error()})
 		return
 	}
 	out := map[string]any{"usage": u, "api_equivalent": m.price(r.Context(), u.Models)}
-	if sub := m.subscriptionFor(r.Context(), u.Adapter, strings.TrimSpace(r.URL.Query().Get("seat"))); sub != nil {
-		out["subscription"] = sub
+	if id := r.PathValue("source"); id == "" || id == m.primaryID() {
+		if sub := m.subscriptionFor(r.Context(), u.Adapter, strings.TrimSpace(r.URL.Query().Get("seat"))); sub != nil {
+			out["subscription"] = sub
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (m *mod) seatsUsage(w http.ResponseWriter, r *http.Request) {
 	since := strings.TrimSpace(r.URL.Query().Get("since"))
-	seats, err := m.hostSeatsUsage(r.Context(), since)
+	seats, err := m.hostSeatsUsage(r.Context(), r.PathValue("source"), since)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"code": "seat_host", "message": err.Error()})
 		return
@@ -225,7 +227,7 @@ func (m *mod) subscriptionFor(ctx context.Context, adapter, seat string) *subscr
 		}
 	}
 	sub := &subscription{Account: firstNonEmpty(e.AccountLabel, e.AccountID), Plan: e.Plan, Window: win,
-		Basis: "Account-wide window from usage-monitor; the seat's share is its part of this seat host's API-equivalent use in the window (other use of the account is not counted)."}
+		Basis: "This agent’s share is based on the connected service’s estimated API usage during the account window."}
 	if seat == "" || win.WindowSeconds == nil || win.ResetsAt == "" {
 		return sub
 	}
@@ -234,7 +236,7 @@ func (m *mod) subscriptionFor(ctx context.Context, adapter, seat string) *subscr
 		return sub
 	}
 	start := reset.Add(-time.Duration(*win.WindowSeconds) * time.Second)
-	seats, err := m.hostSeatsUsage(ctx, start.UTC().Format(time.RFC3339))
+	seats, err := m.hostSeatsUsage(ctx, m.primaryID(), start.UTC().Format(time.RFC3339))
 	if err != nil {
 		return sub
 	}
@@ -372,7 +374,7 @@ func (m *mod) capacityEntries(ctx context.Context) ([]capacityEntry, error) {
 	return reply.Entries, nil
 }
 
-func (m *mod) hostSeatsUsage(ctx context.Context, since string) (map[string]hostUsage, error) {
+func (m *mod) hostSeatsUsage(ctx context.Context, source, since string) (map[string]hostUsage, error) {
 	path := "/usage"
 	if since != "" {
 		path += "?since=" + url.QueryEscape(since)
@@ -380,15 +382,18 @@ func (m *mod) hostSeatsUsage(ctx context.Context, since string) (map[string]host
 	var reply struct {
 		Seats map[string]hostUsage `json:"seats"`
 	}
-	if err := m.hostGet(ctx, path, &reply); err != nil {
+	if err := m.hostGet(ctx, source, path, &reply); err != nil {
 		return nil, err
 	}
 	return reply.Seats, nil
 }
 
 // hostGet reads a seat-host route with the host's token.
-func (m *mod) hostGet(ctx context.Context, path string, into any) error {
-	u, token, err := m.target()
+func (m *mod) hostGet(ctx context.Context, source, path string, into any) error {
+	u, token, kind, err := m.sourceTarget(ctx, source)
+	if kind == "app" || exoKind(kind) {
+		return errSourceUnavailable
+	}
 	if err != nil {
 		return err
 	}
@@ -444,7 +449,8 @@ func getJSON(ctx context.Context, rawURL, token string, into any) error {
 	if token != "" {
 		req.Header.Set(proxyHeaderAuth, "Bearer "+token)
 	}
-	resp, err := http.DefaultClient.Do(req) //nolint:gosec // owner-configured URL
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req) //nolint:gosec // owner-configured URL
 	if err != nil {
 		return err
 	}

@@ -765,3 +765,45 @@ test("without send now on the store, a queue never sends now", async () => {
   assert.equal(queue.get().length, 1)
   queue.dispose()
 })
+
+test("disconnect disposes a queued connection without closing another host's matching session", () => {
+  const disposed: string[] = []
+  const registry = createSessionRuntimeRegistry<string>(
+    (s) => disposed.push(s),
+    () => true,
+  )
+  registry.acquire("first:same", () => "first")
+  registry.acquire("second:same", () => "second")
+  registry.release("first:same")
+  registry.disconnect((host) => host === "first")
+  assert.deepEqual(disposed, ["first"])
+  assert.equal(registry.has("second:same"), true)
+  assert.equal(registry.has("first:same"), false)
+})
+
+test("quick replies stay text-only across a queue and cannot steer an active tool run", async () => {
+  let end = (_run: string) => {}
+  const modes: boolean[] = []
+  const queue = createSessionQueue({
+    send: async (_text, quick) => {
+      modes.push(!!quick)
+      return true
+    },
+    sendNow: async () => {
+      throw new Error("steered a tool run")
+    },
+    onRunEnd: (fn) => {
+      end = fn
+      return () => {}
+    },
+  })
+  const id = queue.enqueue("first", true)
+  queue.enqueue("second", false)
+  assert.equal(await queue.sendNow(id), false)
+  end("one")
+  await tick()
+  end("two")
+  await tick()
+  assert.deepEqual(modes, [true, false])
+  queue.dispose()
+})

@@ -6,7 +6,7 @@
  * small to need a cell. A cell has one lead. Every agent has one kind.
  *
  * The seat host keeps this structure (`h/agencies`), so every app that uses the host sees the
- * same one; what a roster shows and which kinds it hides belong to the app. A host without the
+ * same one; what a roster shows and which kinds it hides belong to the viewer. A host without the
  * routes answers 404 and the roster behaves exactly as it did before (no picker, no kinds).
  *
  * Picking a scope only filters the roster: the open conversation stays, whether or not its agent
@@ -15,7 +15,7 @@
  * Everything here is drawn with registry components and type roles: no sizes, colours or faces
  * are set at the call site. The data rules are in org-model.ts.
  */
-import { type Desk, Icon, type ModuleAPI, setSetting, useSetting, type Win } from "@hollis-labs/surface-page/sdk"
+import { type Desk, Icon, type ModuleAPI, type Win } from "@hollis-labs/surface-page/sdk"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -75,21 +75,32 @@ import {
   withMember,
   withoutMember,
 } from "./org-model"
+import type { RosterFilter } from "./roster"
 
 export { kindOf, refreshAll } from "./org-model"
 
 /** The structure as the seat host has it, and whether it has one at all. */
-export function useOrg(api: ModuleAPI) {
+export function useOrg(api: ModuleAPI | undefined) {
   const [agencies, setAgencies] = useState<Agency[]>([])
   const [status, setStatus] = useState<OrgStatus>("loading")
   const [error, setError] = useState("")
+  const generation = useRef(0)
   const reload = useCallback(async () => {
+    const n = ++generation.current
+    if (!api) {
+      setAgencies([])
+      setStatus("unsupported")
+      setError("")
+      return
+    }
     try {
       const r = await api.get<{ agencies?: Agency[] }>("h/agencies")
+      if (n !== generation.current) return
       setAgencies(r?.agencies ?? [])
       setStatus("ready")
       setError("")
     } catch (err) {
+      if (n !== generation.current) return
       const failure = orgFailure(err)
       setStatus(failure)
       if (failure === "unsupported") {
@@ -102,7 +113,13 @@ export function useOrg(api: ModuleAPI) {
       }
     }
   }, [api])
-  useEffect(() => void reload(), [reload])
+  useEffect(() => {
+    setAgencies([])
+    void reload()
+    return () => {
+      generation.current++
+    }
+  }, [reload])
   return { agencies, status, error, reload }
 }
 
@@ -140,29 +157,47 @@ export function useWindowArgs(desk: Desk, win: Win): WriteArgs {
  * pick is saved as the default for new windows.
  */
 export function useRosterOrg<T extends OrgSeat>(
-  api: ModuleAPI,
+  api: ModuleAPI | undefined,
+  primaryID: string | undefined,
   writeArgs: WriteArgs,
   win: Win,
   every: T[],
   shown: T[],
+  filter: RosterFilter | undefined,
+  saveFilter: (value: RosterFilter) => void,
 ) {
-  const { agencies, status, error, reload } = useOrg(api)
-  const saved = useSetting<string>("chat.roster_scope")
-  const [startedWith] = useState(() => saved)
-  const scope = windowScope(win.args?.scope, startedWith)
-  // Once, when the window first opens: its own scope from now on. (Mount-only on purpose: a
-  // later change of the saved default must not reach a window that is already open.)
-  const recorded = useRef(false)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: recorded once, on the first mount
+  const { agencies: original, status, error, reload } = useOrg(api)
+  // The organization editor speaks the primary service's own IDs. Only
+  // its display projection participates in the multi-source roster.
+  const agencies = useMemo(() => {
+    const key = (id: string) => `${primaryID}:${id}`
+    return original.map((a) => ({
+      ...a,
+      divisions: (a.divisions ?? []).map((d) => ({
+        ...d,
+        members: (d.members ?? []).map(key),
+        cells: (d.cells ?? []).map((c) => ({
+          ...c,
+          members: (c.members ?? []).map(key),
+          lead: c.lead ? key(c.lead) : undefined,
+        })),
+      })),
+    }))
+  }, [original, primaryID])
+  // Preferences load asynchronously. Capture the first available default once
+  // and let the window's own selection win, including during the initial load.
+  const startedWith = useRef<string | undefined>(undefined)
+  const scope = windowScope(win.args?.scope, startedWith.current ?? filter?.scope)
   useEffect(() => {
-    if (recorded.current) return
-    recorded.current = true
-    const first = scopeToRecord(win.args?.scope, startedWith)
+    if (startedWith.current !== undefined || !filter) return
+    startedWith.current = filter.scope
+    const first = scopeToRecord(win.args?.scope, filter.scope)
     if (first) writeArgs({ scope: first })
-  }, [])
+  }, [filter, win.args?.scope, writeArgs])
   const pickScope = (next: Scope) => {
+    startedWith.current = next
     writeArgs({ scope: next })
-    void setSetting("chat.roster_scope", next)
+    saveFilter({ scope: next, hiddenKinds: filter?.hiddenKinds ?? "worker" })
   }
   // Without the structure nothing is filtered: no scope and no kinds, as before.
   const supported = status === "ready" || status === "error"
@@ -177,7 +212,7 @@ export function useRosterOrg<T extends OrgSeat>(
 
   // Which kinds show. A kind that is off is counted and can be shown for this window; an agent
   // that is waiting on the owner always shows, whatever its kind: hiding never hides a question.
-  const kindsSetting = useSetting<string>("chat.hidden_kinds") ?? "worker"
+  const kindsSetting = filter?.hiddenKinds ?? "worker"
   const kindsOff = supported
     ? kindsSetting
         .split(",")
@@ -186,10 +221,10 @@ export function useRosterOrg<T extends OrgSeat>(
     : []
   const [revealed, setRevealed] = useState(false)
   const toggleKind = (kind: Kind) =>
-    void setSetting(
-      "chat.hidden_kinds",
-      (kindsOff.includes(kind) ? kindsOff.filter((k) => k !== kind) : [...kindsOff, kind]).join(","),
-    )
+    saveFilter({
+      scope: filter?.scope ?? scope,
+      hiddenKinds: (kindsOff.includes(kind) ? kindsOff.filter((k) => k !== kind) : [...kindsOff, kind]).join(","),
+    })
   const waitsOnOwner = (s: T) => s.sessions.some((x) => x.state === "waiting")
   const kindCounts = Object.fromEntries(
     KINDS.map((k) => [k.id, inScope.filter((s) => kindOf(s.kind) === k.id).length]),
@@ -200,6 +235,7 @@ export function useRosterOrg<T extends OrgSeat>(
   // The manager's selection and unsaved input live here, above the window's wide and narrow
   // layouts, so a resize that remounts the manager keeps them.
   const [managing, setManaging] = useState(false)
+  useEffect(() => setManaging(false), [primaryID])
   const [manager, setManager] = useState<ManagerState>(() => emptyManager())
   const managerFrom = useRef<"roster" | "thread">("thread")
   const openManager = (from: "roster" | "thread") => {
@@ -215,6 +251,7 @@ export function useRosterOrg<T extends OrgSeat>(
 
   return {
     agencies,
+    original,
     status,
     error,
     reload,
@@ -353,7 +390,7 @@ export function ScopePicker({
             size="sm"
             className="min-w-0 shrink justify-start"
             data-scope-picker
-            title={host ? `Seats on ${host}` : undefined}
+            title={host ? `Agents on ${host}` : undefined}
           >
             <span className="truncate">{scopeName(scope, agencies)}</span>
             <Icon name="chevron-down" size={12} className="shrink-0 text-muted-foreground" />
@@ -766,7 +803,7 @@ export function OrgManager({
         <Empty>
           <EmptyHeader>
             <EmptyTitle>This is no longer here</EmptyTitle>
-            <EmptyDescription>It was deleted on the seat host. Pick another from the list.</EmptyDescription>
+            <EmptyDescription>It was deleted on the agent service. Pick another from the list.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button

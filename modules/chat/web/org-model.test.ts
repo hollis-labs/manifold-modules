@@ -170,9 +170,9 @@ test("delete confirmations say what the host deletes, and that agents stay", () 
     assert.ok(r)
     return deleteConsequence(r)
   }
-  assert.match(t("agency:agy_demo"), /Demo Studio, its 1 division and 2 cells\. The agents themselves are not deleted/)
-  assert.match(t("division:div_eng"), /Engineering and its 2 cells\. The agents themselves are not deleted/)
-  assert.match(t("cell:cel_build"), /Build from Engineering\. Its 3 agents stay on the seat host/)
+  assert.match(t("agency:agy_demo"), /Demo Studio, its 1 division and 2 cells\. The agents stay available/)
+  assert.match(t("division:div_eng"), /Engineering and its 2 cells\. The agents stay available/)
+  assert.match(t("cell:cel_build"), /Build from Engineering\. Its 3 agents stay on the agent service/)
 })
 
 test("members: the first agent in a leaderless cell leads; removing the lead clears it", () => {
@@ -205,13 +205,10 @@ test("delete confirmations leave out what is not there and count one as one", ()
     assert.ok(r)
     return deleteConsequence(r)
   }
-  assert.equal(
-    t("agy_new", "division:div_bare"),
-    "This deletes Platform. The agents themselves are not deleted; they stay on the seat host.",
-  )
+  assert.equal(t("agy_new", "division:div_bare"), "This deletes Platform. The agents stay available.")
   assert.match(t("agy_new", "division:div_one"), /^This deletes Ops and its 1 cell\. /)
   assert.match(t("agy_new", "agency:agy_new"), /^This deletes New Co, its 2 divisions and 1 cell\. /)
-  assert.match(t("agy_bare", "agency:agy_bare"), /^This deletes Bare\. The agents themselves/)
+  assert.match(t("agy_bare", "agency:agy_bare"), /^This deletes Bare\. The agents stay available/)
   assert.equal(t("agy_new", "cell:cel_empty"), "This deletes Night from Ops. It has no agents.")
   assert.doesNotMatch(
     [t("agy_new", "division:div_bare"), t("agy_bare", "agency:agy_bare"), t("agy_new", "cell:cel_empty")].join(" "),

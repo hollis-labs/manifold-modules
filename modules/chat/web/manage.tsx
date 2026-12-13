@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input"
 import { KeyValueStrip } from "@/components/ui/key-value-strip"
 import { SectionLabel } from "@/components/ui/section-label"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { type AgentOrigin, hasLifecycle } from "./sources"
 
 export interface SessionInfo {
   id: string
@@ -34,7 +35,7 @@ export interface SessionInfo {
   archived?: boolean
 }
 
-export interface SeatInfo {
+export interface SeatInfo extends AgentOrigin {
   seat: string
   name: string
   summary?: string
@@ -87,7 +88,7 @@ export function SeatMenu({
       />
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={onRename}>
-          <Icon name="pencil" size={13} /> Rename
+          <Icon name="pencil" size={13} /> Set personal alias
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onPin}>
           <Icon name={pinned ? "pin-off" : "pin"} size={13} /> {pinned ? "Unpin" : "Pin to the top"}
@@ -125,9 +126,9 @@ export function SeatDetails({
   const [error, setError] = useState("")
   const [confirm, setConfirm] = useState("")
   const load = useCallback(async () => {
-    if (!seat) return
+    if (!seat || !hasLifecycle(seat.source)) return
     const r = await api
-      .get<{ sessions: SessionInfo[] }>(`h/seats/${enc(seat.seat)}/archived`)
+      .get<{ sessions: SessionInfo[] }>(`h/seats/${enc(seat.agentID)}/archived`)
       .catch(() => ({ sessions: [] }))
     setArchived(r.sessions)
   }, [api, seat])
@@ -147,7 +148,8 @@ export function SeatDetails({
     await onChanged()
   }
   const rows: [string, string | undefined][] = [
-    ["Defined as", seat.defined_name ? `${seat.defined_name} (${seat.seat})` : seat.seat],
+    ["Connection", seat.source.name],
+    ["Defined as", seat.defined_name ? `${seat.defined_name} (${seat.agentID})` : seat.agentID],
     ["Shape", seat.shape === "continuity" ? "continuity (one long-running session)" : "concurrent (several sessions)"],
     ["Runtime", [seat.adapter, seat.model, seat.effort].filter(Boolean).join(" · ")],
     ["Boot commit", seat.lock?.repo_sha ? String(seat.lock.repo_sha).slice(0, 12) : undefined],
@@ -161,7 +163,7 @@ export function SeatDetails({
       <DialogContent width="lg">
         <DialogHeader>
           <DialogTitle>{seat.name}</DialogTitle>
-          <DialogDescription>{seat.summary || "A seat defined in agent-system."}</DialogDescription>
+          <DialogDescription>{seat.summary || "Agent details"}</DialogDescription>
         </DialogHeader>
         <KeyValueStrip
           items={rows
@@ -172,54 +174,58 @@ export function SeatDetails({
               value: label === "Boot commit" || label === "Boot dir" ? <Identifier>{value}</Identifier> : value,
             }))}
         />
-        <SectionLabel>Use, last 7 days</SectionLabel>
-        <SeatUsage api={api} seat={seat.seat} />
-        <SectionLabel trailing={archived.length}>Archived sessions</SectionLabel>
-        <div className="-mt-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {archived.length === 0 && <p className="pt-1.5 type-chrome text-muted-foreground">None.</p>}
-          {archived.map((s) => (
-            <div
-              key={s.id}
-              className="flex items-center gap-2 border-b border-border/60 py-1 pl-1 type-chrome last:border-b-0"
-            >
-              <span className="min-w-0 flex-1 truncate">{s.title || "Untitled session"}</span>
-              <span className="shrink-0 type-label text-muted-foreground">
-                {new Date(s.created_at).toLocaleDateString()}
-              </span>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() =>
-                  void act(async () => {
-                    await api.post(`h/sessions/${enc(s.id)}/restore`)
-                    onSelect(s.id)
-                    onOpenChange(false)
-                  })
-                }
-              >
-                Restore
-              </Button>
-              {confirm === s.id ? (
-                <Button
-                  size="xs"
-                  variant="destructive"
-                  onClick={() => void act(() => api.del(`h/sessions/${enc(s.id)}?purge=1`))}
+        {hasLifecycle(seat.source) && (
+          <>
+            <SectionLabel>Use, last 7 days</SectionLabel>
+            <SeatUsage api={api} seat={seat.agentID} />
+            <SectionLabel trailing={archived.length}>Archived sessions</SectionLabel>
+            <div className="-mt-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto">
+              {archived.length === 0 && <p className="pt-1.5 type-chrome text-muted-foreground">None.</p>}
+              {archived.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex items-center gap-2 border-b border-border/60 py-1 pl-1 type-chrome last:border-b-0"
                 >
-                  Delete for good
-                </Button>
-              ) : (
-                <IconButton
-                  size="icon-xs"
-                  variant="chrome-icon"
-                  title="Delete this session"
-                  onClick={() => setConfirm(s.id)}
-                  label="Delete this session"
-                  icon={<Icon name="trash" size={12} />}
-                />
-              )}
+                  <span className="min-w-0 flex-1 truncate">{s.title || "Untitled session"}</span>
+                  <span className="shrink-0 type-label text-muted-foreground">
+                    {new Date(s.created_at).toLocaleDateString()}
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      void act(async () => {
+                        await api.post(`h/sessions/${enc(s.id)}/restore`)
+                        onSelect(s.id)
+                        onOpenChange(false)
+                      })
+                    }
+                  >
+                    Restore
+                  </Button>
+                  {confirm === s.id ? (
+                    <Button
+                      size="xs"
+                      variant="destructive"
+                      onClick={() => void act(() => api.del(`h/sessions/${enc(s.id)}?purge=1`))}
+                    >
+                      Delete for good
+                    </Button>
+                  ) : (
+                    <IconButton
+                      size="icon-xs"
+                      variant="chrome-icon"
+                      title="Delete this session"
+                      onClick={() => setConfirm(s.id)}
+                      label="Delete this session"
+                      icon={<Icon name="trash" size={12} />}
+                    />
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          </>
+        )}
         {error && <p className="type-chrome text-destructive">{error}</p>}
       </DialogContent>
     </Dialog>
@@ -265,10 +271,12 @@ export function SessionMenu({
 
 /** An inline title editor: Enter saves, Escape cancels. */
 export function RenameField({
+  label = "Session title",
   value,
   onSave,
   onCancel,
 }: {
+  label?: string
   value: string
   onSave: (title: string) => void
   onCancel: () => void
@@ -284,7 +292,8 @@ export function RenameField({
         controlSize="xs"
         autoFocus
         value={draft}
-        aria-label="Session title"
+        aria-label={label}
+        placeholder={label}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && onCancel()}
         onBlur={onCancel}
@@ -405,7 +414,7 @@ export function UsageMeter({
   if (sub && used !== null) {
     rows.push([`${sub.account}${sub.plan ? ` ${sub.plan}` : ""}`, "", "head"])
     rows.push([`${windowName} window`, `${pct(used)} used`])
-    if (sub.seat_share != null) rows.push(["This seat", `~${pct(sub.seat_share * 100)} of seat use`])
+    if (sub.seat_share != null) rows.push(["This agent", `~${pct(sub.seat_share * 100)} of agent usage`])
     if (resets(sub.window.resets_at)) rows.push(["Resets", resets(sub.window.resets_at)])
   }
   const notes = [
@@ -611,9 +620,11 @@ export function SessionActions({
         <DropdownMenuItem onClick={onPopOut}>
           <Icon name="external-link" size={13} /> Open in its own window
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={onRename}>
-          <Icon name="pencil" size={13} /> Rename session
-        </DropdownMenuItem>
+        {!local && (
+          <DropdownMenuItem onClick={onRename}>
+            <Icon name="pencil" size={13} /> Rename session
+          </DropdownMenuItem>
+        )}
         {!local && (
           <>
             <DropdownMenuItem onClick={onLogs}>
@@ -638,7 +649,7 @@ export function SessionActions({
                 variant="destructive"
                 disabled={disabled}
                 onClick={() => onAct("reset")}
-                title="A fresh session that continues from the seat's progress and worklist"
+                title="A fresh session that continues from the agent’s progress and worklist"
               >
                 <Icon name="rotate-ccw" size={13} /> Reset to a fresh session
               </DropdownMenuItem>
@@ -669,6 +680,6 @@ export async function fetchPatch(api: ModuleAPI, session: string, body: Record<s
   })
   if (!res.ok) {
     const b = (await res.json().catch(() => ({}))) as { message?: string }
-    throw new Error(b.message || `The seat host answered ${res.status}.`)
+    throw new Error(b.message || `The agent service answered ${res.status}.`)
   }
 }
