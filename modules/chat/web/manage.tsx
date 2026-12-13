@@ -63,6 +63,7 @@ export function SeatMenu({
   onPin,
   onHide,
   onDetails,
+  onManage,
   onRename,
 }: {
   seat: SeatInfo
@@ -71,6 +72,7 @@ export function SeatMenu({
   onPin: () => void
   onHide: () => void
   onDetails: () => void
+  onManage?: () => void
   onRename: () => void
 }) {
   return (
@@ -97,6 +99,12 @@ export function SeatMenu({
           <Icon name={hidden ? "eye" : "eye-off"} size={13} /> {hidden ? "Show in the roster" : "Hide from the roster"}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
+        {onManage && (
+          <DropdownMenuItem onClick={onManage}>
+            <Icon name="settings-2" size={13} />
+            Manage agent
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onClick={onDetails}>
           <Icon name="info" size={13} /> Details and archived sessions
           {seat.archived ? ` (${seat.archived})` : ""}

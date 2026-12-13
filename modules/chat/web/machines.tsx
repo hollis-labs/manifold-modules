@@ -22,41 +22,129 @@ interface Machine {
 interface Catalog {
   revision: string
   templates: { id: string; name: string; summary: string; skills?: string[] }[]
-  profiles: { id: string; label: string; model: string }[]
+  profiles: Profile[]
+  installations?: Installation[]
 }
 
-export function Machines({
-  api,
-  reload,
-  add,
-  browse,
-}: {
-  api: ModuleAPI
-  reload: () => Promise<void>
-  add: (key: string, include: boolean) => Promise<void>
-  browse: () => void
-}) {
+export function useMachines(api: ModuleAPI, enabled: boolean) {
   const [hosts, setHosts] = useState<Machine[]>([])
-  const [open, setOpen] = useState(false)
+  const [open, show] = useState<"deploy" | { source?: string; workspace?: string } | null>(null)
   useEffect(() => {
+    if (!enabled) return
     const ctrl = new AbortController()
     void api
       .get<Machine[]>("machines", { signal: ctrl.signal })
       .then((v) => {
-        if (Array.isArray(v)) setHosts(v)
+        if (!ctrl.signal.aborted && Array.isArray(v)) setHosts(v)
       })
       .catch(() => {})
     return () => ctrl.abort()
-  }, [api, open])
+  }, [api, enabled, open])
+  return { hosts, open, show }
+}
+
+interface Shared {
+  api: ModuleAPI
+  reload: () => Promise<void>
+  add: (key: string, include: boolean) => Promise<void>
+}
+
+export function Machines({
+  machines: { hosts, open, show },
+  browse,
+  ...shared
+}: Shared & {
+  machines: ReturnType<typeof useMachines>
+  browse: () => void
+}) {
   if (!hosts.length) return null
+  const close = () => show(null)
   return (
     <>
-      <Button size="xs" variant="ghost" className="justify-start" onClick={() => setOpen(true)}>
+      <Button size="xs" variant="ghost" className="justify-start" onClick={() => show("deploy")}>
         <Icon name="plus" /> Deploy agent
       </Button>
-      {open && (
-        <Deploy api={api} hosts={hosts} reload={reload} add={add} browse={browse} close={() => setOpen(false)} />
+      {hosts.some((m) => m.source) && (
+        <Button size="xs" variant="ghost" className="justify-start" onClick={() => show({})}>
+          <Icon name="settings-2" /> Manage agents
+        </Button>
       )}
+      {open === "deploy" && <Deploy {...shared} hosts={hosts} browse={browse} close={close} />}
+      {open && open !== "deploy" && (
+        <Manage {...shared} hosts={hosts.filter((m) => m.source)} initial={open} close={close} />
+      )}
+    </>
+  )
+}
+
+interface Profile {
+  id: string
+  label: string
+  model: string
+  models?: string[]
+}
+interface Installation {
+  workspace: string
+  name: string
+  profile: string
+  model: string
+  removed: boolean
+  version: string
+}
+function ModelPicker({
+  profiles,
+  profile,
+  model,
+  select,
+}: {
+  profiles: Profile[]
+  profile: string
+  model: string
+  select: (p: string, m: string) => void
+}) {
+  const id = useId()
+  const active = profiles.find((p) => p.id === profile)
+  const choices = active ? [...new Set([active.model, ...(active.models ?? [])])] : []
+  return (
+    <>
+      <Field>
+        <FieldLabel>Provider</FieldLabel>
+        <div className="flex flex-wrap gap-2">
+          {profiles.map((v) => (
+            <Button
+              key={v.id}
+              variant={profile === v.id ? "default" : "outline"}
+              aria-pressed={profile === v.id}
+              size="sm"
+              onClick={() => {
+                if (v.id !== profile) select(v.id, v.model)
+              }}
+            >
+              {v.label}
+            </Button>
+          ))}
+        </div>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={id}>Model</FieldLabel>
+        <Select
+          value={model}
+          onValueChange={(v) => {
+            if (v) select(profile, v)
+          }}
+        >
+          <SelectTrigger id={id} aria-label="Model">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {choices.map((v) => (
+              <SelectItem key={v} value={v}>
+                {v}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
     </>
   )
 }
@@ -81,6 +169,7 @@ function Deploy({
   const [catalog, set] = useState<Catalog>()
   const [role, choose] = useState("assistant")
   const [profile, setProfile] = useState("local")
+  const [model, setModel] = useState("")
   const [name, rename] = useState("")
   const [folder, workspace] = useState("")
   const [instructions, edit] = useState("")
@@ -102,6 +191,7 @@ function Deploy({
       set(c)
       if (!c.templates.some((t) => t.id === role)) choose(c.templates[0].id)
       setProfile(c.profiles[0].id)
+      setModel(c.profiles[0].model)
     } catch {
       fail("Could not reach this machine. Check its connection and retry.")
     } finally {
@@ -139,6 +229,7 @@ function Deploy({
         revision: catalog.revision,
         definition: role,
         profile,
+        model: model === p?.model ? undefined : model,
         workspace: folder,
         name: name.trim(),
         instructions: role === "custom" ? instructions : "",
@@ -310,22 +401,18 @@ function Deploy({
                   <p>Start with a lowercase letter and use lowercase letters, numbers and hyphens.</p>
                 )}
                 {!confirm && (
-                  <div className="flex flex-wrap gap-2">
-                    {catalog.profiles.map((v) => (
-                      <Button
-                        key={v.id}
-                        variant={profile === v.id ? "default" : "outline"}
-                        aria-pressed={profile === v.id}
-                        size="xs"
-                        onClick={() => setProfile(v.id)}
-                      >
-                        {v.label}
-                      </Button>
-                    ))}
-                  </div>
+                  <ModelPicker
+                    profiles={catalog.profiles}
+                    profile={profile}
+                    model={model}
+                    select={(p, m) => {
+                      setProfile(p)
+                      setModel(m)
+                    }}
+                  />
                 )}
                 <p className="type-chrome text-muted-foreground">
-                  {p?.label} · {p?.model}.{" "}
+                  {p?.label} · {model}.{" "}
                   {profile === "local"
                     ? "Recent text only. No tools or file access."
                     : "Uses the machine’s signed-in Codex account and available integrations. Provider charges may apply."}
@@ -355,6 +442,304 @@ function Deploy({
               {confirm ? "Install and add to chat" : "Review deployment"}
             </Button>
           )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+type Action = "change" | "remove" | "restore"
+function Manage({
+  api,
+  hosts,
+  initial,
+  reload,
+  add,
+  close,
+}: Shared & {
+  hosts: Machine[]
+  initial: { source?: string; workspace?: string }
+  close: () => void
+}) {
+  const [source, pick] = useState(initial.source ?? hosts[0]?.source)
+  const machine = hosts.find((m) => m.source === source)
+  const [catalog, set] = useState<Catalog>()
+  const [row, select] = useState<Installation>()
+  const [profile, provider] = useState("")
+  const [model, choose] = useState("")
+  const [action, review] = useState<Action>()
+  const [receipt, finish] = useState("")
+  const [busy, working] = useState(false)
+  const [error, fail] = useState("")
+  const [filter, search] = useState("")
+  const path = machine ? `machines/${encodeURIComponent(machine.name)}` : ""
+  const id = useId()
+  const edit = (v: Installation) => {
+    select(v)
+    provider(v.profile)
+    choose(v.model)
+    fail("")
+  }
+  useEffect(() => {
+    const ctrl = new AbortController()
+    if (!path) return
+    void api
+      .get<Catalog>(path, { signal: ctrl.signal })
+      .then((c) => {
+        if (ctrl.signal.aborted) return
+        set(c)
+        if (initial.source === source && initial.workspace) {
+          const match = c.installations?.find((a) => a.workspace === initial.workspace)
+          if (match) edit(match)
+          else fail("This agent is no longer available for management.")
+        }
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) fail("Could not load this machine. Check its connection and try again.")
+      })
+    return () => ctrl.abort()
+  }, [api, path, source, initial])
+  const apply = async () => {
+    if (!catalog || !machine || !row || !action || busy) return
+    working(true)
+    fail("")
+    try {
+      const result = await api.post<{ id: string }>(path, {
+        action,
+        workspace: row.workspace,
+        version: row.version,
+        source,
+        revision: catalog.revision,
+        confirm: true,
+        ...(action === "change" ? { profile, model } : {}),
+      })
+      if (result.id !== row.workspace) throw new Error("Check the machine before retrying.")
+      finish(action === "change" ? "Settings saved" : action === "remove" ? "Agent removed" : "Agent restored")
+      try {
+        await reload()
+        if (action !== "change") await add(`${source}:${row.workspace}`, action === "restore")
+      } catch {
+        fail("The change was saved on the machine. Refresh the roster to check your chat list.")
+      }
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "Could not verify the change. Reopen Manage agents before retrying.")
+    } finally {
+      working(false)
+    }
+  }
+  const label = (p: string) => catalog?.profiles.find((v) => v.id === p)?.label ?? p
+  const changed = row && (profile !== row.profile || model !== row.model)
+  const rows = catalog?.installations ?? []
+  const visible = rows.filter((a) =>
+    [a.name, a.workspace, a.model, a.profile].join(" ").toLowerCase().includes(filter.toLowerCase()),
+  )
+  const title =
+    action === "remove"
+      ? "Remove agent?"
+      : action === "restore"
+        ? "Restore agent?"
+        : action === "change"
+          ? "Change provider or model?"
+          : row
+            ? "Manage agent"
+            : "Manage agents"
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v && !busy) close()
+      }}
+    >
+      <DialogContent width="md">
+        <DialogHeader>
+          <DialogTitle>{receipt || title}</DialogTitle>
+          <DialogDescription>
+            {row
+              ? `${row.name} · ${machine?.name} / ${row.workspace}`
+              : "Choose a paired machine to change a provider or model, remove an agent, or restore one."}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3 type-body">
+          {!row && (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {hosts.map((m) => (
+                  <Button
+                    key={m.source}
+                    size="sm"
+                    aria-pressed={m.source === source}
+                    variant={m.source === source ? "default" : "outline"}
+                    onClick={() => {
+                      if (source === m.source) return
+                      pick(m.source)
+                      set(undefined)
+                      fail("")
+                      search("")
+                    }}
+                  >
+                    {m.name}
+                  </Button>
+                ))}
+              </div>
+              {!machine ? (
+                <p>Connect a paired machine in Deploy agent.</p>
+              ) : !catalog && !error ? (
+                <p>Loading agents…</p>
+              ) : catalog && !rows.length ? (
+                <p>No managed agents on this machine.</p>
+              ) : null}
+              {rows.length > 5 && (
+                <Input
+                  id={id}
+                  aria-label="Find agent"
+                  placeholder="Find by name, provider or model"
+                  value={filter}
+                  onChange={(e) => search(e.target.value)}
+                />
+              )}
+              {rows.length > 0 && !visible.length && <p>No matching agents.</p>}
+              <div className="flex max-h-[45vh] flex-col gap-2 overflow-y-auto">
+                {visible.map((v) => (
+                  <div key={v.workspace} className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 flex-col items-start">
+                      <span className="max-w-full truncate">{v.name}</span>
+                      <span className="max-w-full truncate type-chrome text-muted-foreground">
+                        {v.workspace} · {v.profile} · {v.model}
+                      </span>
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`${v.removed ? "View removed" : "Manage"} ${v.name}`}
+                      onClick={() => edit(v)}
+                    >
+                      {v.removed ? "Removed" : "Manage"}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          {row &&
+            catalog &&
+            (receipt ? (
+              <p>
+                {action === "change"
+                  ? `${label(profile)} · ${model}. Send a message to start the new session.`
+                  : action === "remove"
+                    ? "The workspace and chat history are saved on this machine. You can restore the agent in Manage agents."
+                    : "The agent is back in your roster with its saved workspace and chat history."}
+              </p>
+            ) : (
+              <>
+                <p className="type-chrome text-muted-foreground">
+                  {row.removed ? "Saved" : "Current"} · {label(row.profile)} · {row.model}
+                </p>
+                {!action && !row.removed && (
+                  <>
+                    <ModelPicker
+                      profiles={catalog.profiles}
+                      profile={profile}
+                      model={model}
+                      select={(p, m) => {
+                        provider(p)
+                        choose(m)
+                      }}
+                    />
+                    <p className="type-chrome text-muted-foreground">
+                      Changes apply only to this agent on this machine.
+                    </p>
+                  </>
+                )}
+                {action === "change" && (
+                  <>
+                    <p>
+                      Switch to{" "}
+                      <strong>
+                        {label(profile)} · {model}
+                      </strong>
+                    </p>
+                    <p>
+                      {profile === "local"
+                        ? "Local models receive text only and have no tools."
+                        : "Codex uses this machine’s signed-in account and available integrations. Provider charges may apply."}
+                    </p>
+                    <p>
+                      This stops the idle session. Your workspace and chat history stay here. The next message starts a
+                      fresh session without the earlier conversation as context.
+                    </p>
+                  </>
+                )}
+                {action === "remove" && (
+                  <p>
+                    This stops the agent and removes it from this machine’s active agents for everyone. The workspace
+                    and history stay on the machine for restore. To change only your view, hide the agent in your
+                    roster.
+                  </p>
+                )}
+                {row.removed && (
+                  <p>
+                    Restore this workspace and its saved history on {machine?.name} and add the agent back to your chat
+                    roster.
+                  </p>
+                )}
+              </>
+            ))}
+          {error && <MessageNotice tone="error">{error}</MessageNotice>}
+        </div>
+        <DialogFooter>
+          {row && !row.removed && !action && (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                review("remove")
+                fail("")
+              }}
+            >
+              Remove agent
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              if (receipt || !row) return close()
+              fail("")
+              if (action) review(undefined)
+              else select(undefined)
+            }}
+          >
+            {receipt || !row ? "Done" : "Back"}
+          </Button>
+          {row &&
+            !receipt &&
+            (action ? (
+              <Button
+                variant={action === "remove" ? "destructive" : "default"}
+                disabled={busy}
+                onClick={() => void apply()}
+              >
+                {busy
+                  ? "Saving…"
+                  : action === "remove"
+                    ? "Confirm removal"
+                    : action === "restore"
+                      ? "Confirm restore"
+                      : "Save changes"}
+              </Button>
+            ) : row.removed ? (
+              <Button onClick={() => review("restore")}>Restore agent</Button>
+            ) : (
+              <Button
+                disabled={!changed}
+                onClick={() => {
+                  review("change")
+                  fail("")
+                }}
+              >
+                Review changes
+              </Button>
+            ))}
         </DialogFooter>
       </DialogContent>
     </Dialog>

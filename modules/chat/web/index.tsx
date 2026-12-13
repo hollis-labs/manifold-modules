@@ -97,6 +97,7 @@ import { ActivityLine, ActivityOverlay, type ContextChip, isFolded } from "./act
 import { ApprovalsOverlay } from "./approvals"
 import { TaskThread } from "./exo"
 import { setForwardSeats } from "./forward"
+import { useMachines } from "./machines"
 import { MailThread, useMailbox } from "./mailbox"
 import {
   AskToggle,
@@ -425,6 +426,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     savePreferences({
       hidden: hidden.includes(seat) ? hidden.filter((h) => h !== seat) : [...hidden, seat],
     })
+  const machines = useMachines(api, canManage)
   const [details, setDetails] = useState<Seat | null>(null)
   // Read once: the panel takes its width when it mounts, and the owner's drag keeps it from then on.
   const savedRosterWidth = useSetting<number>("chat.roster_width")
@@ -496,6 +498,10 @@ function ChatView({ win, desk, api }: ViewProps) {
     onPin: togglePin,
     onHide: () => toggleHide(s.seat),
     onDetails: () => setDetails(s),
+    onManage:
+      canManage && s.lock?.definition && machines.hosts.some((m) => m.source === s.source.id)
+        ? () => machines.show({ source: s.source.id, workspace: s.agentID })
+        : undefined,
     tag: leadTag || org.lead === s.seat || s.kind === "lead" ? "Lead" : undefined,
     onRename: (name: string) => renameSeat(s.seat, name),
     onChanged: reload,
@@ -626,6 +632,7 @@ function ChatView({ win, desk, api }: ViewProps) {
       </SidebarHeader>
       <SidebarBody>
         <RosterTools
+          machines={machines}
           api={api}
           sources={sources}
           canManage={canManage}
@@ -894,6 +901,7 @@ function SeatRow({
   onPin,
   onHide,
   onDetails,
+  onManage,
   onRename,
   onChanged,
 }: {
@@ -912,6 +920,7 @@ function SeatRow({
   onPin: (seat: string) => void
   onHide: () => void
   onDetails: () => void
+  onManage?: () => void
   onRename: (name: string) => void
   onChanged: () => Promise<void>
 }) {
@@ -1022,6 +1031,7 @@ function SeatRow({
                 onPin={() => onPin(seat.seat)}
                 onHide={onHide}
                 onDetails={onDetails}
+                onManage={onManage}
                 onRename={() => setRenamingSeat(true)}
               />
             </>

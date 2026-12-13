@@ -108,6 +108,9 @@ func (m *mod) machine(w http.ResponseWriter, r *http.Request) {
 	var buf bytes.Buffer
 	if r.Method == http.MethodPost {
 		var in struct {
+			Action       string `json:"action,omitempty"`
+			Model        string `json:"model,omitempty"`
+			Version      string `json:"version,omitempty"`
 			Name         string `json:"name"`
 			Profile      string `json:"profile"`
 			Revision     string `json:"revision"`
@@ -124,7 +127,10 @@ func (m *mod) machine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		in.Source = ""
-		in.Confirm = false
+		// Older runners only accept create requests without management fields.
+		if in.Action == "" {
+			in.Confirm = false
+		}
 		_ = json.NewEncoder(&buf).Encode(in)
 	}
 	req, err := http.NewRequestWithContext(ctx, r.Method, p.URL+"/installations", &buf)
@@ -142,11 +148,14 @@ func (m *mod) machine(w http.ResponseWriter, r *http.Request) {
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
+	case 423:
+		fail(423, "This agent is busy, on hold or has a pending handoff. Finish pending work before retrying.")
+		return
 	case 409:
-		fail(409, "This workspace already exists. Check Browse agents or choose another workspace.")
+		fail(409, "This workspace already exists or has changed. Reopen Manage agents to refresh or restore it.")
 		return
 	case 422:
-		fail(422, "Check the name, workspace and profile. Reopen to refresh definitions.")
+		fail(422, "Check the workspace, provider and model. Reopen to refresh available choices.")
 		return
 	case 200, 201:
 	default:
@@ -163,10 +172,19 @@ func (m *mod) machine(w http.ResponseWriter, r *http.Request) {
 			Summary string   `json:"summary"`
 			Skills  []string `json:"skills"`
 		} `json:"templates,omitempty"`
+		Installations []struct {
+			Workspace string `json:"workspace"`
+			Name      string `json:"name"`
+			Profile   string `json:"profile"`
+			Model     string `json:"model"`
+			Version   string `json:"version"`
+			Removed   bool   `json:"removed"`
+		} `json:"installations,omitempty"`
 		Profiles []struct {
-			ID    string `json:"id"`
-			Model string `json:"model"`
-			Label string `json:"label"`
+			Models []string `json:"models,omitempty"`
+			ID     string   `json:"id"`
+			Model  string   `json:"model"`
+			Label  string   `json:"label"`
 		} `json:"profiles,omitempty"`
 	}
 	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&reply) != nil || reply.Revision == "" || (r.Method == "POST" && !sessionName.MatchString(reply.ID)) {

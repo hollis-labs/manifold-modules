@@ -105,4 +105,12 @@ The file contains `owner` in the form `user:<identity id>` and a `hosts` array. 
 
 Connect the destination before browsing or installing. The module records a normal private service connection using only the session key. It checks the pairing, owner, source ID and confirmation before forwarding an installation request to that specific host. The browser cannot change the target URL, credentials, executables or working directory root. The server returns public metadata and the installation receipt.
 
-The destination must run Tether with an enabled catalog. Select a role or choose **Create an agent**, choose an available runtime profile, review the destination and confirm. Installing a copy gives it a new workspace and local history. The app adds a personal roster reference. Open it to start the agent. If the connection drops, check **Browse existing agents** before retrying. Disconnecting leaves the installation in place. To retire a pairing permanently, also remove the operator configuration and revoke its two keys.
+The destination must run Tether with an enabled catalog. Select a role or choose **Create an agent**, choose an available provider and model, review the destination and confirm. Installing a copy gives it a new workspace and local history. The app adds a personal roster reference. Open it to start the agent. If the connection drops, check **Browse existing agents** before retrying. Disconnecting leaves the installation in place. To retire a pairing permanently, also remove the operator configuration and revoke its two keys.
+
+### Manage installed agents
+
+Use **Manage agents** to pick a connected machine, or choose **Manage agent** from an installed agent's menu. Only the designated pairing owner sees these controls. The machine checks its own catalog, installation version and idle state. The separate `tether.install` credential authorizes changes for all installer-managed workspaces on that machine. Review existing key grants before upgrading the host.
+
+- **Review changes → Save changes** changes the provider or model for one installation. The next message starts a fresh provider session. Existing messages stay visible in chat. Earlier turns are not forwarded to the new session.
+- **Remove agent → Confirm removal** stops the agent and takes it out of service for everyone using that machine. Its saved workspace and history remain there. Find it under **Manage agents → Removed** on the same machine to restore it.
+- For a personal list change, use **Hide from the roster** or **Remove from chat**. These never modify the installation.

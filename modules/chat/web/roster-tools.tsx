@@ -23,11 +23,12 @@ import { Input } from "@/components/ui/input"
 import { MessageNotice } from "@/components/ui/message"
 import { SectionLabel } from "@/components/ui/section-label"
 import { LocalSetup } from "./local-setup"
-import { Machines } from "./machines"
+import { Machines, type useMachines } from "./machines"
 import { inRoster, type Membership, type PersonalGroup } from "./roster"
 import { route, type Seat, type SourceState, sourceTitle } from "./sources"
 
 interface Props {
+  machines: ReturnType<typeof useMachines>
   api: ModuleAPI
   sources: SourceState[]
   discover: () => Promise<void>
@@ -131,6 +132,7 @@ export function RosterTools(props: Props) {
       {props.canManage && <LocalSetup api={props.api} />}
       {props.canManage && (
         <Machines
+          machines={props.machines}
           api={props.api}
           reload={props.reload}
           add={props.changeMembership}
