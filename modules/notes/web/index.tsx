@@ -163,11 +163,14 @@ function NoteRow({
   title,
   about,
   on,
+  windows,
   onOpen,
 }: {
   title: string
   about: string
   on?: boolean
+  /** Offer the row's open-in-a-new-window button (not in a narrow window, and not on touch). */
+  windows?: boolean
   onOpen: (newWindow?: boolean) => void
 }) {
   const row = useRef<HTMLAnchorElement>(null)
@@ -190,6 +193,7 @@ function NoteRow({
         <a
           ref={row}
           data-note-row=""
+          title={`${title}\n${about}`}
           href={`#note:${encodeURIComponent(about)}`}
           onClick={(e) => {
             e.preventDefault()
@@ -201,20 +205,22 @@ function NoteRow({
       <ItemContent className="min-w-0">
         <ItemTitle className="w-full max-w-full">
           <span className="min-w-0 flex-1 truncate">{title}</span>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-            title="Open note in new window"
-            aria-label={`Open ${title} in new window`}
-            onClick={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              onOpen(true)
-            }}
-          >
-            <Icon name="external-link" />
-          </Button>
+          {windows && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden"
+              title="Open note in new window"
+              aria-label={`Open ${title} in new window`}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                onOpen(true)
+              }}
+            >
+              <Icon name="external-link" />
+            </Button>
+          )}
         </ItemTitle>
         <ItemDescription className="truncate">{about}</ItemDescription>
       </ItemContent>
@@ -636,6 +642,7 @@ function Notes({ win, desk, api }: ViewProps) {
             title={n.title}
             about={n.path}
             on={n.path === path}
+            windows={!narrow}
             onOpen={(newWin) => open(n.path, newWin)}
           />
         ))}
@@ -645,6 +652,7 @@ function Notes({ win, desk, api }: ViewProps) {
             key={`${h.path}:${h.line}`}
             title={h.text}
             about={`${h.path}:${h.line}`}
+            windows={!narrow}
             onOpen={(newWin) => open(h.path, newWin)}
           />
         ))}
@@ -704,7 +712,7 @@ function Notes({ win, desk, api }: ViewProps) {
           <div className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-2.5 py-1.5">
             <Button
               variant="ghost"
-              size="xs"
+              size="sm"
               onClick={() => {
                 wantSearch.current = true
                 setBrowse(true)
@@ -1369,7 +1377,11 @@ function Editor({ path, win, desk, api, places, narrow, onHold, onDirty, onOpen,
         // it acts. The SDK's generic object menu is kept as it is, under its own share icon.
         trailing={
           <>
-            <ObjectActionsMenu icon="share-2" object={{ kind: "notes.note", id: path, title, body: text }} />
+            <ObjectActionsMenu
+              icon="share-2"
+              size="icon-sm"
+              object={{ kind: "notes.note", id: path, title, body: text }}
+            />
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -1437,10 +1449,10 @@ function Editor({ path, win, desk, api, places, narrow, onHold, onDirty, onOpen,
       {status === "conflict" ? (
         <Notice tone="warning" role="alert">
           <span className="min-w-0">Changed elsewhere while you were writing.</span>
-          <Button variant="link" size="xs" onClick={() => void useTheirs()}>
+          <Button variant="outline" size="sm" onClick={() => void useTheirs()}>
             use theirs
           </Button>
-          <Button variant="link" size="xs" onClick={() => void keepMine()}>
+          <Button variant="outline" size="sm" onClick={() => void keepMine()}>
             keep mine
           </Button>
         </Notice>
@@ -1450,8 +1462,8 @@ function Editor({ path, win, desk, api, places, narrow, onHold, onDirty, onOpen,
             Not saved{saveError ? `: ${saveError}` : ""}. Your words are kept.
           </span>
           <Button
-            variant="link"
-            size="xs"
+            variant="outline"
+            size="sm"
             onClick={() => {
               setSaveError("")
               void save()
@@ -1467,7 +1479,7 @@ function Editor({ path, win, desk, api, places, narrow, onHold, onDirty, onOpen,
               ? "Using the other version."
               : "Keeping your words; the other version goes when this saves."}
           </span>
-          <Button variant="link" size="xs" onClick={exchange}>
+          <Button variant="outline" size="sm" onClick={exchange}>
             {swap.kind === "theirs" ? "get my words back" : "use the other version instead"}
           </Button>
         </Notice>
@@ -1476,8 +1488,8 @@ function Editor({ path, win, desk, api, places, narrow, onHold, onDirty, onOpen,
         <Notice tone="danger" role="alert">
           <span className="min-w-0 break-words">Not renamed: the note has unsaved words. Save them first.</span>
           <Button
-            variant="link"
-            size="xs"
+            variant="outline"
+            size="sm"
             onClick={() => {
               setSaveError("")
               void save()
@@ -1485,7 +1497,7 @@ function Editor({ path, win, desk, api, places, narrow, onHold, onDirty, onOpen,
           >
             save now
           </Button>
-          <Button variant="link" size="xs" onClick={() => setRenameBlocked(false)}>
+          <Button variant="outline" size="sm" onClick={() => setRenameBlocked(false)}>
             dismiss
           </Button>
         </Notice>
@@ -1495,7 +1507,7 @@ function Editor({ path, win, desk, api, places, narrow, onHold, onDirty, onOpen,
           <span className="min-w-0 break-words" title={error}>
             {error}
           </span>
-          <Button variant="link" size="xs" onClick={() => setError("")}>
+          <Button variant="outline" size="sm" onClick={() => setError("")}>
             dismiss
           </Button>
         </Notice>
@@ -1635,7 +1647,7 @@ function Editor({ path, win, desk, api, places, narrow, onHold, onDirty, onOpen,
                             <Button
                               key={b.path}
                               variant="link"
-                              size="xs"
+                              size="sm"
                               onClick={(e) => onOpen(b.path, e.metaKey || e.ctrlKey || e.shiftKey)}
                             >
                               {b.title}
@@ -1678,7 +1690,7 @@ function MarkNote({ mark }: { mark: Mark }) {
           {mark.author === "agent" ? "Agent" : "You"}
         </CardDescription>
         <CardAction>
-          <Button variant="link" size="xs" onClick={() => void resolveMark(mark.id)}>
+          <Button variant="ghost" size="sm" onClick={() => void resolveMark(mark.id)}>
             resolve
           </Button>
         </CardAction>
