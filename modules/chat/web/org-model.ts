@@ -352,7 +352,7 @@ export function resolveManager(
 /** What deleting an object does, in the host's terms, for the confirmation. */
 export function deleteConsequence(t: Target): string {
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-  const agentsStay = "The agents themselves are not deleted; they stay on the seat host."
+  const agentsStay = "The agents stay available."
   if (t.level === "agency") {
     const cells = t.agency.divisions.reduce((n, d) => n + d.cells.length, 0)
     const held = [
@@ -366,7 +366,7 @@ export function deleteConsequence(t: Target): string {
     return `This deletes ${t.name}${cells ? ` and its ${plural(cells, "cell", "cells")}` : ""}. ${agentsStay}`
   }
   if (!t.members.length) return `This deletes ${t.name} from ${t.division.name}. It has no agents.`
-  return `This deletes ${t.name} from ${t.division.name}. Its ${plural(t.members.length, "agent stays", "agents stay")} on the seat host.`
+  return `This deletes ${t.name} from ${t.division.name}. Its ${plural(t.members.length, "agent stays", "agents stay")} on the agent service.`
 }
 
 /** Reloads everything a refresh covers (the seats and the structure); one failing never stops the others. */

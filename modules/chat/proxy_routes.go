@@ -26,7 +26,7 @@ var browserProxyRoutes = map[string][]string{
 		"/decisions/{id}/feedback",
 		"/agencies", "/agencies/{id}/divisions", "/divisions/{id}/cells",
 	},
-	"PATCH": {"/seats/{id}", "/sessions/{id}", "/agencies/{id}", "/divisions/{id}", "/cells/{id}"},
+	"PATCH": {"/sessions/{id}", "/agencies/{id}", "/divisions/{id}", "/cells/{id}"},
 	"DELETE": {
 		"/sessions/{id}", "/sessions/{id}/queue/{id}", "/seats/{id}/grants/{id}",
 		"/chat/v1/conversations/{id}/attachments/{id}",

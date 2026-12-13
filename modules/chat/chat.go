@@ -1,11 +1,10 @@
-// Package chat is the agent chat module: chat with the seats a seat host runs
-// (hollis-skunkworks/seat-host). A seat host serves each seat's sessions on the
-// agent/chat conversation wire, the same wire packages/chat speaks, plus a
-// small seat and lifecycle API. This module proxies both, adding the host's
-// bearer token server-side, so the browser never holds it.
+// Package chat connects an app's local agents and connected agent services.
+// The service speaks the agent/chat conversation protocol and a small
+// lifecycle API. The proxy adds its bearer token server-side.
 //
 // Routes (under /api/m/chat):
 //
+//	GET, PUT /roster/preferences    private display choices in this app
 //	GET  /status        whether the host is configured and answers
 //	*    /h/...         only the explicit browser routes in proxy_routes.go
 //	GET  /usage/...     usage priced at API rates, and subscription windows (usage.go)
@@ -21,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hollis-labs/surface/module"
@@ -39,16 +39,20 @@ const (
 
 type mod struct {
 	module.Base
-	h  module.Host
-	uc *usageCache
+	h        module.Host
+	uc       *usageCache
+	streams  sourceStreams
+	local    *localInstaller
+	changing sync.Map // session operations in progress
 }
 
 func (m *mod) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:      "chat",
 		Title:   "Agent chat",
+		Store:   &module.Store{Migrations: migrations, Dir: "migrations"},
 		Version: "0.1.0",
-		About:   "Chat with agent seats run by a seat host: continuity seats and concurrent seats with nested sessions, with state, restart and logs.",
+		About:   "Chat with local and connected agents. Manage sessions where supported.",
 		Views: []module.View{{
 			ID: viewID, Title: "Agent chat", Icon: "messages-square", Width: 1100, Height: 760,
 			Menu: true, Bare: true,
@@ -57,17 +61,17 @@ func (m *mod) Manifest() module.Manifest {
 		}},
 		Commands: []module.Command{{
 			ID: "chat.open", Title: "Agent chat: open", Section: "Agents",
-			Keywords: "chat agents seats sessions agent designer skill designer acp",
+			Keywords: "chat agents sessions agent designer skill designer acp",
 			Run: func(ctx context.Context, h module.Host, args map[string]any) (any, error) {
 				return h.Desk().Open(ctx, viewID, module.OpenOptions{Args: args})
 			},
 		}},
 		Settings: []module.Setting{
-			{Key: settingURL, Title: "Seat host URL", About: "The seat host's base URL (http on loopback, or https). Empty: chat is not configured, so a copy of the app never reaches a seat host it was not pointed at.",
+			{Key: settingURL, Title: "Agent service URL", About: "Connect a service over HTTPS or loopback HTTP. Leave blank to use only local agents.",
 				Type: module.SettingString, Default: "", Owner: true},
-			{Key: settingKeyFile, Title: "Seat host token file", About: "File holding the seat host's bearer token. Never sent to the browser. Empty: no token is sent.",
+			{Key: settingKeyFile, Title: "Agent service token file", About: "File holding the optional bearer token. The token stays on the server.",
 				Type: module.SettingString, Default: "", Owner: true},
-			{Key: "surface_mcp_url", Title: "This app's MCP endpoint for new sessions", About: "Set it on a second copy of the app (a dev copy) so the seat host's new sessions send their cards and tool calls here, e.g. http://127.0.0.1:8191/mcp. Empty: the seat host's own default (the main app). Loopback addresses only.",
+			{Key: "surface_mcp_url", Title: "This app's MCP endpoint for new sessions", About: "Direct new sessions to this app for cards and tool calls. Use a loopback URL such as http://127.0.0.1:8191/mcp or leave blank for the service default.",
 				Type: module.SettingString, Default: "", Owner: true},
 			{Key: settingGatewayURL, Title: "Price catalog (llm-gateway) URL", About: "Base URL of the llm-gateway whose catalog prices the agents' tokens at API rates (its /v1/catalog). Empty: no API-equivalent cost.",
 				Type: module.SettingString, Default: "", Owner: true},
@@ -79,19 +83,19 @@ func (m *mod) Manifest() module.Manifest {
 				Type: module.SettingString, Default: "", Owner: true},
 			{Key: "history_messages", Title: "Messages to load", About: "How many recent messages a chat draws when opened (a turn is your message and the reply); older ones load as you scroll up.",
 				Type: module.SettingInt, Default: 25},
-			{Key: "recent_minutes", Title: "Recently active (minutes)", About: "A seat that answered within this many minutes sits at the top of the roster, most recent first.",
+			{Key: "recent_minutes", Title: "Recently active (minutes)", About: "An agent that answered within this many minutes sits at the top of the roster, most recent first.",
 				Type: module.SettingInt, Default: 15},
-			{Key: "roster_width", Title: "Roster width", About: "Width of the seat roster, in pixels. Zero uses the shared sidebar preset. Drag the divider beside it to change it.",
+			{Key: "roster_width", Title: "Roster width", About: "Width of the agent roster, in pixels. Zero uses the shared sidebar preset. Drag the divider beside it to change it.",
 				Type: module.SettingInt, Default: 0},
-			{Key: "pinned_seats", Title: "Pinned seats", About: "Seat ids pinned to the top of the roster, in order, comma separated. Pin and drag in the roster to change it.",
+			{Key: "pinned_seats", Title: "Initial pinned agents", About: "Initial owner pins by agent ID, comma separated. Personal changes are saved in the roster.",
 				Type: module.SettingString, Default: ""},
-			{Key: "seat_names", Title: "Seat names", About: "Display names for seats, by seat id (only how they show here; the seat's definition is unchanged). Rename from a seat's menu.",
+			{Key: "seat_names", Title: "Initial agent aliases", About: "Initial owner aliases by agent ID. Set a personal alias from an agent’s menu.",
 				Type: module.SettingObject, Default: map[string]any{}},
-			{Key: "hidden_seats", Title: "Hidden seats", About: "Seat ids left out of the roster, comma separated. Hide and show from a seat's menu.",
+			{Key: "hidden_seats", Title: "Initially hidden agents", About: "Initially hidden agent IDs for the owner, comma separated. Use the agent menu to show or hide an agent.",
 				Type: module.SettingString, Default: ""},
-			{Key: "hidden_kinds", Title: "Hidden kinds", About: "Kinds of agent the roster leaves out, comma separated (lead, specialist, orchestrator, reviewer, worker). An agent waiting on you is always listed. Change it from the roster's kinds menu.",
+			{Key: "hidden_kinds", Title: "Initially hidden agent types", About: "Agent types hidden by default, separated by commas. The roster saves personal changes. Agents waiting on you still appear.",
 				Type: module.SettingString, Default: "worker"},
-			{Key: "roster_scope", Title: "Roster scope for a new window", About: "Which agency, division or cell a new chat window's roster shows: all, unassigned, or agency:, division: or cell: and an id. Each window keeps its own; this is the last one picked.",
+			{Key: "roster_scope", Title: "Roster scope for a new window", About: "Initial filter for new windows. Each window keeps its selection. New windows use your last choice.",
 				Type: module.SettingString, Default: "all"},
 			{Key: "approvals_auto_open", Title: "Open approvals automatically", About: "Open the approvals queue when an agent asks for a tool approval.",
 				Type: module.SettingBool, Default: true},
@@ -103,9 +107,20 @@ func (m *mod) Manifest() module.Manifest {
 
 func (m *mod) Start(_ context.Context, h module.Host) error {
 	m.h = h
+	local, err := newLocalInstaller(h.DataDir())
+	if err != nil {
+		return err
+	}
+	m.local = local
+	h.Handle("GET /local", http.HandlerFunc(m.localOptions))
+	h.Handle("POST /local", http.HandlerFunc(m.installLocal))
+	h.Handle("GET /roster/preferences", http.HandlerFunc(m.rosterPreferences))
+	h.Handle("PUT /roster/preferences", http.HandlerFunc(m.rosterPreferences))
 	h.Handle("GET /status", http.HandlerFunc(m.status))
 	h.Handle("/h/", http.HandlerFunc(m.proxy))
 	m.mountUsage()
+	m.mountSources()
+	m.mountMailbox()
 	return nil
 }
 
@@ -118,9 +133,9 @@ func (m *mod) describeWindow(_ context.Context, _ module.Host, w module.Window) 
 	return wc, nil
 }
 
-var errNotConfigured = errors.New("chat: the seat host URL is not set")
+var errNotConfigured = errors.New("chat: the agent service URL is not set")
 
-// target is the seat host's base URL and token, read at each call so a
+// target is the agent service's base URL and token, read at each call so a
 // settings change takes effect at once.
 func (m *mod) target() (*url.URL, string, error) {
 	cfg := m.h.Config()
@@ -130,7 +145,7 @@ func (m *mod) target() (*url.URL, string, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, "", fmt.Errorf("chat: bad seat host URL %q", raw)
+		return nil, "", fmt.Errorf("chat: bad agent service URL %q", raw)
 	}
 	token := ""
 	if f := strings.TrimSpace(cfg.String(settingKeyFile)); f != "" {
@@ -163,11 +178,16 @@ func (m *mod) status(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"configured": true, "reachable": resp.StatusCode == http.StatusOK, "url": u.String(), "health": health})
 }
 
-// proxy forwards /h/<path> to the seat host's /<path>. Event streams are
+// proxy forwards /h/<path> to the agent service's /<path>. Event streams are
 // flushed as they arrive.
 func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 	// The kernel strips /api/m/chat; a test host may not.
-	rest := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/m/chat"), "/h")
+	id := r.PathValue("source")
+	prefix := "/h"
+	if id != "" {
+		prefix = "/sources/" + id + "/h"
+	}
+	rest := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/m/chat"), prefix)
 	if rest == "" || !strings.HasPrefix(rest, "/") || strings.Contains(rest, "..") {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_path", "message": "bad path"})
 		return
@@ -176,10 +196,28 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"code": "not_proxied", "message": "route is not available through the browser proxy"})
 		return
 	}
-	u, token, err := m.target()
+	r, done := m.track(r, id)
+	defer done()
+	u, token, kind, err := m.sourceTarget(r.Context(), id)
+	if errors.Is(err, errSourceUnavailable) {
+		writeJSON(w, 404, map[string]string{"message": "Connection unavailable."})
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"code": "not_configured", "message": err.Error()})
 		return
+	}
+	if exoKind(kind) {
+		http.Error(w, "Use task threads for this connection.", 404)
+		return
+	}
+	if kind == "app" {
+		var ok bool
+		rest, ok = appConversation(r.Context(), u.String(), token, rest)
+		if !ok {
+			writeJSON(w, 404, map[string]string{"message": "This app does not expose that operation."})
+			return
+		}
 	}
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -197,6 +235,19 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 				pr.Out.Header.Set(proxyHeaderAuth, "Bearer "+token)
 			}
 		},
+		ModifyResponse: func(resp *http.Response) error {
+			resp.Header.Del("Set-Cookie")
+			resp.Header.Del("Clear-Site-Data")
+			// A revoked upstream credential must not sign the user out of this app.
+			if resp.StatusCode == http.StatusUnauthorized {
+				resp.StatusCode = http.StatusForbidden
+				resp.Header.Del("WWW-Authenticate")
+			}
+			if resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.StatusCode != 304 {
+				return errors.New("agent service redirect refused")
+			}
+			return nil
+		},
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			writeJSON(w, http.StatusBadGateway, map[string]any{"code": "seat_host_unreachable", "message": err.Error()})
@@ -206,6 +257,10 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	// The page SDK reads error, while the conversation client reads message.
+	if result, ok := v.(map[string]string); ok && code >= 400 && result["error"] == "" && result["message"] != "" {
+		result["error"] = result["message"]
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)

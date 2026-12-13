@@ -84,7 +84,7 @@ func TestProxyRefusesServerAndUnknownRoutes(t *testing.T) {
 	_ = h.Settings.Set(t.Context(), settingURL, upstream.URL)
 	_ = h.Settings.Set(t.Context(), settingKeyFile, "")
 	for _, request := range []struct{ method, path string }{
-		{"PUT", "/policy"}, {"POST", "/replays"}, {"POST", "/policy"},
+		{"PATCH", "/seats/seat"}, {"PUT", "/policy"}, {"POST", "/replays"}, {"POST", "/policy"},
 		{"GET", "/replays"}, {"DELETE", "/decisions/d1"}, {"POST", "/decisions"},
 		{"POST", "/mcp/s/session"}, {"GET", "/unknown"}, {"GET", "/sessions/s1/new-admin-route"},
 		{"PUT", "/%70olicy"}, {"POST", "/%72eplays"}, {"GET", "/policy%2feffective/extra"},
@@ -129,7 +129,7 @@ func TestProxyPreservesBrowserOperationsAndDecisionStream(t *testing.T) {
 	_ = h.Settings.Set(t.Context(), settingURL, upstream.URL)
 	_ = h.Settings.Set(t.Context(), settingKeyFile, "")
 	for _, request := range []struct{ method, path string }{
-		{"GET", "/seats"}, {"PATCH", "/seats/seat"}, {"POST", "/seats/seat/sessions"}, {"POST", "/seats/seat/send"},
+		{"GET", "/seats"}, {"POST", "/seats/seat/sessions"}, {"POST", "/seats/seat/send"},
 		{"GET", "/grants"}, {"DELETE", "/seats/seat/grants/tool"},
 		{"POST", "/sessions/s1/restart"}, {"POST", "/sessions/s1/restore"}, {"PATCH", "/sessions/s1"},
 		{"DELETE", "/sessions/s1/queue/q1"}, {"GET", "/sessions/s1/usage"},

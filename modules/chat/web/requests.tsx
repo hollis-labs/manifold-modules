@@ -26,10 +26,10 @@ function SeatApprovalBody({ item }: RequestRenderProps) {
 
 export const seatApprovalRequests: RequestSourceDefinition = {
   id: "seat-approvals",
-  name: "Seat approvals",
+  name: "Agent approvals",
   categories: ["approval"],
   agentTarget: { view: "chat", label: "Open chat" },
-  changeTopics: ["chat.changed", "config.changed"],
+  changeTopics: ["chat.changed", "chat.sources.changed", "chat.roster.changed", "config.changed"],
   create(context) {
     return {
       ...createSeatApprovalRequests(context),

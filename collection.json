@@ -104,6 +104,7 @@
       "registryItems": [
         "badge",
         "button",
+        "checkbox",
         "code-output",
         "conversation",
         "dialog",
@@ -131,6 +132,7 @@
         "sidebar",
         "spinner",
         "text",
+        "textarea",
         "timeline",
         "tooltip",
         "view-header",
