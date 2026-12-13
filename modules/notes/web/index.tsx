@@ -782,6 +782,9 @@ function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreat
   const [text, setText] = useState("")
   const [status, setStatus] = useState<"saved" | "dirty" | "saving" | "failed" | "conflict" | "missing">("saved")
   const [error, setError] = useState("")
+  // Why the last save failed (for its own notice), and whether a rename was refused for unsaved words.
+  const [saveError, setSaveError] = useState("")
+  const [renameBlocked, setRenameBlocked] = useState(false)
   // The note could not be read when it opened (so there is nothing safe to edit), and whether it ever has been.
   const [loadError, setLoadError] = useState("")
   const everLoaded = useRef(false)
@@ -888,6 +891,8 @@ function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreat
       const n = await api.put<Note>("note", { path, text: sending, rev: revRef.current })
       revRef.current = n.rev ?? ""
       setError("")
+      setSaveError("")
+      setRenameBlocked(false)
       if (place.draft?.text === sending) {
         place.draft = undefined
         onHold()
@@ -905,7 +910,7 @@ function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreat
       else {
         // Not saved, and not going to retry on its own: the words stay, the status says so, and
         // Retry (or Ctrl/Cmd+S, or the next keystroke) tries again.
-        setError((e as Error).message)
+        setSaveError((e as Error).message)
         setStatus((s) => (s === "conflict" ? s : "failed"))
       }
     }
@@ -1129,7 +1134,7 @@ function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreat
     await save()
     // A rename moves the file; words that could not be saved would be left behind. Settle that first.
     if (dirtyRef.current) {
-      setError("Not renamed: the note has unsaved words. Save them first.")
+      setRenameBlocked(true)
       return
     }
     try {
@@ -1423,14 +1428,14 @@ function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreat
         </Notice>
       ) : status === "failed" ? (
         <Notice tone="danger" role="alert">
-          <span className="min-w-0 truncate" title={error}>
-            Not saved{error ? `: ${error}` : ""}. Your words are kept.
+          <span className="min-w-0 break-words" title={saveError}>
+            Not saved{saveError ? `: ${saveError}` : ""}. Your words are kept.
           </span>
           <Button
             variant="link"
             size="xs"
             onClick={() => {
-              setError("")
+              setSaveError("")
               void save()
             }}
           >
@@ -1448,17 +1453,34 @@ function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreat
             {swap.kind === "theirs" ? "get my words back" : "use the other version instead"}
           </Button>
         </Notice>
-      ) : (
-        error && (
-          <Notice tone="danger" role="alert">
-            <span className="min-w-0 truncate" title={error}>
-              {error}
-            </span>
-            <Button variant="link" size="xs" onClick={() => setError("")}>
-              dismiss
-            </Button>
-          </Notice>
-        )
+      ) : null}
+      {renameBlocked && (
+        <Notice tone="danger" role="alert">
+          <span className="min-w-0 break-words">Not renamed: the note has unsaved words. Save them first.</span>
+          <Button
+            variant="link"
+            size="xs"
+            onClick={() => {
+              setSaveError("")
+              void save()
+            }}
+          >
+            save now
+          </Button>
+          <Button variant="link" size="xs" onClick={() => setRenameBlocked(false)}>
+            dismiss
+          </Button>
+        </Notice>
+      )}
+      {error && (
+        <Notice tone="danger" role="alert">
+          <span className="min-w-0 break-words" title={error}>
+            {error}
+          </span>
+          <Button variant="link" size="xs" onClick={() => setError("")}>
+            dismiss
+          </Button>
+        </Notice>
       )}
       {/* A narrow window stacks the text, the preview and the marks instead of squeezing them. */}
       <WindowStage
