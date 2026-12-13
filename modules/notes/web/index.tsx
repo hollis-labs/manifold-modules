@@ -56,6 +56,7 @@ import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { Markdown, type MarkdownHeading } from "@/components/ui/markdown"
+import { MetaLine } from "@/components/ui/meta-line"
 import {
   Sidebar,
   SidebarBody,
@@ -740,6 +741,12 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
 
   const title = loaded?.note.title ?? path
   const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""
+  const edited = useMemo(() => {
+    const when = new Date(loaded?.note.modified ?? "")
+    return Number.isNaN(when.getTime())
+      ? "just now"
+      : when.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+  }, [loaded?.note.modified])
   useEffect(() => {
     void desk.setTitle(win.id, title)
   }, [desk, win.id, title])
@@ -1146,42 +1153,59 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
           <div className="flex min-h-0 flex-1 flex-col @3xl/main:flex-row" data-layout={layout}>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col divide-y divide-border @2xl/main:flex-row @2xl/main:divide-x @2xl/main:divide-y-0">
               {/* Mounted while reading, only hidden, so its draft, selection and undo survive Read. */}
-              <div className={`min-h-0 min-w-0 flex-1 basis-0 ${layout === "preview" ? "hidden" : ""}`}>
-                <TextEditor
-                  ref={area}
-                  markdown
-                  data-note-focus="editor"
-                  autoFocus={startedWriting.current}
-                  value={text}
-                  spellCheck
-                  aria-label="The note's Markdown"
-                  onChange={(e) => change(e.target.value)}
-                  onSelect={onSelect}
-                  onScroll={(e) => {
-                    place.editScroll = e.currentTarget.scrollTop
-                  }}
-                  onFocus={() => {
-                    place.focus = "editor"
-                  }}
-                  onKeyDown={(e) => {
-                    // Ctrl/Cmd+S keeps the words now (the browser's own Save is not wanted here).
-                    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+              {/* The writing column has the reading's measure and edge, so Read and Edit do not shift the
+                  text, and one thin line in the focus colour frames it while it has focus. The empty
+                  margins hand a click or a wheel to the field. */}
+              <div
+                className={`flex min-h-0 min-w-0 flex-1 basis-0 justify-center px-2 py-3 @xl/main:px-4 ${layout === "preview" ? "hidden" : ""}`}
+                onMouseDown={(e) => {
+                  if (e.target !== e.currentTarget) return
+                  e.preventDefault()
+                  area.current?.focus()
+                }}
+                onWheel={(e) => {
+                  if (e.target === e.currentTarget && area.current) area.current.scrollTop += e.deltaY
+                }}
+              >
+                <div
+                  className={`min-h-0 w-full rounded-md border border-transparent focus-within:border-focus-line ${layout === "split" ? "" : "max-w-[var(--reading-measure,68ch)] type-reading"}`}
+                >
+                  <TextEditor
+                    ref={area}
+                    markdown
+                    data-note-focus="editor"
+                    autoFocus={startedWriting.current}
+                    value={text}
+                    spellCheck
+                    aria-label="The note's Markdown"
+                    onChange={(e) => change(e.target.value)}
+                    onSelect={onSelect}
+                    onScroll={(e) => {
+                      place.editScroll = e.currentTarget.scrollTop
+                    }}
+                    onFocus={() => {
+                      place.focus = "editor"
+                    }}
+                    onKeyDown={(e) => {
+                      // Ctrl/Cmd+S keeps the words now (the browser's own Save is not wanted here).
+                      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+                        e.preventDefault()
+                        setError("")
+                        void save()
+                        return
+                      }
+                      // Escape steps out of writing, to the reading; the words stay where they are.
+                      if (e.key !== "Escape" || layout !== "edit" || e.nativeEvent.isComposing) return
                       e.preventDefault()
-                      setError("")
+                      stopWriting()
+                    }}
+                    onBlur={() => {
+                      keepPlace()
                       void save()
-                      return
-                    }
-                    // Escape steps out of writing, to the reading; the words stay where they are.
-                    if (e.key !== "Escape" || layout !== "edit" || e.nativeEvent.isComposing) return
-                    e.preventDefault()
-                    stopWriting()
-                  }}
-                  onBlur={() => {
-                    keepPlace()
-                    void save()
-                  }}
-                  placeholder="Write in Markdown. Link notes with [[name]]."
-                />
+                    }}
+                    placeholder="Write in Markdown. Link notes with [[name]]."
+                  />
+                </div>
               </div>
               {layout !== "edit" && (
                 <div className="flex min-h-0 min-w-0 flex-1 basis-0">
@@ -1211,7 +1235,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
                     tabIndex={-1}
                     aria-label={`${title}, reading`}
                     aria-keyshortcuts="e"
-                    className="notes-preview min-h-0 min-w-0 flex-1 overflow-auto border border-transparent px-4 pt-5 pb-12 outline-none focus-visible:border-focus-line focus-visible:shadow-none @xl/main:px-6"
+                    className="notes-preview min-h-0 min-w-0 flex-1 overflow-auto border border-transparent px-4 pt-5 pb-16 outline-none focus-visible:border-focus-line focus-visible:shadow-none @xl/main:px-6 @xl/main:pt-8"
                     onDoubleClick={() => layout === "preview" && show("edit")}
                     onScroll={(e) => {
                       place.readScroll = e.currentTarget.scrollTop
@@ -1230,7 +1254,11 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
                     }}
                   >
                     {/* A line of about 68 characters at the reading size; tables and code scroll within it. */}
-                    <div className="mx-auto max-w-[68ch] type-reading">
+                    <div className="mx-auto max-w-[var(--reading-measure,68ch)] type-reading">
+                      {/* Where the note is and when it last changed, quietly, above its own heading. */}
+                      <div className="mb-3">
+                        <MetaLine items={[...(folder ? [folder] : []), `Edited ${edited}`]} />
+                      </div>
                       <Markdown size="document" images components={components} onHeadings={setHeadings}>
                         {drawn}
                       </Markdown>
