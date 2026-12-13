@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1] - 2026-12-13
+
+- Drafts: the **New** button shows its icon again. It used `file-plus-2`, a lucide alias that is no longer in the icon set; it now uses `file-plus-corner`, as Diagram does.
+
 ## [0.3.0] - 2026-12-12
 
 - Chat: owners can **Settle** an approval in the approval overlay (one row, or **Settle all**). It leaves the attention queue while the decision itself is untouched, and it can be found and restored in Requests. This needs a host with Surface's settlement interface (Surface v0.31.0 or later); older hosts keep **Dismiss all** (#3).
