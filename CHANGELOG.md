@@ -1,8 +1,13 @@
 # Changelog
 
-## [0.3.1] - 2026-12-13
+## [0.3.2] - 2026-12-13
 
-- Drafts: the **New** button shows its icon again. It used `file-plus-2`, a lucide alias that is no longer in the icon set; it now uses `file-plus-corner`, as Diagram does.
+- Released from `maint/v0.3` as v0.3.0 plus the Drafts icon fix below (#7) only. It retracts v0.3.1.
+
+## [0.3.1] - 2026-12-13 (retracted)
+
+- Drafts: the **New** button shows its icon again. It used `file-plus-2`, a lucide alias that is no longer in the icon set; it now uses `file-plus-corner`, as Diagram does (#7).
+- Tagged from main by mistake, so it also carries the Chat roster work (#6): a personal roster across apps, services and paired machines, a new Chat module store (migrations 0001-0005), and Exo, Tether and machine integrations. That work is not documented here yet and will be released separately. Use v0.3.2 for the icon fix alone.
 
 ## [0.3.0] - 2026-12-12
 
