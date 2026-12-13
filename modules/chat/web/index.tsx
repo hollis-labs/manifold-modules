@@ -47,6 +47,7 @@ import {
   type ViewProps,
 } from "@hollis-labs/surface-page/sdk"
 import {
+  type ComponentProps,
   type DragEvent,
   type FormEvent,
   memo,
@@ -270,7 +271,7 @@ function reconcileSessions(sources: Source[]) {
   }
 }
 
-function ChatOverlay(props: { api: ModuleAPI }) {
+function ChatOverlay(props: ComponentProps<typeof ApprovalsOverlay>) {
   return <ApprovalsOverlay {...props} onSources={reconcileSessions} />
 }
 
