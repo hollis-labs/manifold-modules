@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] - 2026-12-13
 
 ### Chat: a personal roster across apps, services and paired machines (#6)
 
