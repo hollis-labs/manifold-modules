@@ -4,6 +4,10 @@
  * right; a narrow window stacks them. A note opens to be read and Edit turns it to its Markdown,
  * as in Basalisk. The text is saved as you write; every save names the revision it started from,
  * so a change the agent made meanwhile is never lost.
+ *
+ * Moving between the list, reading and editing keeps your place: the Markdown stays mounted, so
+ * its draft, selection, scroll and undo history survive a round trip through Read; "/" finds,
+ * "e" edits and Escape steps back out, each to where you were.
  */
 import {
   ApiError,
@@ -12,6 +16,8 @@ import {
   type Mark,
   type ModuleWeb,
   ObjectActionsMenu,
+  type ObjectRef,
+  registerObjectAction,
   replyMark,
   resolveMark,
   SystemInstancePane,
@@ -22,7 +28,17 @@ import {
   type ViewProps,
   WindowStage,
 } from "@hollis-labs/surface-page/sdk"
-import { type ComponentProps, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  type ComponentProps,
+  type FormEvent,
+  type MutableRefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card"
 import {
@@ -34,7 +50,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { FootLine } from "@/components/ui/foot-line"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
@@ -79,16 +95,69 @@ interface Hit {
 }
 type LayoutMode = "split" | "edit" | "preview"
 
-/** A lone icon in a toolbar, with what it does shown on hover. */
-function IconButton({ label, children, ...props }: { label: string } & ComponentProps<typeof Button>) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={label} {...props} />}>
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
+/**
+ * What a window remembers about each note it has shown, so that going to the list and back (which
+ * unmounts a narrow window's note) or through Read and Edit puts you where you were.
+ */
+interface Place {
+  layout?: LayoutMode
+  /** The Markdown's selection and scroll, and the reader's scroll. */
+  selection?: [number, number]
+  editScroll?: number
+  readScroll?: number
+  /** Which of the two last had focus. */
+  focus?: "editor" | "reader"
+}
+type Places = MutableRefObject<Map<string, Place>>
+
+/** True when a key goes to something the owner is typing into. */
+const typing = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+/** True inside a dialog, whose own keys are not the note's. */
+const inDialog = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('[role="dialog"]')
+
+/** What the note's own menu needs from the editor that shows it, carried on the object. */
+interface NoteHandlers {
+  openWindow: () => void
+  rename: () => void
+  remove: () => void
+}
+const handlersOf = (o: ObjectRef) => o.meta?.notes as NoteHandlers | undefined
+// The menu's secondary actions for a note. Registered once; the handlers come with each object, so
+// two windows on two notes (or one) never run each other's.
+let registered = false
+function registerNoteActions() {
+  if (registered) return
+  registered = true
+  const mine = (o: ObjectRef) => o.kind === "notes.note" && !!handlersOf(o)
+  // The menu's own "Open in new window" opens the object's card; this one opens the note itself.
+  registerObjectAction({
+    id: "notes.open-window",
+    label: "Open note in new window",
+    icon: "external-link",
+    group: "open",
+    order: 10,
+    when: mine,
+    run: (o) => handlersOf(o)?.openWindow(),
+  })
+  registerObjectAction({
+    id: "notes.rename",
+    label: "Rename…",
+    icon: "pencil-line",
+    group: "organize",
+    order: 10,
+    when: mine,
+    run: (o) => handlersOf(o)?.rename(),
+  })
+  registerObjectAction({
+    id: "notes.delete",
+    label: "Delete…",
+    icon: "trash",
+    group: "danger",
+    danger: true,
+    when: mine,
+    run: (o) => handlersOf(o)?.remove(),
+  })
 }
 
 /** One row of the list: a note, or a line of a note the search found. */
@@ -103,6 +172,16 @@ function NoteRow({
   on?: boolean
   onOpen: (newWindow?: boolean) => void
 }) {
+  const row = useRef<HTMLAnchorElement>(null)
+  // The current note is always in view in the list, whatever its place in a long one.
+  useEffect(() => {
+    const el = row.current
+    if (!on || !el) return
+    const box = el.closest('[data-slot="sidebar-body"]')?.getBoundingClientRect()
+    const at = el.getBoundingClientRect()
+    if (box && at.top >= box.top && at.bottom <= box.bottom) return
+    el.scrollIntoView({ block: "center" })
+  }, [on])
   return (
     <Item
       size="xs"
@@ -111,6 +190,8 @@ function NoteRow({
       aria-current={on ? "true" : undefined}
       render={
         <a
+          ref={row}
+          data-note-row=""
           href={`#note:${encodeURIComponent(about)}`}
           onClick={(e) => {
             e.preventDefault()
@@ -125,7 +206,7 @@ function NoteRow({
           <Button
             variant="ghost"
             size="icon-xs"
-            className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+            className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
             title="Open note in new window"
             aria-label={`Open ${title} in new window`}
             onClick={(e) => {
@@ -202,7 +283,7 @@ function AskForm({ q, onClose }: { q: Question; onClose: () => void }) {
 }
 
 /** A small dialog that asks for a line or a few of text. */
-function Ask({ q, onClose }: { q: Question | null; onClose: () => void }) {
+function Ask({ q, onClose, onClosed }: { q: Question | null; onClose: () => void; onClosed?: () => void }) {
   // The last question stays drawn while the dialog closes.
   const last = useRef<Question | null>(q)
   if (q) last.current = q
@@ -212,6 +293,9 @@ function Ask({ q, onClose }: { q: Question | null; onClose: () => void }) {
       open={!!q}
       onOpenChange={(open) => {
         if (!open) onClose()
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open) onClosed?.()
       }}
     >
       <DialogContent showCloseButton={false}>{shown && <AskForm q={shown} onClose={onClose} />}</DialogContent>
@@ -231,6 +315,12 @@ function Notes({ win, desk, api }: ViewProps) {
   const [narrow, setNarrow] = useState(false)
   const [browse, setBrowse] = useState(!path)
   const [libraryOpen, setLibraryOpen] = useState(true)
+  const search = useRef<HTMLInputElement>(null)
+  const places: Places = useRef(new Map())
+  // Finding takes the keys at once: with no note open, on "/", and on the way back to the list.
+  const wantSearch = useRef(!path)
+  // Where focus was when finding began; Escape goes back to it.
+  const cameFrom = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const el = frame.current
     if (!el) return
@@ -238,6 +328,14 @@ function Notes({ win, desk, api }: ViewProps) {
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
+
+  useEffect(() => {
+    if (!wantSearch.current || !search.current) return
+    wantSearch.current = false
+    search.current.focus()
+    search.current.select()
+  })
+  useEffect(registerNoteActions, [])
 
   const loadList = useCallback(() => {
     api
@@ -319,28 +417,86 @@ function Notes({ win, desk, api }: ViewProps) {
     return notes.filter((n) => n.path.toLowerCase().includes(q) || n.title.toLowerCase().includes(q))
   }, [notes, query])
 
+  /** Put focus back in the note: where it last was (the Markdown or the reading), else the reading. */
+  const focusNote = useCallback(() => {
+    const want = places.current.get(path)?.focus ?? "reader"
+    const pick = (k: string) => frame.current?.querySelector<HTMLElement>(`[data-note-focus="${k}"]`)
+    const el = [pick(want), pick(want === "editor" ? "reader" : "editor")].find((e) => e && e.offsetParent !== null)
+    el?.focus({ preventScroll: true })
+  }, [path])
+  /** Start finding: the list shows, the search takes focus now, and Escape knows the way back. */
+  const findNote = useCallback(() => {
+    const here = document.activeElement
+    cameFrom.current = here instanceof HTMLElement && here !== search.current ? here : null
+    wantSearch.current = true
+    if (narrow) setBrowse(true)
+    else setLibraryOpen(true)
+    // The list may already be showing: its search is there to take focus after this render.
+    search.current?.focus()
+    search.current?.select()
+  }, [narrow])
+  /** Escape from the list: back to where finding began, or to the note. */
+  const leaveFind = () => {
+    const back = cameFrom.current
+    cameFrom.current = null
+    if (narrow && path) setBrowse(false)
+    window.requestAnimationFrame(() => {
+      if (back?.isConnected && back.offsetParent !== null) back.focus({ preventScroll: true })
+      else if (path) focusNote()
+    })
+  }
+  const rows = () => [...(frame.current?.querySelectorAll<HTMLElement>("[data-note-row]") ?? [])]
+
   return (
-    <div ref={frame} className="@container/notes h-full min-h-0 bg-background type-body">
+    <div
+      ref={frame}
+      className="@container/notes h-full min-h-0 bg-background type-body"
+      onKeyDown={(e) => {
+        if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
+        if (typing(e.target) || inDialog(e.target)) return
+        e.preventDefault()
+        findNote()
+      }}
+    >
       <SidebarLayout
         width="md"
         narrow="stack"
         sidebarTitle="Notes"
         backLabel="All notes"
         open={narrow ? !path || browse : libraryOpen}
-        onOpenChange={narrow ? setBrowse : setLibraryOpen}
+        onOpenChange={(open) => {
+          if (!narrow) return setLibraryOpen(open)
+          // "All notes" is a way to find one: its search is ready to type in.
+          if (open) wantSearch.current = true
+          setBrowse(open)
+        }}
         collapsedHandle={false}
         sidebar={
           <Sidebar label="Note library">
             <SidebarHeader>
               <InputGroup>
                 <InputGroupInput
+                  ref={search}
                   placeholder="Find or name a new note…"
                   aria-label="Find or name a new note"
+                  aria-keyshortcuts="/"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && shown.length === 0) void create()
                     else if (e.key === "Enter" && shown.length === 1) open(shown[0].path)
+                    else if (e.key === "ArrowDown" && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      // From the box into the list, on the current note if it is there.
+                      const all = rows()
+                      ;(all.find((r) => r.getAttribute("aria-current")) ?? all[0])?.focus()
+                    } else if (e.key === "Escape") {
+                      // One layer at a time: the words first, then the search itself.
+                      e.preventDefault()
+                      e.stopPropagation()
+                      if (query) setQuery("")
+                      else leaveFind()
+                    }
                   }}
                 />
                 <InputGroupAddon align="inline-end">
@@ -350,7 +506,25 @@ function Notes({ win, desk, api }: ViewProps) {
                 </InputGroupAddon>
               </InputGroup>
             </SidebarHeader>
-            <SidebarBody className="gap-0.5">
+            <SidebarBody
+              className="gap-0.5"
+              onKeyDown={(e) => {
+                const all = rows()
+                const at = all.indexOf(document.activeElement as HTMLElement)
+                if (at < 0 || e.metaKey || e.ctrlKey || e.altKey) return
+                if (e.key === "ArrowDown") all[Math.min(at + 1, all.length - 1)]?.focus()
+                else if (e.key === "ArrowUp") (at === 0 ? search.current : all[at - 1])?.focus()
+                else if (e.key === "Home") all[0]?.focus()
+                else if (e.key === "End") all[all.length - 1]?.focus()
+                else if (e.key === "Escape") leaveFind()
+                else return
+                e.preventDefault()
+                e.stopPropagation()
+              }}
+            >
+              <span className="sr-only" role="status">
+                {query.trim() ? `${shown.length} matching notes` : ""}
+              </span>
               {shown.map((n) => (
                 <NoteRow
                   key={n.path}
@@ -370,9 +544,20 @@ function Notes({ win, desk, api }: ViewProps) {
                 />
               ))}
               {shown.length === 0 && !hits?.length && (
-                <p className="px-2.5 py-3.5 text-muted-foreground">
-                  {query ? "No note matches. Enter makes one." : "No notes yet."}
-                </p>
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyTitle>{query.trim() ? `No note matches “${query.trim()}”` : "No notes yet"}</EmptyTitle>
+                    <EmptyDescription>
+                      {query.trim() ? "Press Enter to start a note with this name." : "Type a name above to start one."}
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  <EmptyContent>
+                    <Button variant="outline" size="sm" onClick={() => void create()}>
+                      <Icon name="plus" />
+                      New note
+                    </Button>
+                  </EmptyContent>
+                </Empty>
               )}
             </SidebarBody>
             <SidebarFooter>
@@ -393,12 +578,30 @@ function Notes({ win, desk, api }: ViewProps) {
             </EmptyHeader>
           </Empty>
         ) : path ? (
-          <Editor key={path} path={path} win={win} desk={desk} api={api} onOpen={open} onCreate={create} />
+          <Editor
+            key={path}
+            path={path}
+            win={win}
+            desk={desk}
+            api={api}
+            places={places}
+            onOpen={open}
+            onCreate={create}
+          />
         ) : (
           <Empty>
             <EmptyHeader>
-              <EmptyDescription>Pick a note, or type a name and press Enter to start one.</EmptyDescription>
+              <EmptyTitle>No note open</EmptyTitle>
+              <EmptyDescription>
+                Pick a note from the list, or type a name and press Enter to start one.
+              </EmptyDescription>
             </EmptyHeader>
+            <EmptyContent>
+              <Button variant="outline" size="sm" onClick={() => void create()}>
+                <Icon name="plus" />
+                New note
+              </Button>
+            </EmptyContent>
           </Empty>
         )}
       </SidebarLayout>
@@ -408,11 +611,12 @@ function Notes({ win, desk, api }: ViewProps) {
 
 interface EditorProps extends ViewProps {
   path: string
+  places: Places
   onOpen: (path: string, newWindow?: boolean) => void
   onCreate: (name: string) => Promise<void>
 }
 
-function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
+function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [text, setText] = useState("")
   const [status, setStatus] = useState<"saved" | "dirty" | "saving" | "conflict" | "missing">("saved")
@@ -424,9 +628,24 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
   const opensIn = (useSetting<LayoutMode>("notes.layout") ?? "preview") as LayoutMode
   // How this note shows: the setting's choice when it opens (a new note opens for writing), then
   // the owner's, from the Read / Edit / Split switch.
-  const [layout, setLayout] = useState<LayoutMode>(() =>
-    win.args.fresh === true && opensIn === "preview" ? "edit" : opensIn,
+  const place = useMemo(() => {
+    const had = places.current.get(path)
+    if (had) return had
+    const fresh: Place = {}
+    places.current.set(path, fresh)
+    return fresh
+  }, [places, path])
+  const [layout, setLayoutState] = useState<LayoutMode>(
+    () => place.layout ?? (win.args.fresh === true && opensIn === "preview" ? "edit" : opensIn),
   )
+  const setLayout = (next: LayoutMode) => {
+    place.layout = next
+    setLayoutState(next)
+  }
+  // Where focus goes once the layout has drawn: the Markdown when it is being written, the
+  // reading when Escape came from the Markdown. Choosing a layout with the switch leaves focus on it.
+  const focusAfter = useRef<"editor" | "reader" | null>(null)
+  const startedWriting = useRef(win.args.fresh === true && layout === "edit")
   const [headings, setHeadings] = useState<MarkdownHeading[]>([])
   const page = useRef<HTMLElement>(null)
   const revRef = useRef("")
@@ -471,7 +690,9 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
   const save = useCallback(async () => {
     if (!dirtyRef.current) return
     const sending = textRef.current
-    setStatus("saving")
+    // A note already known to have changed elsewhere stays in conflict (its banner is not pulled
+    // away from under a click on "take that version" by the save a blur starts).
+    setStatus((s) => (s === "conflict" ? s : "saving"))
     try {
       const n = await api.put<Note>("note", { path, text: sending, rev: revRef.current })
       revRef.current = n.rev ?? ""
@@ -501,6 +722,7 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
   }, [desk, win.id, status])
 
   const title = loaded?.note.title ?? path
+  const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""
   useEffect(() => {
     void desk.setTitle(win.id, title)
   }, [desk, win.id, title])
@@ -510,9 +732,50 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
     desk.report(win.id, { kind: "document", ref, path, selection: selection || undefined })
   }, [desk, win.id, ref, path, selection])
 
+  /** Note where the Markdown's caret and scroll are; read from the box itself, so nothing is missed. */
+  const keepPlace = () => {
+    const el = area.current
+    if (!el || el.offsetParent === null) return
+    place.selection = [el.selectionStart, el.selectionEnd]
+    place.editScroll = el.scrollTop
+  }
   const onSelect = () => {
     const el = area.current
-    if (el) setSelection(el.value.slice(el.selectionStart, el.selectionEnd).trim().slice(0, 2000))
+    if (!el) return
+    keepPlace()
+    setSelection(el.value.slice(el.selectionStart, el.selectionEnd).trim().slice(0, 2000))
+  }
+
+  // A hidden box has no scroll of its own: when the Markdown or the reading shows again, give each
+  // back its selection and place. Runs again once the text has arrived.
+  const ready = loaded !== null
+  useLayoutEffect(() => {
+    const el = area.current
+    if (el && layout !== "preview") {
+      const end = startedWriting.current ? el.value.length : 0
+      const [a, b] = place.selection ?? [end, end]
+      el.setSelectionRange(a, b)
+      el.scrollTop = place.editScroll ?? 0
+    }
+    if (page.current && layout !== "edit") page.current.scrollTop = place.readScroll ?? 0
+    const want = focusAfter.current
+    focusAfter.current = null
+    if (want === "editor") el?.focus({ preventScroll: true })
+    else if (want === "reader") page.current?.focus({ preventScroll: true })
+    // A reading has no selection of the Markdown's: what the agent sees is what is selected now.
+    if (layout === "preview") setSelection("")
+  }, [layout, ready])
+
+  /** Show another layout. Writing takes focus; reading leaves it where it was unless asked. */
+  const show = (next: LayoutMode, focus: "editor" | "reader" | null = next === "preview" ? null : "editor") => {
+    keepPlace()
+    focusAfter.current = focus
+    setLayout(next)
+  }
+  /** Back to the reading, with focus on it: Escape from the Markdown. */
+  const stopWriting = () => {
+    void save()
+    show("preview", "reader")
   }
 
   const change = (v: string) => {
@@ -522,9 +785,35 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
     if (status !== "conflict") setStatus("dirty")
   }
 
+  // A question dialog gives focus back to what asked it (or, if that is gone, to the note).
+  const askedFrom = useRef<HTMLElement | null>(null)
+  const ask = (q: Question) => {
+    const here = document.activeElement
+    askedFrom.current = here instanceof HTMLElement && here !== document.body ? here : null
+    setAsking(q)
+  }
+  // Once the dialog has finished closing. The window behind it can still be inert for a frame or
+  // two, and an inert control cannot take focus, so wait for it.
+  const askClosed = () => {
+    const back = askedFrom.current
+    askedFrom.current = null
+    let frames = 0
+    const restore = () => {
+      const target =
+        back?.isConnected && back.offsetParent !== null
+          ? back
+          : place.focus === "editor" && layout !== "preview"
+            ? area.current
+            : page.current
+      if (target?.closest("[inert]") && frames++ < 15) return void window.requestAnimationFrame(restore)
+      target?.focus({ preventScroll: true })
+    }
+    window.requestAnimationFrame(restore)
+  }
+
   const markSelection = () => {
-    const quote = selection || window.getSelection()?.toString().trim() || ""
-    setAsking({
+    const quote = (layout === "preview" ? "" : selection) || window.getSelection()?.toString().trim() || ""
+    ask({
       title: "Mark",
       about: quote ? `Note on “${quote.slice(0, 80)}”` : "Note on this note",
       initial: "",
@@ -561,7 +850,7 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
     }
   }
   const rename = () =>
-    setAsking({
+    ask({
       title: "Rename the note",
       about: "A name, or a path like folder/name.",
       initial: path.replace(/\.md$/, ""),
@@ -674,9 +963,15 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
       <ViewHeader
         compact
         leading={<SidebarToggle className="hidden @[640px]/notes:flex" />}
-        title={<span title={path}>{title}</span>}
+        title={
+          <span title={path}>
+            {folder && <span className="font-normal text-muted-foreground">{folder}/</span>}
+            {title}
+          </span>
+        }
         summary={
           <span
+            role="status"
             className={`ml-1 shrink-0 type-label ${status === "conflict" ? "text-warning" : "text-muted-foreground"}`}
             data-status={status}
           >
@@ -685,7 +980,7 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
               : status === "saving"
                 ? "saving…"
                 : status === "dirty"
-                  ? "…"
+                  ? "unsaved"
                   : "changed elsewhere"}
           </span>
         }
@@ -695,7 +990,7 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
             spacing={0}
             aria-label="Read or edit the note"
             value={[layout]}
-            onValueChange={(v: string[]) => v[0] && setLayout(v[0] as LayoutMode)}
+            onValueChange={(v: string[]) => v[0] && show(v[0] as LayoutMode)}
           >
             <ToggleGroupItem value="preview" aria-label="Read">
               <Icon name="book-open" />
@@ -711,27 +1006,17 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
             </ToggleGroupItem>
           </ToggleGroup>
         }
+        // Open in a new window, Rename and Delete are in the note's menu, with the rest.
         trailing={
-          <>
-            {" "}
-            <IconButton label="Open in new window" onClick={() => onOpen(path, true)}>
-              <Icon name="external-link" />
-            </IconButton>
-            <IconButton label="Rename" onClick={rename}>
-              <Icon name="pencil-line" />
-            </IconButton>
-            <IconButton label="Delete" variant="destructive" onClick={() => void remove()}>
-              <Icon name="trash" />
-            </IconButton>
-            <ObjectActionsMenu
-              object={{
-                kind: "notes.note",
-                id: path,
-                title,
-                body: text,
-              }}
-            />
-          </>
+          <ObjectActionsMenu
+            object={{
+              kind: "notes.note",
+              id: path,
+              title,
+              body: text,
+              meta: { notes: { openWindow: () => onOpen(path, true), rename, remove: () => void remove() } },
+            }}
+          />
         }
       >
         <Tooltip>
@@ -743,22 +1028,24 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
           </TooltipTrigger>
           <TooltipContent>Pin a note to the selection</TooltipContent>
         </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Toggle
-                size="sm"
-                aria-label="Show or hide the marks"
-                pressed={showMarks}
-                onPressedChange={(on) => setShowMarks(on)}
-              />
-            }
-          >
-            <Icon name="messages-square" />
-            {openMarks.length}
-          </TooltipTrigger>
-          <TooltipContent>Show or hide the marks</TooltipContent>
-        </Tooltip>
+        {openMarks.length > 0 && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Toggle
+                  size="sm"
+                  aria-label="Show or hide the marks"
+                  pressed={showMarks}
+                  onPressedChange={(on) => setShowMarks(on)}
+                />
+              }
+            >
+              <Icon name="messages-square" />
+              {openMarks.length}
+            </TooltipTrigger>
+            <TooltipContent>Show or hide the marks</TooltipContent>
+          </Tooltip>
+        )}
       </ViewHeader>
       {status === "conflict" && (
         <div className="flex flex-wrap items-center gap-x-2 bg-warning/10 px-3 py-1 type-label text-warning">
@@ -794,22 +1081,37 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
         list={
           <div className="flex min-h-0 flex-1 flex-col @3xl/main:flex-row" data-layout={layout}>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col divide-y divide-border @2xl/main:flex-row @2xl/main:divide-x @2xl/main:divide-y-0">
-              {layout !== "preview" && (
-                <div className="min-h-0 min-w-0 flex-1 basis-0">
-                  <TextEditor
-                    ref={area}
-                    markdown
-                    autoFocus={layout === "edit" && win.args.fresh === true}
-                    value={text}
-                    spellCheck
-                    aria-label="The note's Markdown"
-                    onChange={(e) => change(e.target.value)}
-                    onSelect={onSelect}
-                    onBlur={() => void save()}
-                    placeholder="Write in Markdown. Link notes with [[name]]."
-                  />
-                </div>
-              )}
+              {/* Mounted while reading, only hidden, so its draft, selection and undo survive Read. */}
+              <div className={`min-h-0 min-w-0 flex-1 basis-0 ${layout === "preview" ? "hidden" : ""}`}>
+                <TextEditor
+                  ref={area}
+                  markdown
+                  data-note-focus="editor"
+                  autoFocus={startedWriting.current}
+                  value={text}
+                  spellCheck
+                  aria-label="The note's Markdown"
+                  onChange={(e) => change(e.target.value)}
+                  onSelect={onSelect}
+                  onScroll={(e) => {
+                    place.editScroll = e.currentTarget.scrollTop
+                  }}
+                  onFocus={() => {
+                    place.focus = "editor"
+                  }}
+                  onKeyDown={(e) => {
+                    // Escape steps out of writing, to the reading; the words stay where they are.
+                    if (e.key !== "Escape" || layout !== "edit" || e.nativeEvent.isComposing) return
+                    e.preventDefault()
+                    stopWriting()
+                  }}
+                  onBlur={() => {
+                    keepPlace()
+                    void save()
+                  }}
+                  placeholder="Write in Markdown. Link notes with [[name]]."
+                />
+              </div>
               {layout !== "edit" && (
                 <div className="flex min-h-0 min-w-0 flex-1 basis-0">
                   {layout === "preview" && headings.length > 2 && (
@@ -834,10 +1136,30 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
                   )}
                   <article
                     ref={page}
-                    className="notes-preview min-h-0 min-w-0 flex-1 overflow-auto px-6 pt-4 pb-10"
-                    onDoubleClick={() => layout === "preview" && setLayout("edit")}
+                    data-note-focus="reader"
+                    tabIndex={-1}
+                    aria-label={`${title}, reading`}
+                    aria-keyshortcuts="e"
+                    className="notes-preview min-h-0 min-w-0 flex-1 overflow-auto border border-transparent px-4 pt-5 pb-12 outline-none focus-visible:border-focus-line focus-visible:shadow-none @xl/main:px-6"
+                    onDoubleClick={() => layout === "preview" && show("edit")}
+                    onScroll={(e) => {
+                      place.readScroll = e.currentTarget.scrollTop
+                    }}
+                    onFocus={() => {
+                      place.focus = "reader"
+                    }}
+                    onKeyDown={(e) => {
+                      // E writes, from the reading itself (not from a link or button in it).
+                      if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented)
+                        return
+                      if (e.key === "e" && layout === "preview") {
+                        e.preventDefault()
+                        show("edit")
+                      }
+                    }}
                   >
-                    <div className="mx-auto max-w-3xl">
+                    {/* A line of about 68 characters at the reading size; tables and code scroll within it. */}
+                    <div className="mx-auto max-w-[68ch] type-reading">
                       <Markdown size="document" images components={components} onHeadings={setHeadings}>
                         {drawn}
                       </Markdown>
@@ -876,7 +1198,7 @@ function Editor({ path, win, desk, api, onOpen, onCreate }: EditorProps) {
           </div>
         }
       />
-      <Ask q={asking} onClose={() => setAsking(null)} />
+      <Ask q={asking} onClose={() => setAsking(null)} onClosed={askClosed} />
     </div>
   )
 }
