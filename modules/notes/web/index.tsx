@@ -447,153 +447,84 @@ function Notes({ win, desk, api }: ViewProps) {
   }
   const rows = () => [...(frame.current?.querySelectorAll<HTMLElement>("[data-note-row]") ?? [])]
 
-  return (
-    <div
-      ref={frame}
-      className="@container/notes h-full min-h-0 bg-background type-body"
-      onKeyDown={(e) => {
-        if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
-        if (typing(e.target) || inDialog(e.target)) return
-        e.preventDefault()
-        findNote()
-      }}
-    >
-      <SidebarLayout
-        width="md"
-        narrow="stack"
-        sidebarTitle="Notes"
-        backLabel="All notes"
-        open={narrow ? !path || browse : libraryOpen}
-        onOpenChange={(open) => {
-          if (!narrow) return setLibraryOpen(open)
-          // "All notes" is a way to find one: its search is ready to type in.
-          if (open) wantSearch.current = true
-          setBrowse(open)
-        }}
-        collapsedHandle={false}
-        sidebar={
-          <Sidebar label="Note library">
-            <SidebarHeader>
-              <InputGroup>
-                <InputGroupInput
-                  ref={search}
-                  placeholder="Find or name a new note…"
-                  aria-label="Find or name a new note"
-                  aria-keyshortcuts="/"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && shown.length === 0) void create()
-                    else if (e.key === "Enter" && shown.length === 1) open(shown[0].path)
-                    else if (e.key === "ArrowDown" && !e.nativeEvent.isComposing) {
-                      e.preventDefault()
-                      // From the box into the list, on the current note if it is there.
-                      const all = rows()
-                      ;(all.find((r) => r.getAttribute("aria-current")) ?? all[0])?.focus()
-                    } else if (e.key === "Escape") {
-                      // One layer at a time: the words first, then the search itself.
-                      e.preventDefault()
-                      e.stopPropagation()
-                      if (query) setQuery("")
-                      else leaveFind()
-                    }
-                  }}
-                />
-                <InputGroupAddon align="inline-end">
-                  <InputGroupButton size="icon-xs" title="New note" aria-label="New note" onClick={() => void create()}>
-                    <Icon name="plus" />
-                  </InputGroupButton>
-                </InputGroupAddon>
-              </InputGroup>
-            </SidebarHeader>
-            <SidebarBody
-              className="gap-0.5"
-              onKeyDown={(e) => {
+  const library = (
+    <Sidebar label="Note library">
+      <SidebarHeader>
+        <InputGroup>
+          <InputGroupInput
+            ref={search}
+            placeholder="Find or name a new note…"
+            aria-label="Find or name a new note"
+            aria-keyshortcuts="/"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && shown.length === 0) void create()
+              else if (e.key === "Enter" && shown.length === 1) open(shown[0].path)
+              else if (e.key === "ArrowDown" && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                // From the box into the list, on the current note if it is there.
                 const all = rows()
-                const at = all.indexOf(document.activeElement as HTMLElement)
-                if (at < 0 || e.metaKey || e.ctrlKey || e.altKey) return
-                if (e.key === "ArrowDown") all[Math.min(at + 1, all.length - 1)]?.focus()
-                else if (e.key === "ArrowUp") (at === 0 ? search.current : all[at - 1])?.focus()
-                else if (e.key === "Home") all[0]?.focus()
-                else if (e.key === "End") all[all.length - 1]?.focus()
-                else if (e.key === "Escape") leaveFind()
-                else return
+                ;(all.find((r) => r.getAttribute("aria-current")) ?? all[0])?.focus()
+              } else if (e.key === "Escape") {
+                // One layer at a time: the words first, then the search itself.
                 e.preventDefault()
                 e.stopPropagation()
-              }}
-            >
-              <span className="sr-only" role="status">
-                {query.trim() ? `${shown.length} matching notes` : ""}
-              </span>
-              {shown.map((n) => (
-                <NoteRow
-                  key={n.path}
-                  title={n.title}
-                  about={n.path}
-                  on={n.path === path}
-                  onOpen={(newWin) => open(n.path, newWin)}
-                />
-              ))}
-              {hits && hits.length > 0 && <SidebarGroupLabel>In the text</SidebarGroupLabel>}
-              {hits?.map((h) => (
-                <NoteRow
-                  key={`${h.path}:${h.line}`}
-                  title={h.text}
-                  about={`${h.path}:${h.line}`}
-                  onOpen={(newWin) => open(h.path, newWin)}
-                />
-              ))}
-              {shown.length === 0 && !hits?.length && (
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyTitle>{query.trim() ? `No note matches “${query.trim()}”` : "No notes yet"}</EmptyTitle>
-                    <EmptyDescription>
-                      {query.trim() ? "Press Enter to start a note with this name." : "Type a name above to start one."}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <Button variant="outline" size="sm" onClick={() => void create()}>
-                      <Icon name="plus" />
-                      New note
-                    </Button>
-                  </EmptyContent>
-                </Empty>
-              )}
-            </SidebarBody>
-            <SidebarFooter>
-              <FootLine>
-                <span className="truncate type-identifier" title={folder}>
-                  {folder}
-                </span>
-              </FootLine>
-            </SidebarFooter>
-          </Sidebar>
-        }
-      >
-        {!path && <ViewHeader compact title="Notes" leading={<SidebarToggle />} />}
-        {error && !path ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyDescription className="text-destructive">{error}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : path ? (
-          <Editor
-            key={path}
-            path={path}
-            win={win}
-            desk={desk}
-            api={api}
-            places={places}
-            onOpen={open}
-            onCreate={create}
+                if (query) setQuery("")
+                else leaveFind()
+              }
+            }}
           />
-        ) : (
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton size="icon-xs" title="New note" aria-label="New note" onClick={() => void create()}>
+              <Icon name="plus" />
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+      </SidebarHeader>
+      <SidebarBody
+        className="gap-0.5"
+        onKeyDown={(e) => {
+          const all = rows()
+          const at = all.indexOf(document.activeElement as HTMLElement)
+          if (at < 0 || e.metaKey || e.ctrlKey || e.altKey) return
+          if (e.key === "ArrowDown") all[Math.min(at + 1, all.length - 1)]?.focus()
+          else if (e.key === "ArrowUp") (at === 0 ? search.current : all[at - 1])?.focus()
+          else if (e.key === "Home") all[0]?.focus()
+          else if (e.key === "End") all[all.length - 1]?.focus()
+          else if (e.key === "Escape") leaveFind()
+          else return
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+      >
+        <span className="sr-only" role="status">
+          {query.trim() ? `${shown.length} matching notes` : ""}
+        </span>
+        {shown.map((n) => (
+          <NoteRow
+            key={n.path}
+            title={n.title}
+            about={n.path}
+            on={n.path === path}
+            onOpen={(newWin) => open(n.path, newWin)}
+          />
+        ))}
+        {hits && hits.length > 0 && <SidebarGroupLabel>In the text</SidebarGroupLabel>}
+        {hits?.map((h) => (
+          <NoteRow
+            key={`${h.path}:${h.line}`}
+            title={h.text}
+            about={`${h.path}:${h.line}`}
+            onOpen={(newWin) => open(h.path, newWin)}
+          />
+        ))}
+        {shown.length === 0 && !hits?.length && (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>No note open</EmptyTitle>
+              <EmptyTitle>{query.trim() ? `No note matches “${query.trim()}”` : "No notes yet"}</EmptyTitle>
               <EmptyDescription>
-                Pick a note from the list, or type a name and press Enter to start one.
+                {query.trim() ? "Press Enter to start a note with this name." : "Type a name above to start one."}
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
@@ -604,7 +535,84 @@ function Notes({ win, desk, api }: ViewProps) {
             </EmptyContent>
           </Empty>
         )}
-      </SidebarLayout>
+      </SidebarBody>
+      <SidebarFooter>
+        <FootLine>
+          <span className="truncate type-identifier" title={folder}>
+            {folder}
+          </span>
+        </FootLine>
+      </SidebarFooter>
+    </Sidebar>
+  )
+  // A narrow window finds in a layer over the note, which stays mounted beneath it: its draft,
+  // caret, scroll and undo are exactly as they were when the list is left.
+  const listOver = narrow && (!path || browse)
+
+  return (
+    <div
+      ref={frame}
+      className="@container/notes relative h-full min-h-0 bg-background type-body"
+      onKeyDown={(e) => {
+        if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
+        if (typing(e.target) || inDialog(e.target)) return
+        e.preventDefault()
+        findNote()
+      }}
+    >
+      <div className="h-full min-h-0" inert={listOver}>
+        <SidebarLayout
+          width="md"
+          narrow="stack"
+          sidebarTitle="Notes"
+          backLabel="All notes"
+          open={narrow ? false : libraryOpen}
+          onOpenChange={(open) => {
+            if (!narrow) return setLibraryOpen(open)
+            // "All notes" is a way to find one: its search is ready to type in.
+            if (open) wantSearch.current = true
+            setBrowse(open)
+          }}
+          collapsedHandle={false}
+          sidebar={library}
+        >
+          {!path && <ViewHeader compact title="Notes" leading={<SidebarToggle />} />}
+          {error && !path ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyDescription className="text-destructive">{error}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : path ? (
+            <Editor
+              key={path}
+              path={path}
+              win={win}
+              desk={desk}
+              api={api}
+              places={places}
+              onOpen={open}
+              onCreate={create}
+            />
+          ) : (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>No note open</EmptyTitle>
+                <EmptyDescription>
+                  Pick a note from the list, or type a name and press Enter to start one.
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button variant="outline" size="sm" onClick={() => void create()}>
+                  <Icon name="plus" />
+                  New note
+                </Button>
+              </EmptyContent>
+            </Empty>
+          )}
+        </SidebarLayout>
+      </div>
+      {listOver && <div className="absolute inset-0 z-10 flex min-h-0 flex-col bg-background">{library}</div>}
     </div>
   )
 }
