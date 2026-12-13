@@ -53,7 +53,7 @@ func (m *mod) Manifest() module.Manifest {
 						return nil, err
 					}
 					m.changed(n.Path, "created")
-					return m.open(ctx, n.Path)
+					return m.openNew(ctx, n.Path)
 				}},
 			{ID: "notes.today", Title: "Notes: today's note", Section: "Notes", Keywords: "daily journal",
 				Run: func(ctx context.Context, h module.Host, _ map[string]any) (any, error) {
@@ -63,10 +63,12 @@ func (m *mod) Manifest() module.Manifest {
 						p = dir + "/" + day
 					}
 					if _, err := m.st.read(p); errors.Is(err, errNotFound) {
-						if _, err := m.st.write(p, "# "+day+"\n\n", "", true); err != nil {
+						n, err := m.st.write(p, "# "+day+"\n\n", "", true)
+						if err != nil {
 							return nil, err
 						}
-						m.changed(p, "created")
+						m.changed(n.Path, "created")
+						return m.openNew(ctx, n.Path)
 					}
 					return m.open(ctx, p)
 				}},
@@ -86,7 +88,7 @@ func (m *mod) Manifest() module.Manifest {
 		Settings: []module.Setting{
 			{Key: "folder", Title: "Notes folder", About: "Absolute path of the folder the notes live in. Empty keeps them in the app's own data.", Type: module.SettingString, Default: ""},
 			{Key: "daily_folder", Title: "Daily notes go in", About: "Folder, inside the notes folder, for the note of the day.", Type: module.SettingString, Default: "daily"},
-			{Key: "layout", Title: "A note opens in", About: "preview: the note as read, with Edit and Split to write it (as Basalisk's Notes); edit: the Markdown alone; split: both. A new note opens for writing.", Type: module.SettingEnum, Default: "preview", Options: []string{"preview", "edit", "split"}},
+			{Key: "layout", Title: "A note opens in", About: "Preview opens the rendered note. Edit opens the Markdown. Split shows both. New notes always open for writing.", Type: module.SettingEnum, Default: "preview", Options: []string{"preview", "edit", "split"}},
 		},
 		Slots: []module.Slot{{
 			Name: "notes", About: "the owner's notes: what they wrote down and want kept, found or built on",
@@ -122,6 +124,11 @@ func (m *mod) root() (string, error) {
 
 func (m *mod) changed(path, what string) {
 	m.h.Events().Publish("notes.changed", map[string]any{"path": path, "what": what})
+}
+
+// openNew takes a path just created by the store. Existing notes use the owner's reading preference.
+func (m *mod) openNew(ctx context.Context, path string) (module.Window, error) {
+	return m.h.Desk().Open(ctx, "notes", module.OpenOptions{Args: map[string]any{"path": path, "fresh": true}})
 }
 
 func (m *mod) open(ctx context.Context, path string) (module.Window, error) {
