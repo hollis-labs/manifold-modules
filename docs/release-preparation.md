@@ -53,6 +53,22 @@ browser homes under ignored disposable paths. Preserve review evidence outside
 source, then remove the temporary directories. No committed replacement,
 workspace, local tarball lock or fake producer version is acceptable.
 
+## Patch releases
+
+A patch tag must contain only what its changelog lists. Before tagging, compare
+the candidate with the previous tag (`git log vX.Y.Z..HEAD`, or the GitHub
+compare view) and read every commit in the range.
+
+- If main holds only the fixes, tag main as above.
+- If main also holds unreleased features, cut the patch from a maintenance
+  branch `maint/vX.Y` created at the last tag. Land the fix there through a pull
+  request with clean CI, tag that merge commit, then record the release in main's
+  changelog. Apps run a patch upgrade without reviewing migrations, so a feature
+  inside a patch tag is a production risk.
+- A tag that went out with the wrong contents is never moved. Publish a corrected
+  version whose `go.mod` retracts the bad one, and keep the same `retract` line in
+  main's `go.mod`. Go reads retractions from the highest version's `go.mod`.
+
 ## Initial import provenance
 
 The first collection imports Surface commit
