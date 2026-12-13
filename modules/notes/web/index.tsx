@@ -56,7 +56,6 @@ import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { Markdown, type MarkdownHeading } from "@/components/ui/markdown"
-import { MetaLine } from "@/components/ui/meta-line"
 import {
   Sidebar,
   SidebarBody,
@@ -998,7 +997,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
           <EmptyHeader>
             <EmptyDescription>There is no note at {path}.</EmptyDescription>
             {kept && <EmptyDescription>Your unsaved words are still here.</EmptyDescription>}
-            {error && <EmptyDescription className="text-destructive">{error}</EmptyDescription>}
+            {error && <p className="text-destructive">{error}</p>}
           </EmptyHeader>
           <EmptyContent>
             {kept && <Button onClick={() => void restore()}>Restore it with my words</Button>}
@@ -1168,7 +1167,7 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
                 }}
               >
                 <div
-                  className={`min-h-0 w-full rounded-md border border-transparent focus-within:border-focus-line ${layout === "split" ? "" : "max-w-[var(--reading-measure,68ch)] type-reading"}`}
+                  className={`min-h-0 w-full rounded-md border border-transparent focus-within:border-focus-line ${layout === "split" ? "" : "max-w-[68ch] type-reading"}`}
                 >
                   <TextEditor
                     ref={area}
@@ -1254,10 +1253,12 @@ function Editor({ path, win, desk, api, places, onOpen, onCreate }: EditorProps)
                     }}
                   >
                     {/* A line of about 68 characters at the reading size; tables and code scroll within it. */}
-                    <div className="mx-auto max-w-[var(--reading-measure,68ch)] type-reading">
+                    <div className="mx-auto max-w-[68ch] type-reading">
                       {/* Where the note is and when it last changed, quietly, above its own heading. */}
                       <div className="mb-3">
-                        <MetaLine items={[...(folder ? [folder] : []), `Edited ${edited}`]} />
+                        <p className="type-meta text-muted-foreground">
+                          {[...(folder ? [folder] : []), `Edited ${edited}`].join(" · ")}
+                        </p>
                       </div>
                       <Markdown size="document" images components={components} onHeadings={setHeadings}>
                         {drawn}
