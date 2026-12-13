@@ -341,9 +341,19 @@ function Notes({ win, desk, api }: ViewProps) {
   useEffect(() => {
     const el = frame.current
     if (!el) return
-    const observer = new ResizeObserver(() => setNarrow(el.clientWidth < 640))
+    // 640 CSS px at the normal text size, and wider as the text is scaled up: a library column made
+    // for 13px text does not fit beside a note at 200% text.
+    const measure = () => {
+      const scale = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1
+      setNarrow(el.clientWidth < 640 * Math.max(1, scale))
+    }
+    const observer = new ResizeObserver(measure)
     observer.observe(el)
-    return () => observer.disconnect()
+    window.addEventListener("resize", measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("resize", measure)
+    }
   }, [])
 
   // With the note gone (deleted, closed) the next thing to do is find another.
@@ -735,6 +745,7 @@ function Notes({ win, desk, api }: ViewProps) {
                 desk={desk}
                 api={api}
                 places={places}
+                narrow={narrow}
                 onHold={refreshHeld}
                 onDirty={setEditorDirty}
                 onOpen={open}
@@ -769,6 +780,8 @@ function Notes({ win, desk, api }: ViewProps) {
 interface EditorProps extends ViewProps {
   path: string
   places: Places
+  /** The window is in its narrow layout. */
+  narrow: boolean
   /** The window's held words (a left note's draft or leaving save) changed: recount them. */
   onHold: () => void
   /** Whether this note has unsaved words. */
@@ -777,7 +790,7 @@ interface EditorProps extends ViewProps {
   onCreate: (name: string) => Promise<void>
 }
 
-function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreate }: EditorProps) {
+function Editor({ path, win, desk, api, places, narrow, onHold, onDirty, onOpen, onCreate }: EditorProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [text, setText] = useState("")
   const [status, setStatus] = useState<"saved" | "dirty" | "saving" | "failed" | "conflict" | "missing">("saved")
@@ -941,6 +954,16 @@ function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreat
   }, [onDirty, status])
   useEffect(() => () => onDirty(false), [onDirty])
 
+  const statusWord =
+    status === "saved"
+      ? "saved"
+      : status === "saving"
+        ? "saving…"
+        : status === "dirty"
+          ? "unsaved"
+          : status === "failed"
+            ? "not saved"
+            : "changed elsewhere"
   const title = loaded?.note.title ?? path
   const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""
   const edited = useMemo(() => {
@@ -1303,29 +1326,21 @@ function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreat
     <div className="@container/main flex min-h-0 min-w-0 flex-1 flex-col">
       <ViewHeader
         compact
-        leading={<SidebarToggle className="hidden @[640px]/notes:flex" />}
+        leading={narrow ? undefined : <SidebarToggle />}
         title={
           <span title={path}>
-            {folder && <span className="font-normal text-muted-foreground">{folder}/</span>}
+            {folder && <span className="hidden font-normal text-muted-foreground @lg/main:inline">{folder}/</span>}
             {title}
           </span>
         }
         summary={
-          <span
-            role="status"
-            className={`ml-1 shrink-0 type-label ${status === "conflict" ? "text-warning" : status === "failed" ? "text-destructive" : "text-muted-foreground"}`}
-            data-status={status}
-          >
-            {status === "saved"
-              ? "saved"
-              : status === "saving"
-                ? "saving…"
-                : status === "dirty"
-                  ? "unsaved"
-                  : status === "failed"
-                    ? "not saved"
-                    : "changed elsewhere"}
-          </span>
+          narrow && status === "saved" ? undefined : (
+            <span
+              className={`ml-1 shrink-0 type-label ${status === "conflict" ? "text-warning" : status === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+            >
+              {statusWord}
+            </span>
+          )
         }
         viewSwitch={
           <ToggleGroup
@@ -1416,6 +1431,9 @@ function Editor({ path, win, desk, api, places, onHold, onDirty, onOpen, onCreat
           </Tooltip>
         )}
       </ViewHeader>
+      <span className="sr-only" role="status" data-status={status}>
+        {statusWord}
+      </span>
       {status === "conflict" ? (
         <Notice tone="warning" role="alert">
           <span className="min-w-0">Changed elsewhere while you were writing.</span>
