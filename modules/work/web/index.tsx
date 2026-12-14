@@ -314,15 +314,9 @@ function NewWorkspace({ w, presets, done }: { w: WorkClient; presets: WorkPreset
         if (e.key === "Escape") done()
       }}
     >
+      <Input autoFocus className="w-48" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
       <Input
-        autoFocus
-        className="h-8 w-48"
-        placeholder="Title"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-      />
-      <Input
-        className="h-8 w-44"
+        className="w-44"
         placeholder={`Name (${slug(title) || "my-channel"})`}
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -344,7 +338,7 @@ function NewWorkspace({ w, presets, done }: { w: WorkClient; presets: WorkPreset
         />
       )}
       <Input
-        className="h-8 min-w-40 flex-1"
+        className="min-w-40 flex-1"
         placeholder="What it is (optional)"
         value={about}
         onChange={(e) => setAbout(e.target.value)}
@@ -459,16 +453,18 @@ function SpaceView({
           </Button>
         }
       >
-        <Tabs value={view?.id ?? ""} onValueChange={(v) => go({ workspace: ws, view: String(v), item: args.item })}>
-          <TabsList>
-            {sp.views.map((v) => (
-              <TabsTrigger key={v.id} value={v.id}>
-                <Icon name={viewIcon(v.view)} />
-                {v.title || v.view}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <div className="max-w-full min-w-0 overflow-x-auto">
+          <Tabs value={view?.id ?? ""} onValueChange={(v) => go({ workspace: ws, view: String(v), item: args.item })}>
+            <TabsList>
+              {sp.views.map((v) => (
+                <TabsTrigger key={v.id} value={v.id}>
+                  <Icon name={viewIcon(v.view)} />
+                  {v.title || v.view}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        </div>
         <DropdownMenu>
           <DropdownMenuTrigger
             render={

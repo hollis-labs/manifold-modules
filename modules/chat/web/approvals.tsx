@@ -284,14 +284,13 @@ export function ApprovalsOverlay({
       {!open && (
         // In the empty middle of the top bar: clear of the windows' title bars and the composers.
         <div className="fixed top-1 left-1/2 z-50 -translate-x-[calc(100%+0.25rem)] flex items-center gap-1">
-          <Button size="xs" variant="outline" className=" gap-1.5 bg-card" onClick={() => setOpen(true)}>
+          <Button size="xs" variant="outline" className="gap-1.5" onClick={() => setOpen(true)}>
             <Icon name="shield-question-mark" size={12} />
             {items.length === 1 ? "1 approval waiting" : `${items.length} approvals waiting`}
           </Button>
           <Button
             size="xs"
             variant="ghost"
-            className=" bg-card/80  "
             title="Open unified Requests window"
             onClick={() =>
               void fetch("/api/desk/actions", {
@@ -325,8 +324,8 @@ export function ApprovalsOverlay({
               />
             ))}
           </div>
-          {error && <p className="type-chrome text-red-500">{error}</p>}
-          <div className="flex flex-col gap-1 border-t border-[var(--color-border)] pt-2">
+          {error && <p className="type-chrome text-destructive">{error}</p>}
+          <div className="flex flex-col gap-1 border-t border-border pt-2">
             <Button
               size="xs"
               variant="ghost"
@@ -339,7 +338,7 @@ export function ApprovalsOverlay({
               <Icon name={showGrants ? "chevron-down" : "chevron-right"} size={12} /> Always allowed
             </Button>
             {showGrants && grants.length === 0 && (
-              <p className="px-2 type-chrome text-[var(--color-muted-foreground)]">No standing approvals.</p>
+              <p className="px-2 type-chrome text-muted-foreground">No standing approvals.</p>
             )}
             {showGrants &&
               grants.map((g) => (
@@ -408,19 +407,19 @@ function Row({
   const [show, setShow] = useState(false)
   const input = item.input === undefined ? "" : JSON.stringify(item.input, null, 2)
   return (
-    <div className="flex flex-col gap-1.5 rounded border border-[var(--color-border)] p-2 type-body">
+    <div className="flex flex-col gap-1.5 rounded border border-border p-2 type-body">
       <div className="flex items-start gap-2">
         <Icon name="bot" size={14} className="mt-0.5 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium">{item.from}</span>
-            <span className="text-[var(--color-muted-foreground)]">wants</span>
+            <span className="text-muted-foreground">wants</span>
             <span className="type-chrome">{item.what}</span>
             {item.risk && (
               <RiskBadge size="xs" level={item.risk === "high" ? "high" : item.risk === "medium" ? "medium" : "low"} />
             )}
           </div>
-          {item.detail && <p className="mt-0.5 type-chrome text-[var(--color-muted-foreground)]">{item.detail}</p>}
+          {item.detail && <p className="mt-0.5 type-chrome text-muted-foreground">{item.detail}</p>}
         </div>
       </div>
       {show && input && <Markdown>{`~~~json\n${input}\n~~~`}</Markdown>}

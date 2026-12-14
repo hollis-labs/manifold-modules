@@ -152,8 +152,8 @@ function ItemRow({
   const hasDetails = item.summary !== "" || item.facts.length > 0
   return (
     <li className="flex flex-col gap-1 border-b border-border/50 py-1.5 last:border-b-0" data-item={item.id}>
-      <div className="flex items-center gap-1.5">
-        <span className="flex min-w-0 flex-1 items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="flex min-w-48 flex-1 items-center gap-1">
           {hasDetails ? (
             <Button
               variant="ghost"

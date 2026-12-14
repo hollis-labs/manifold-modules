@@ -163,7 +163,7 @@ function Inbox({ win, desk, api }: ViewProps) {
                   show(m)
                 }}
               >
-                <ItemContent>
+                <ItemContent className="min-w-0 basis-0">
                   <ItemTitle className="w-full">
                     {!m.read && box !== "archived" && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
                     <span className="min-w-0 flex-1 truncate">{m.from_name || short(m.from)}</span>

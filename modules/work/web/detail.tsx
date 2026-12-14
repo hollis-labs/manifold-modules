@@ -420,7 +420,7 @@ function FieldRow({
     default:
       input = (
         <Input
-          className="h-7"
+          controlSize="xs"
           type={field.type === "date" ? "date" : field.type === "number" ? "number" : "text"}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -444,7 +444,7 @@ function TagsRow({ tags, set }: { tags: string[]; set: (t: string[]) => void }) 
   useEffect(() => setText(tags.join(", ")), [tags])
   return (
     <Input
-      className="h-7"
+      controlSize="xs"
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={() => {
@@ -595,7 +595,8 @@ function Caption({ value, set }: { value: string; set: (v: string) => void }) {
   useEffect(() => setText(value), [value])
   return (
     <Input
-      className="h-6 w-28 shrink-0"
+      controlSize="xs"
+      className="w-28 shrink-0"
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={() => text.trim() !== value && set(text.trim())}
@@ -685,28 +686,28 @@ function PublicationForm({ start, done }: { start: WorkPublished; done: (p?: Wor
   return (
     <div className="grid grid-cols-2 gap-1.5" onKeyDown={(e) => e.key === "Escape" && done()}>
       <Input
-        className="h-7"
+        controlSize="xs"
         type={/^\d{4}-\d{2}-\d{2}$/.test(p.at) ? "date" : "text"}
         value={p.at}
         onChange={(e) => setP({ ...p, at: e.target.value })}
         aria-label="When"
       />
       <Input
-        className="h-7"
+        controlSize="xs"
         value={p.where}
         onChange={(e) => setP({ ...p, where: e.target.value })}
         placeholder="Where (YouTube, the blog…)"
         aria-label="Where"
       />
       <Input
-        className="h-7"
+        controlSize="xs"
         value={p.url ?? ""}
         onChange={(e) => setP({ ...p, url: e.target.value })}
         placeholder="https://…"
         aria-label="Address"
       />
       <Input
-        className="h-7"
+        controlSize="xs"
         value={p.note ?? ""}
         onChange={(e) => setP({ ...p, note: e.target.value })}
         placeholder="Note (optional)"

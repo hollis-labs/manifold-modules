@@ -11,6 +11,7 @@ import { useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Item, ItemContent } from "@/components/ui/item"
 import { Markdown } from "@/components/ui/markdown"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ViewHeader } from "@/components/ui/view-header"
@@ -222,21 +223,13 @@ function ArchitectureExplorerMock() {
   const badgeForDelta = (delta?: ArchNode["delta"]) => {
     switch (delta) {
       case "added":
-        return <Badge className="border-success/40 bg-success/15 text-success">+ ADDED</Badge>
+        return <Badge tone="success">+ ADDED</Badge>
       case "modified":
-        return <Badge className="border-warning/40 bg-warning/15 text-warning">~ MODIFIED</Badge>
+        return <Badge tone="warning">~ MODIFIED</Badge>
       case "removed":
-        return (
-          <Badge variant="destructive" className="font-mono">
-            - REMOVED
-          </Badge>
-        )
+        return <Badge variant="destructive">- REMOVED</Badge>
       default:
-        return (
-          <Badge variant="secondary" className="font-mono">
-            UNCHANGED
-          </Badge>
-        )
+        return <Badge variant="secondary">UNCHANGED</Badge>
     }
   }
 
@@ -308,29 +301,27 @@ function ArchitectureExplorerMock() {
               <span className="type-label font-semibold text-muted-foreground uppercase">
                 Current Architecture (Before)
               </span>
-              <Badge variant="outline" className="text-muted-foreground">
-                3 bottlenecks
-              </Badge>
+              <Badge variant="outline">3 bottlenecks</Badge>
             </div>
             {CURRENT_ARCH.map((node) => (
-              <Button
+              <Item
+                as="button"
+                variant="outline"
+                size="sm"
                 key={node.id}
-                variant="ghost"
+                selected={selectedNode.id === node.id}
                 onClick={() => setSelectedNode(node)}
-                className={`flex h-auto flex-col items-stretch gap-1 rounded-sm border p-2.5 text-left font-normal whitespace-normal transition-colors ${
-                  selectedNode.id === node.id
-                    ? "border-primary bg-card"
-                    : "border-border/70 bg-card/50 hover:border-border"
-                }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="type-chrome font-semibold text-foreground">{node.title}</span>
-                  {badgeForDelta(node.delta)}
-                </div>
-                <div className="type-label text-muted-foreground">{node.layer}</div>
-                <p className="type-label text-muted-foreground">{node.summary}</p>
-                {node.metrics && <div className="mt-1 type-label text-destructive">Footprint: {node.metrics}</div>}
-              </Button>
+                <ItemContent className="min-w-0 basis-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-chrome font-semibold text-foreground">{node.title}</span>
+                    {badgeForDelta(node.delta)}
+                  </div>
+                  <div className="type-label text-muted-foreground">{node.layer}</div>
+                  <p className="type-label text-muted-foreground">{node.summary}</p>
+                  {node.metrics && <div className="mt-1 type-label text-destructive">Footprint: {node.metrics}</div>}
+                </ItemContent>
+              </Item>
             ))}
           </div>
         )}
@@ -341,34 +332,32 @@ function ArchitectureExplorerMock() {
               <span className="type-label font-semibold text-primary uppercase">
                 Proposed Architecture (What Changes)
               </span>
-              <Badge className="border-success/40 bg-success/15 text-success">2 added · 1 upgraded</Badge>
+              <Badge tone="success">2 added · 1 upgraded</Badge>
             </div>
             {PROPOSED_ARCH.map((node) => (
-              <Button
+              <Item
+                as="button"
+                variant="outline"
+                size="sm"
                 key={node.id}
-                variant="ghost"
+                selected={selectedNode.id === node.id}
                 onClick={() => setSelectedNode(node)}
-                className={`flex h-auto flex-col items-stretch gap-1 rounded-sm border p-2.5 text-left font-normal whitespace-normal transition-colors ${
-                  selectedNode.id === node.id
-                    ? "border-primary bg-card"
-                    : node.delta === "added"
-                      ? "border-success/35 bg-success/5 hover:border-success/60"
-                      : "border-warning/35 bg-warning/5 hover:border-warning/60"
-                }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="type-chrome font-semibold text-foreground">{node.title}</span>
-                  {badgeForDelta(node.delta)}
-                </div>
-                <div className="type-label text-muted-foreground">{node.layer}</div>
-                <p className="type-label text-foreground/90">{node.summary}</p>
-                {node.changeNote && (
-                  <div className="mt-1 rounded-xs border-l-2 border-primary bg-accent/25 px-2 py-1 type-label text-foreground">
-                    <strong className="text-primary">Delta:</strong> {node.changeNote}
+                <ItemContent className="min-w-0 basis-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-chrome font-semibold text-foreground">{node.title}</span>
+                    {badgeForDelta(node.delta)}
                   </div>
-                )}
-                {node.metrics && <div className="mt-0.5 type-label text-success">Impact: {node.metrics}</div>}
-              </Button>
+                  <div className="type-label text-muted-foreground">{node.layer}</div>
+                  <p className="type-label text-foreground/90">{node.summary}</p>
+                  {node.changeNote && (
+                    <div className="mt-1 rounded-xs border-l-2 border-primary bg-accent/25 px-2 py-1 type-label text-foreground">
+                      <strong className="text-primary">Delta:</strong> {node.changeNote}
+                    </div>
+                  )}
+                  {node.metrics && <div className="mt-0.5 type-label text-success">Impact: {node.metrics}</div>}
+                </ItemContent>
+              </Item>
             ))}
           </div>
         )}
@@ -390,12 +379,8 @@ function ArchitectureExplorerMock() {
               <div className="flex items-center justify-between">
                 <span className="type-title font-bold text-primary">{step.num}</span>
                 <Badge
-                  variant="outline"
-                  className={
-                    step.status === "done"
-                      ? "border-success/40 bg-success/10 text-success"
-                      : "border-primary/40 bg-primary/15 text-primary"
-                  }
+                  variant={step.status === "done" ? "outline" : "default"}
+                  tone={step.status === "done" ? "success" : undefined}
                 >
                   {step.status === "done" ? "VERIFIED" : "IN PROGRESS"}
                 </Badge>
@@ -452,7 +437,7 @@ function RepoReviewWorkflowMock() {
           <Badge variant="outline">
             {reviewedCount} / {repos.length} reviewed
           </Badge>
-          <Badge className="border-success/40 bg-success/15 text-success">{landedCount} landed</Badge>
+          <Badge tone="success">{landedCount} landed</Badge>
         </div>
       </div>
 
@@ -464,28 +449,30 @@ function RepoReviewWorkflowMock() {
             Session Queue ({repos.length})
           </div>
           {repos.map((r, idx) => (
-            <Button
+            <Item
+              as="button"
+              variant="outline"
+              size="sm"
               key={r.id}
-              variant="ghost"
+              selected={r.id === current.id}
               onClick={() => setActiveId(r.id)}
-              className={`flex h-auto flex-col items-stretch gap-1 rounded-sm border p-2 text-left font-normal whitespace-normal transition-colors ${
-                r.id === current.id ? "border-primary bg-card" : "border-border/60 bg-background/60 hover:border-border"
-              }`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="type-label font-semibold text-foreground">
-                  0{idx + 1} · {r.repo.split("/")[1]}
-                </span>
-                <Badge
-                  variant="outline"
-                  size="xs"
-                  tone={r.status === "landed" ? "success" : r.status === "held" ? "attention" : "neutral"}
-                >
-                  {r.status}
-                </Badge>
-              </div>
-              <span className="truncate type-label text-muted-foreground">{r.tagline}</span>
-            </Button>
+              <ItemContent className="min-w-0 basis-0">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="type-label font-semibold text-foreground">
+                    0{idx + 1} · {r.repo.split("/")[1]}
+                  </span>
+                  <Badge
+                    variant="outline"
+                    size="xs"
+                    tone={r.status === "landed" ? "success" : r.status === "held" ? "attention" : "neutral"}
+                  >
+                    {r.status}
+                  </Badge>
+                </div>
+                <span className="truncate type-label text-muted-foreground">{r.tagline}</span>
+              </ItemContent>
+            </Item>
           ))}
         </div>
 
@@ -495,24 +482,12 @@ function RepoReviewWorkflowMock() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="type-body font-bold text-primary">{current.repo}</span>
-                <Badge variant="secondary" className="font-mono">
-                  ★ {current.stars}
-                </Badge>
-                <Badge variant="outline" className="font-mono">
-                  {current.license}
-                </Badge>
+                <Badge variant="secondary">★ {current.stars}</Badge>
+                <Badge variant="outline">{current.license}</Badge>
               </div>
               <p className="mt-0.5 type-chrome text-muted-foreground">{current.tagline}</p>
             </div>
-            <Badge
-              className={
-                current.goalFit === "High Fit"
-                  ? "border-success/40 bg-success/15 text-success"
-                  : "border-warning/40 bg-warning/15 text-warning"
-              }
-            >
-              {current.goalFit}
-            </Badge>
+            <Badge tone={current.goalFit === "High Fit" ? "success" : "warning"}>{current.goalFit}</Badge>
           </div>
 
           {/* Novel Pattern Callout */}
@@ -546,14 +521,8 @@ function RepoReviewWorkflowMock() {
                     <td className="px-2.5 py-1.5 text-foreground/90">{row.surface}</td>
                     <td className="px-2.5 py-1.5 text-right">
                       <Badge
-                        variant="outline"
-                        className={
-                          row.verdict === "Adopt"
-                            ? "border-success/40 bg-success/15 text-success"
-                            : row.verdict === "Adapt"
-                              ? "border-primary/40 bg-primary/15 text-primary"
-                              : "text-muted-foreground"
-                        }
+                        variant={row.verdict === "Adapt" ? "default" : "outline"}
+                        tone={row.verdict === "Adopt" ? "success" : row.verdict === "Adapt" ? undefined : "neutral"}
                       >
                         {row.verdict}
                       </Badge>
@@ -617,21 +586,14 @@ function FleetOperationsWorkflowMock() {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
         <div>
           <div className="flex items-center gap-2">
-            <Badge className="border-primary/40 bg-primary/15 text-primary">FLEET OPS · REGISTRY ROLLOUT</Badge>
+            <Badge variant="default">FLEET OPS · REGISTRY ROLLOUT</Badge>
             <span className="type-label text-muted-foreground">ops-host tailscale mesh · 4 nodes</span>
           </div>
           <h3 className="mt-1 type-body font-semibold text-foreground">
             Publish @surface/ui Registry v0.4.1 & Roll Out Evolved Blade Runner Theme
           </h3>
         </div>
-        <Badge
-          variant="outline"
-          className={
-            approved ? "border-success/40 bg-success/15 text-success" : "border-warning/40 bg-warning/15 text-warning"
-          }
-        >
-          {approved ? "ROLLOUT COMPLETE" : "AWAITING CANARY GATE"}
-        </Badge>
+        <Badge tone={approved ? "success" : "warning"}>{approved ? "ROLLOUT COMPLETE" : "AWAITING CANARY GATE"}</Badge>
       </div>
 
       <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
@@ -672,10 +634,7 @@ function FleetOperationsWorkflowMock() {
                   <div className="type-chrome font-semibold text-foreground">{n.host}</div>
                   <div className="type-label text-muted-foreground">{n.role}</div>
                 </div>
-                <Badge
-                  variant="outline"
-                  className={n.state === "verified" ? "border-success/40 bg-success/15 text-success" : ""}
-                >
+                <Badge variant="outline" tone={n.state === "verified" ? "success" : undefined}>
                   {n.state}
                 </Badge>
               </div>
@@ -783,26 +742,31 @@ export function Workflows(props?: Partial<ViewProps>) {
                   <Button
                     variant={active === "architecture" ? "default" : "outline"}
                     size="sm"
+                    className="max-w-full"
                     onClick={() => setActive("architecture")}
                   >
                     <Icon name="git-compare-arrows" size={13} />
-                    01 · Architecture & Topic Explorer (“Show, Don't Tell”)
+                    <span className="min-w-0 truncate">01 · Architecture & Topic Explorer (“Show, Don't Tell”)</span>
                   </Button>
                   <Button
                     variant={active === "repo-review" ? "default" : "outline"}
                     size="sm"
+                    className="max-w-full"
                     onClick={() => setActive("repo-review")}
                   >
                     <Icon name="compass" size={13} />
-                    02 · Guided Process (“GitHub Repo & Prior Art Review”)
+                    <span className="min-w-0 truncate">02 · Guided Process (“GitHub Repo & Prior Art Review”)</span>
                   </Button>
                   <Button
                     variant={active === "fleet-ops" ? "default" : "outline"}
                     size="sm"
+                    className="max-w-full"
                     onClick={() => setActive("fleet-ops")}
                   >
                     <Icon name="server" size={13} />
-                    03 · Operations Pipeline (“Registry Update & Fleet Deploy”)
+                    <span className="min-w-0 truncate">
+                      03 · Operations Pipeline (“Registry Update & Fleet Deploy”)
+                    </span>
                   </Button>
                 </div>
 

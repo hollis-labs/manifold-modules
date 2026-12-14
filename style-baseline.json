@@ -81,32 +81,6 @@
     "modules/chat/web/approvals.tsx": {
       "browser-storage": {
         "localStorage": 2
-      },
-      "component-restyle": {
-        "Button:bg-card": 1,
-        "Button:bg-card/80": 1
-      },
-      "fixed-palette": {
-        "text-red-500": 1
-      },
-      "raw-variable": {
-        "border-[var(--color-border)]": 2,
-        "text-[var(--color-muted-foreground)]": 3
-      }
-    },
-    "modules/chat/web/index.tsx": {
-      "component-restyle": {
-        "Button:size-6": 1,
-        "Button:text-left": 1,
-        "Button:text-muted-foreground": 1
-      },
-      "raw-variable": {
-        "ring-[var(--color-primary)]": 2
-      }
-    },
-    "modules/chat/web/manage.tsx": {
-      "component-restyle": {
-        "Button:text-muted-foreground": 1
       }
     },
     "modules/frag/web/index.tsx": {
@@ -325,10 +299,6 @@
       }
     },
     "modules/trackers/web/TrackersWorkbench.tsx": {
-      "component-restyle": {
-        "Button:size-5": 1,
-        "Input:pl-7": 1
-      },
       "icon-name": {
         "Button:icon": 1
       }
@@ -338,22 +308,10 @@
         "bg-white": 1
       }
     },
-    "modules/work/web/canvas.tsx": {
-      "component-restyle": {
-        "Input:h-7": 1
-      }
-    },
     "modules/work/web/detail.tsx": {
       "component-restyle": {
         "Button:h-auto": 1,
-        "Button:px-0": 1,
-        "Input:h-6": 1,
-        "Input:h-7": 6
-      }
-    },
-    "modules/work/web/index.tsx": {
-      "component-restyle": {
-        "Input:h-8": 3
+        "Button:px-0": 1
       }
     },
     "modules/work/web/parts.tsx": {
@@ -363,8 +321,7 @@
     },
     "modules/work/web/review.tsx": {
       "component-restyle": {
-        "Collapsible:rounded-md": 1,
-        "Input:h-7": 1
+        "Collapsible:rounded-md": 1
       }
     },
     "modules/workbench/web/index.tsx": {
@@ -373,42 +330,6 @@
       }
     },
     "modules/workflows/web/samples.tsx": {
-      "component-restyle": {
-        "Badge:bg-primary/15": 3,
-        "Badge:bg-success/10": 1,
-        "Badge:bg-success/15": 7,
-        "Badge:bg-warning/15": 3,
-        "Badge:border-primary/40": 3,
-        "Badge:border-success/40": 8,
-        "Badge:border-warning/40": 3,
-        "Badge:font-mono": 4,
-        "Badge:text-muted-foreground": 2,
-        "Badge:text-primary": 3,
-        "Badge:text-success": 8,
-        "Badge:text-warning": 3,
-        "Button:bg-background/60": 1,
-        "Button:bg-card": 3,
-        "Button:bg-card/50": 1,
-        "Button:bg-success/5": 1,
-        "Button:bg-warning/5": 1,
-        "Button:border-border/60": 1,
-        "Button:border-border/70": 1,
-        "Button:border-primary": 3,
-        "Button:border-success/35": 1,
-        "Button:border-warning/35": 1,
-        "Button:font-normal": 3,
-        "Button:h-auto": 3,
-        "Button:hover:border-border": 2,
-        "Button:hover:border-success/60": 1,
-        "Button:hover:border-warning/60": 1,
-        "Button:p-2": 1,
-        "Button:p-2.5": 2,
-        "Button:rounded-sm": 3,
-        "Button:text-left": 3
-      },
-      "module-font": {
-        "font-mono": 4
-      },
       "raw-variable": {
         "calc(var(--radius)": 1
       }
