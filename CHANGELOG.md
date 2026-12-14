@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Notes: a calmer library, safer editing and reference routing
+
+What users get:
+
+- **A tighter library.** One line per note: its title, with the folder shown only where it helps (and the matching line while searching). Notes with the same title are told apart by folder or file name. Each row has its own **…** menu (open in a new window, rename, delete with the existing confirmation) that acts on that note whatever is open, on touch and from the keyboard. A note with unsaved words shows a **Draft** marker, so it can still be found after you switch notes. Saving never moves a row under the pointer.
+- **Read and Edit are the main switch**, with Split as a secondary choice and a way out of it. The existing **A note opens in** setting (`notes.layout`: preview, edit or split) stays the single default; a temporary switch never changes it, and a note you just created always opens for writing (including from the **New note** and first **today's note** commands).
+- **Route a note's reference.** Drag a row, or choose **Route…**, to send the note's reference (never its text, selection or unsaved body) to Drop Pad, the agent's context tray or the clipboard. Routing shows a preview first, Escape cancels, and nothing is sent without confirming.
+- **Editing that protects your words.** Unsaved words survive leaving a note, a save that fails (with a clear retry), a note deleted elsewhere (restore it with your words), a conflict (use theirs or keep mine, reversible while you have not written on) and a narrow-window round trip, which also keeps native undo. The window asks before closing while words are held. A note that could not be read opens read-only, so nothing is saved over it.
+- **Changed: no content-bearing generic actions from an open note.** The header of an open note no longer carries the SDK's generic object menu, which was given the note's text (including unsaved words) and so offered **Copy raw**, **Save as…**, **Export as Markdown**, **Forward to agent**, **Add note**, **Pin**, **Bookmark** and **Add to agent context** with that content. This follows the approved reference-only design for Notes (no unsaved body in anything that can be transferred). The generic menu is still reachable under **Route… → More actions**, for an identity-only object (kind, id and title, never the text): every entry remains and none is disabled, and the ones that read content act on the reference. **Export as Markdown** downloads a file with the note's title, reference, kind and id; **Copy raw** copies the reference (or the saved Cite record the app holds, never the editor's words); **Save as…** (Scratchpad, Frag, a note or a draft) carries only the title and reference. The note's own **…** menu (open in new window, rename, route, delete) is on its row and in its header.
+- **Narrow windows and large text.** The library moves behind **All notes** below 640 px at the normal text size and earlier as text is scaled up; controls are at least 24 px; long titles, folders and unbroken references wrap.
+
+Module and registry notes:
+
+- No new module store, route, event or setting. `notes.layout` keeps its values; only its help text changed.
+- Notes now lists `dropdown-menu` among its registry requirements (and no longer imports `item` or `toggle-group` directly). Apps that install Notes' closure from the pinned Surface registry get the extra item.
+- Uses only the installed public SDK (`formatObjectRef`, `useObjectActions`, the Cite transfer convention, and `ObjectActionsMenu` for the reference-only Route dialog menu). Drop Pad appears as a destination only while an app registers it.
+
 ## [0.4.0] - 2026-12-13
 
 ### Chat: a personal roster across apps, services and paired machines (#6)

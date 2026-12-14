@@ -272,17 +272,16 @@
         "button",
         "card",
         "dialog",
+        "dropdown-menu",
         "empty",
         "foot-line",
         "input",
         "input-group",
-        "item",
         "markdown",
         "sidebar",
         "text-editor",
         "textarea",
         "toggle",
-        "toggle-group",
         "tooltip",
         "view-header"
       ]
