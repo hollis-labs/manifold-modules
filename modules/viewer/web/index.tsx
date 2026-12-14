@@ -152,7 +152,7 @@ function Picker({ onPick }: { onPick: (place: string, path: string, newWindow?: 
                     <Button
                       size="icon-xs"
                       variant="ghost"
-                      className="opacity-0 transition-opacity group-hover:opacity-100"
+                      className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                       title="Open in new window"
                       aria-label={`Open ${e.name} in new window`}
                       onClick={(ev) => {
@@ -426,7 +426,7 @@ function Artifact({ place, path, win, desk }: { place: string; path: string } & 
                       height: `${a.h * 100}%`,
                     }}
                   >
-                    <span className="-translate-x-1/2 -translate-y-1/2 rounded-full bg-primary px-1.5 font-mono text-[10px] text-primary-foreground">
+                    <span className="-translate-x-1/2 -translate-y-1/2 min-w-4 rounded-full bg-primary px-1 text-center type-meta text-primary-foreground">
                       {open.indexOf(m) + 1 || i + 1}
                     </span>
                   </a>
@@ -487,11 +487,11 @@ function Artifact({ place, path, win, desk }: { place: string; path: string } & 
                     >
                       <ItemContent>
                         <ItemTitle>
-                          <span className="font-mono type-label text-muted-foreground">{i + 1}</span>
+                          <span className="type-label text-muted-foreground tabular-nums">{i + 1}</span>
                           {a?.t !== undefined && <Badge variant="outline">{clock(a.t)}</Badge>}
                           {m.author === "agent" && <Badge variant="secondary">agent</Badge>}
                         </ItemTitle>
-                        <Markdown className="text-muted-foreground">{m.body}</Markdown>
+                        <Markdown>{m.body}</Markdown>
                       </ItemContent>
                       <Button
                         size="icon-xs"

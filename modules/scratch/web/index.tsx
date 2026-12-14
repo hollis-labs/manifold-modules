@@ -119,15 +119,15 @@ function Scratch({ win, desk, api }: ViewProps) {
                 <Icon name={it.done ? "circle-check" : "circle"} />
               </Button>
             </ItemMedia>
-            <ItemContent>
-              <ItemTitle>
+            <ItemContent className="min-w-0 basis-0">
+              <ItemTitle className="w-full min-w-0">
                 <Icon name={KIND_ICON[it.kind]} size={13} className="shrink-0 text-muted-foreground" />
                 {/* What was jotted is Markdown: a link, `code`, a short list. */}
-                <Markdown
-                  className={`min-w-0 flex-1 font-normal ${it.done ? "text-muted-foreground line-through" : ""}`}
+                <div
+                  className={`min-w-0 flex-1 font-normal [overflow-wrap:anywhere] ${it.done ? "text-muted-foreground line-through" : ""}`}
                 >
-                  {it.text}
-                </Markdown>
+                  <Markdown>{it.text}</Markdown>
+                </div>
               </ItemTitle>
             </ItemContent>
             <ItemActions>
