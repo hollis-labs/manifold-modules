@@ -681,21 +681,23 @@ export function Workflows(props?: Partial<ViewProps>) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-background type-chrome">
       <ViewHeader compact title="Workflow samples">
-        <ToggleGroup
-          size="sm"
-          spacing={0}
-          aria-label="Workflow workbench"
-          value={[topTab]}
-          onValueChange={(values: string[]) => {
-            const next = values[0]
-            if (next === "align" || next === "droppad" || next === "trackers" || next === "samples") setTopTab(next)
-          }}
-        >
-          <ToggleGroupItem value="align">Alignment</ToggleGroupItem>
-          <ToggleGroupItem value="droppad">Drop Pad</ToggleGroupItem>
-          <ToggleGroupItem value="trackers">Trackers</ToggleGroupItem>
-          <ToggleGroupItem value="samples">Samples</ToggleGroupItem>
-        </ToggleGroup>
+        <div className="max-w-full min-w-0 overflow-x-auto">
+          <ToggleGroup
+            size="sm"
+            spacing={0}
+            aria-label="Workflow workbench"
+            value={[topTab]}
+            onValueChange={(values: string[]) => {
+              const next = values[0]
+              if (next === "align" || next === "droppad" || next === "trackers" || next === "samples") setTopTab(next)
+            }}
+          >
+            <ToggleGroupItem value="align">Alignment</ToggleGroupItem>
+            <ToggleGroupItem value="droppad">Drop Pad</ToggleGroupItem>
+            <ToggleGroupItem value="trackers">Trackers</ToggleGroupItem>
+            <ToggleGroupItem value="samples">Samples</ToggleGroupItem>
+          </ToggleGroup>
+        </div>
       </ViewHeader>
 
       {topTab === "align" && (

@@ -11,16 +11,17 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
     return (
       <div className="flex min-w-0 flex-col gap-2">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <CardLead>
               <ListChecksIcon />
             </CardLead>
             <div className="flex min-w-0 flex-col">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate type-title">{entity.title}</span>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 truncate type-title">{entity.title}</span>
                 <Badge
                   variant="outline"
                   size="xs"
+                  className="shrink-0"
                   tone={
                     done
                       ? "success"
