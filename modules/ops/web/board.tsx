@@ -77,6 +77,13 @@ function usePaneWidth() {
   return [ref, width] as const
 }
 
+const LAYOUT_LABEL: Record<string, string> = {
+  fleet: "Fleet",
+  usage: "Usage",
+  agents: "Agents",
+  followups: "Follow-ups",
+}
+
 export function Board({ win, desk, api }: ViewProps) {
   const ops = useMemo(() => opsClient(api), [api])
   const parent = typeof win.args.parent === "string" ? win.args.parent : ""
@@ -407,9 +414,7 @@ export function Board({ win, desk, api }: ViewProps) {
       <span aria-hidden="true">·</span>
       <span>{queuedCount} queued</span>
     </span>
-  ) : (
-    stageLabel(layout)
-  )
+  ) : null
 
   const headerCrumbs: WindowCrumb[] = [
     {
@@ -694,7 +699,7 @@ export function Board({ win, desk, api }: ViewProps) {
       <ViewHeader
         compact
         narrowSummaryRow={isBoardView}
-        title={isBoardView ? "Operations" : `Operations · ${stageLabel(layout)}`}
+        title={isBoardView ? "Operations" : `Operations · ${LAYOUT_LABEL[layout] ?? layout}`}
         breadcrumbs={headerCrumbs.length > 1 ? <WindowBreadcrumbs crumbs={headerCrumbs} /> : undefined}
         summary={summaryNode}
         viewSwitch={

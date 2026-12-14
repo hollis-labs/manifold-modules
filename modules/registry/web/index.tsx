@@ -580,7 +580,7 @@ function WikiDossierView({
         </div>
 
         {/* 2. Dossier Hero Header with Icon-Only Action Bar */}
-        <div className="flex flex-col gap-4 @sm/record:flex-row @sm/record:items-start @sm/record:justify-between">
+        <div className="flex flex-col gap-4 @lg/record:flex-row @lg/record:items-start @lg/record:justify-between">
           <div className="flex min-w-0 flex-1 items-start gap-3.5">
             <CardLead>
               <Icon name={getKindMeta(b.kind).icon} />

@@ -407,7 +407,7 @@ function DraftEditor({ id, win, desk, api, narrow }: ViewProps & { id: string; n
   if (!draft) {
     return (
       <div className="p-4">
-        <MessageNotice>{notice || "Loading…"}</MessageNotice>
+        <MessageNotice tone={notice ? "error" : "quiet"}>{notice || "Loading…"}</MessageNotice>
       </div>
     )
   }

@@ -20,6 +20,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Input } from "@/components/ui/input"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { Markdown } from "@/components/ui/markdown"
+import { MessageNotice } from "@/components/ui/message"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
@@ -388,7 +389,12 @@ function JobPane({ win, desk, api, onBack }: ViewProps & { onBack?: () => void }
   }
 
   if (!id) return <p className="p-4 type-body text-muted-foreground">No job given.</p>
-  if (!job) return <p className="p-4 type-body text-muted-foreground">{error || "Reading the job…"}</p>
+  if (!job)
+    return (
+      <div className="p-4">
+        <MessageNotice tone={error ? "error" : "quiet"}>{error || "Reading the job…"}</MessageNotice>
+      </div>
+    )
 
   const open = marks.filter((m) => m.status === "open")
   const settledJob = ["approved", "merged", "closed"].includes(job.status)
