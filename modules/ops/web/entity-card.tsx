@@ -10,21 +10,21 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
     return (
       <div className="flex min-w-0 flex-col gap-2.5">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-primary/30 bg-primary/10 text-primary">
               <BotIcon className="size-4" />
             </div>
             <div className="flex min-w-0 flex-col">
-              <div className="flex items-center gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <span
-                  className={`size-2 rounded-full ${awake ? "bg-success shadow-[0_0_6px_var(--color-success)]" : "bg-muted-foreground"}`}
+                  className={`size-2 rounded-full ${awake ? "bg-success ring-2 ring-success/30" : "bg-muted-foreground"}`}
                 />
                 <span className="truncate font-semibold text-foreground text-xs">{entity.title}</span>
-                <Badge variant="outline" className="h-4 px-1 font-mono text-[9px] uppercase">
+                <Badge variant="outline" size="xs" className="shrink-0 uppercase">
                   {entity.status ?? "awake"}
                 </Badge>
               </div>
-              <span className="truncate font-mono text-[10.5px] text-muted-foreground">
+              <span className="truncate type-identifier text-muted-foreground">
                 {entity.model ?? "claude-opus"} {entity.host ? `· host:${entity.host}` : ""}
               </span>
             </div>
@@ -42,17 +42,17 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
           </p>
         )}
 
-        <div className="grid grid-cols-3 gap-1.5 font-mono text-[10.5px]">
+        <div className="grid grid-cols-3 gap-1.5 type-identifier">
           <div className="rounded-sm border border-border/60 bg-background/60 px-2 py-1">
-            <span className="text-[9px] text-muted-foreground uppercase">Task Seat</span>
+            <span className="type-meta text-muted-foreground uppercase">Task Seat</span>
             <p className="truncate font-medium text-foreground">{entity.task_id ?? "Interactive"}</p>
           </div>
           <div className="rounded-sm border border-border/60 bg-background/60 px-2 py-1">
-            <span className="text-[9px] text-muted-foreground uppercase">Placement</span>
+            <span className="type-meta text-muted-foreground uppercase">Placement</span>
             <p className="truncate font-medium text-foreground">{entity.host ?? "example-host"}</p>
           </div>
           <div className="rounded-sm border border-border/60 bg-background/60 px-2 py-1">
-            <span className="text-[9px] text-muted-foreground uppercase">Context Load</span>
+            <span className="type-meta text-muted-foreground uppercase">Context Load</span>
             <p className="truncate font-medium text-primary">{entity.telemetry?.tokens_pct ?? 34}% window</p>
           </div>
         </div>
@@ -73,13 +73,13 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
             </div>
             <div className="flex min-w-0 flex-col">
               <div className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-success shadow-[0_0_6px_var(--color-success)]" />
-                <span className="truncate font-mono font-semibold text-foreground text-xs">{entity.title}</span>
-                <Badge variant="secondary" className="h-4 px-1 font-mono text-[9px]">
+                <span className="size-2 rounded-full bg-success ring-2 ring-success/30" />
+                <span className="truncate type-identifier font-semibold text-foreground">{entity.title}</span>
+                <Badge variant="secondary" size="xs">
                   {entity.telemetry?.uptime ?? "UP 48d 14h"}
                 </Badge>
               </div>
-              <span className="truncate font-mono text-[10.5px] text-muted-foreground">
+              <span className="truncate type-identifier text-muted-foreground">
                 {entity.subtitle || entity.summary || "Cerberus Fleet Compute Node"}
               </span>
             </div>
@@ -91,9 +91,9 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2 font-mono text-xs">
+        <div className="grid grid-cols-3 gap-2 type-identifier">
           <div className="flex flex-col gap-1 rounded-sm border border-border/70 bg-background/60 p-2">
-            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+            <div className="flex items-center justify-between type-meta text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <CpuIcon className="size-3 text-primary" /> CPU
               </span>
@@ -104,7 +104,7 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
             </div>
           </div>
           <div className="flex flex-col gap-1 rounded-sm border border-border/70 bg-background/60 p-2">
-            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+            <div className="flex items-center justify-between type-meta text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <ActivityIcon className="size-3 text-success" /> MEM
               </span>
@@ -115,7 +115,7 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
             </div>
           </div>
           <div className="flex flex-col gap-1 rounded-sm border border-border/70 bg-background/60 p-2">
-            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+            <div className="flex items-center justify-between type-meta text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <HardDriveIcon className="size-3 text-warning" /> DISK
               </span>
@@ -145,15 +145,12 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="truncate font-semibold text-foreground text-xs">{entity.title}</span>
-              <Badge
-                variant="outline"
-                className="h-4 border-primary/40 bg-primary/10 px-1.5 font-mono text-[9.5px] text-primary"
-              >
+              <Badge variant="outline" size="xs" tone="info">
                 {entity.stage ?? entity.status ?? "in_flight"}
               </Badge>
             </div>
             {entity.ref && (
-              <span className="font-mono text-[10px] text-muted-foreground">
+              <span className="type-identifier text-muted-foreground">
                 <CiteRef
                   refId={{ kind: "ops.workstream", canonical: entity.ref.replace(/^ops:/, "") }}
                   raw={entity.ref}
@@ -183,7 +180,7 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
           <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
         </div>
-        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+        <span className="shrink-0 type-identifier text-muted-foreground">
           {doneUnits}/{totalUnits} units
         </span>
       </div>
@@ -195,7 +192,7 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
       )}
 
       {entity.latest_activity && (
-        <div className="flex items-center gap-1.5 rounded-sm border border-border/60 bg-muted/35 px-2 py-1 text-[11px] text-foreground/90">
+        <div className="flex items-center gap-1.5 rounded-sm border border-border/60 bg-muted/35 px-2 py-1 type-label text-foreground/90">
           <ActivityIcon className="size-3 shrink-0 text-primary" />
           <span className="min-w-0 flex-1 truncate">
             <CiteText text={entity.latest_activity} />

@@ -68,6 +68,7 @@ function Picker({ onPick }: { onPick: (place: string, path: string, newWindow?: 
     fetch("/api/m/files/places")
       .then((r) => r.json())
       .then((p: Place[]) => {
+        if (!Array.isArray(p)) throw new Error("places")
         setPlaces(p)
         if (p[0]) setPlace(p[0].id)
       })

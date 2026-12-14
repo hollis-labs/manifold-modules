@@ -817,14 +817,7 @@ function FleetServerCard({
                   stale
                 </Badge>
               )}
-              <Badge
-                variant="outline"
-                className={`h-4.5 gap-1 px-1.5 py-0  ${
-                  online
-                    ? "border-success/40 bg-success/10 text-success"
-                    : "border-destructive/40 bg-destructive/10 text-destructive"
-                }`}
-              >
+              <Badge variant="outline" size="xs" tone={online ? "success" : "destructive"}>
                 <span className={`size-1.5 rounded-full ${online ? "bg-success" : "bg-destructive"}`} />
                 {host.state}
               </Badge>
@@ -851,7 +844,7 @@ function FleetServerCard({
               <Icon name="cpu" size={11} />
               {profile.os} · {profile.arch}
             </span>
-            <span className="truncate rounded-xs bg-muted/35 px-1.5 py-0.5 text-muted-foreground/85">
+            <span className="truncate rounded-xs bg-muted/35 px-1.5 py-0.5 text-muted-foreground">
               {profile.location}
             </span>
           </div>
@@ -1193,14 +1186,7 @@ export function Fleet({ win, desk, api }: ViewProps) {
                 <Badge variant="secondary" className="uppercase" size="xs">
                   {selectedEntry.host.role || "node"}
                 </Badge>
-                <Badge
-                  variant="outline"
-                  className={`  ${
-                    selectedEntry.host.state === "online"
-                      ? "border-success/40 bg-success/10 text-success"
-                      : "border-destructive/40 bg-destructive/10 text-destructive"
-                  }`}
-                >
+                <Badge variant="outline" tone={selectedEntry.host.state === "online" ? "success" : "destructive"}>
                   {selectedEntry.host.state}
                 </Badge>
                 {selectedEntry.host.stale && (
@@ -1371,15 +1357,7 @@ export function Fleet({ win, desk, api }: ViewProps) {
                   </span>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {selectedEntry.profile.tools.map((t) => (
-                      <Badge
-                        key={t.name}
-                        variant="outline"
-                        className={`  ${
-                          t.installed
-                            ? "border-success/40 bg-success/10 text-success"
-                            : "border-border text-muted-foreground opacity-60"
-                        }`}
-                      >
+                      <Badge key={t.name} variant="outline" tone={t.installed ? "success" : "neutral"}>
                         {t.installed ? "✓" : "✕"} {t.name} {t.installed ? `v${t.version}` : "(absent)"}
                       </Badge>
                     ))}
@@ -1409,13 +1387,7 @@ export function Fleet({ win, desk, api }: ViewProps) {
                       </div>
                       <Badge
                         variant="outline"
-                        className={`  ${
-                          u.state === "running"
-                            ? "border-success/40 bg-success/10 text-success"
-                            : u.state === "failed"
-                              ? "border-destructive/40 bg-destructive/10 text-destructive"
-                              : "border-border text-muted-foreground"
-                        }`}
+                        tone={u.state === "running" ? "success" : u.state === "failed" ? "destructive" : "neutral"}
                       >
                         {u.state}
                       </Badge>
@@ -1440,13 +1412,8 @@ export function Fleet({ win, desk, api }: ViewProps) {
                     <div className="flex items-start gap-2.5">
                       <Badge
                         variant="outline"
-                        className={`mt-0.5  uppercase ${
-                          ev.kind === "alert"
-                            ? "border-warning/40 bg-warning/10 text-warning"
-                            : ev.kind === "probe"
-                              ? "border-primary/40 bg-primary/10 text-primary"
-                              : "border-border text-muted-foreground"
-                        }`}
+                        className="mt-0.5 uppercase"
+                        tone={ev.kind === "alert" ? "warning" : ev.kind === "probe" ? "info" : "neutral"}
                       >
                         {ev.kind}
                       </Badge>

@@ -22,7 +22,7 @@ import {
   WindowStage,
 } from "@hollis-labs/surface-page/sdk"
 import { useEffect, useMemo, useState } from "react"
-import { Badge } from "@/components/ui/badge"
+import { Badge, type BadgeTone } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Identifier } from "@/components/ui/identifier"
@@ -61,7 +61,7 @@ interface KindMeta {
   label: string
   icon: string
   circleClass: string
-  badgeClass: string
+  tone: BadgeTone
   calloutTitleClass: string
 }
 
@@ -70,42 +70,42 @@ export const KIND_META: Record<FollowupKind, KindMeta> = {
     label: "Needs You / Decision",
     icon: "user-check",
     circleClass: "bg-chart-3/15 text-chart-3 border border-chart-3/30",
-    badgeClass: "bg-chart-3/15 text-chart-3 border-chart-3/30",
+    tone: "attention",
     calloutTitleClass: "text-chart-3",
   },
   incident: {
     label: "Incident",
     icon: "triangle-exclamation-point",
     circleClass: "bg-destructive/15 text-destructive border border-destructive/30",
-    badgeClass: "bg-destructive/15 text-destructive border-destructive/30",
+    tone: "destructive",
     calloutTitleClass: "text-destructive",
   },
   policy: {
     label: "Owner Stance / Policy",
     icon: "shield-exclamation-point",
     circleClass: "bg-primary/15 text-primary border border-primary/30",
-    badgeClass: "bg-primary/15 text-primary border-primary/30",
+    tone: "info",
     calloutTitleClass: "text-primary",
   },
   backlog: {
     label: "To Get To / Backlog",
     icon: "bookmark",
     circleClass: "bg-warning/15 text-warning border border-warning/30",
-    badgeClass: "bg-warning/15 text-warning border-warning/30",
+    tone: "warning",
     calloutTitleClass: "text-warning",
   },
   state: {
     label: "State Snapshot",
     icon: "activity",
     circleClass: "bg-chart-2/15 text-chart-2 border border-chart-2/30",
-    badgeClass: "bg-chart-2/15 text-chart-2 border-chart-2/30",
+    tone: "neutral",
     calloutTitleClass: "text-chart-2",
   },
   task: {
     label: "Task Follow-up",
     icon: "list-todo",
     circleClass: "bg-success/15 text-success border border-success/30",
-    badgeClass: "bg-success/15 text-success border-success/30",
+    tone: "success",
     calloutTitleClass: "text-success",
   },
 }
@@ -338,7 +338,7 @@ function FollowupCard({
           <div className={`flex size-7 shrink-0 items-center justify-center rounded-full ${meta.circleClass}`}>
             <Icon name={meta.icon} size={14} />
           </div>
-          <Badge variant="outline" className={`h-4.5 px-1.5  ${meta.badgeClass}`}>
+          <Badge size="xs" tone={meta.tone}>
             {meta.label}
           </Badge>
           {rec.priority === "needs_you" && (
@@ -554,9 +554,7 @@ export function FollowupsView({
             >
               <Icon name={KIND_META[selected.kind].icon} size={14} />
             </div>
-            <Badge variant="outline" className={`h-5 px-2  ${KIND_META[selected.kind].badgeClass}`}>
-              {KIND_META[selected.kind].label}
-            </Badge>
+            <Badge tone={KIND_META[selected.kind].tone}>{KIND_META[selected.kind].label}</Badge>
             <Badge variant={selected.priority === "needs_you" ? "default" : "secondary"} size="xs">
               priority: {selected.priority}
             </Badge>

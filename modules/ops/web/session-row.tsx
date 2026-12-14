@@ -261,16 +261,7 @@ export function SessionRowView({
                   Stale observation
                 </Badge>
               )}
-              <Badge
-                variant={isAwake ? "default" : "secondary"}
-                className={`h-4.5 gap-1 px-1.5 py-0  ${
-                  isAwake
-                    ? "border-success/40 bg-success/15 text-success hover:bg-success/20"
-                    : isSleeping
-                      ? "border-primary/35 bg-primary/10 text-primary"
-                      : ""
-                }`}
-              >
+              <Badge variant="outline" size="xs" tone={isAwake ? "success" : isSleeping ? "info" : "neutral"}>
                 <span
                   className={`size-1.5 rounded-full ${
                     isAwake ? "animate-pulse bg-success" : isSleeping ? "bg-primary" : "bg-muted-foreground"
