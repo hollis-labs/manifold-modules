@@ -451,7 +451,7 @@ export function UsageMeter({
             variant="ghost"
             size="xs"
             aria-label={`Usage: ${says}`}
-            className={`shrink-0 gap-1.5 text-muted-foreground tabular-nums ${className}`}
+            className={`shrink-0 gap-1.5 tabular-nums ${className}`}
           >
             {ctx !== null && (
               <span

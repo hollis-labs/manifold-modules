@@ -177,8 +177,9 @@ export function Review({
         ) : (
           <div className="flex w-full items-center gap-1.5">
             <Input
+              controlSize="xs"
               autoFocus
-              className="h-7 flex-1"
+              className="flex-1"
               value={owners}
               onChange={(e) => setOwners(e.target.value)}
               placeholder="msg://agent/…, msg://agent/…"

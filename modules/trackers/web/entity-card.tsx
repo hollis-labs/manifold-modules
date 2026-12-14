@@ -1,5 +1,5 @@
-import { createEntityCardRenderer, type EntityCardBodyProps } from "@hollis-labs/surface-page/sdk"
-import { ArrowUpRightIcon, ListChecksIcon } from "lucide-react"
+import { createEntityCardRenderer, type EntityCardBodyProps, Icon } from "@hollis-labs/surface-page/sdk"
+import { ListChecksIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { CardLead } from "@/components/ui/card"
@@ -41,7 +41,7 @@ export function EntityBody({ entity, onOpenEntity }: EntityCardBodyProps) {
           </div>
           {onOpenEntity && (
             <Button size="icon-xs" variant="ghost" onClick={() => onOpenEntity(entity)} title="Open in Trackers">
-              <ArrowUpRightIcon className="size-3.5" />
+              <Icon name="arrow-up-right" size={14} />
             </Button>
           )}
         </div>

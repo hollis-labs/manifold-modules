@@ -10,18 +10,13 @@
  *   structured context on any tracker or item, tucked behind a clean inspector toggle.
  */
 
-import { CiteText, ObjectActionsMenu, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
+import { CiteText, Icon, ObjectActionsMenu, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
 import {
   BracesIcon,
-  CheckCircle2Icon,
-  CircleDashedIcon,
-  CircleDotIcon,
   FolderKanbanIcon,
   ListChecksIcon,
-  PauseCircleIcon,
   PlusIcon,
   RefreshCwIcon,
-  SearchIcon,
   TagIcon,
   Trash2Icon,
   XIcon,
@@ -34,6 +29,7 @@ import { FootLine, FootLineActions } from "@/components/ui/foot-line"
 import { IconButton } from "@/components/ui/icon-button"
 import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Item, ItemGroup } from "@/components/ui/item"
 import { MessageNotice } from "@/components/ui/message"
 import { Progress } from "@/components/ui/progress"
@@ -771,16 +767,17 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                       ))}
                     </div>
 
-                    <div className="relative w-56">
-                      <SearchIcon className="absolute top-1.5 left-2 size-3.5 text-muted-foreground" />
-                      <Input
-                        controlSize="xs"
+                    <InputGroup controlSize="xs" className="w-56">
+                      <InputGroupAddon>
+                        <Icon name="search" size={13} />
+                      </InputGroupAddon>
+                      <InputGroupInput
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Filter items, tags, category…"
-                        className=" pl-7 "
+                        aria-label="Filter items, tags, category"
                       />
-                    </div>
+                    </InputGroup>
                   </div>
                 </div>
 
@@ -859,7 +856,7 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                                   <Button
                                     size="icon-xs"
                                     variant="ghost"
-                                    className="mt-0.5 size-5 shrink-0"
+                                    className="shrink-0"
                                     onClick={(e) => {
                                       e.stopPropagation()
                                       cycleStatus(item)
@@ -867,13 +864,13 @@ export function TrackersWorkbench(props: Partial<ViewProps> = {}) {
                                     title={`Status: ${statusLabel} (click to cycle todo → in_progress → done)`}
                                   >
                                     {isDone ? (
-                                      <CheckCircle2Icon className="size-4 text-success" />
+                                      <Icon name="circle-check" size={16} className="text-success" />
                                     ) : item.lifecycle === "in_progress" ? (
-                                      <CircleDotIcon className="size-4 text-primary" />
+                                      <Icon name="circle-dot" size={16} className="text-primary" />
                                     ) : item.lifecycle === "parked" ? (
-                                      <PauseCircleIcon className="size-4 text-muted-foreground" />
+                                      <Icon name="circle-pause" size={16} className="text-muted-foreground" />
                                     ) : (
-                                      <CircleDashedIcon className="size-4 text-muted-foreground" />
+                                      <Icon name="circle-dashed" size={16} className="text-muted-foreground" />
                                     )}
                                   </Button>
 

@@ -1034,7 +1034,6 @@ function SeatRow({
                   size="icon-xs"
                   type="button"
                   disabled={busy}
-                  className="size-6 text-muted-foreground"
                   title={`New session with ${seat.name}`}
                   aria-label={`New session with ${seat.name}`}
                   onClick={() => onOpen()}
@@ -1451,8 +1450,8 @@ const Thread = memo(function Thread({
     const el = viewportRef.current?.querySelector(`[data-item="${CSS.escape(focus.split("#")[0] ?? "")}"]`)
     if (!el) return
     el.scrollIntoView({ block: "center" })
-    el.classList.add("ring-1", "ring-[var(--color-primary)]")
-    const t = setTimeout(() => el.classList.remove("ring-1", "ring-[var(--color-primary)]"), 2000)
+    el.classList.add("ring-1", "ring-primary")
+    const t = setTimeout(() => el.classList.remove("ring-1", "ring-primary"), 2000)
     return () => clearTimeout(t)
   }, [focus, viewportRef])
 
@@ -1686,7 +1685,7 @@ function SearchBar({
                   variant="ghost"
                   size="xs"
                   type="button"
-                  className=" w-full shrink-0 justify-start  text-left "
+                  className="w-full shrink-0 justify-start"
                   onClick={() => void jump(h)}
                 >
                   <span className="truncate text-muted-foreground">

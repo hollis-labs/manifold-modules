@@ -395,8 +395,8 @@ export function Canvas({ w, ws, space, view, picked, pick, changed, setError }: 
                   >
                     {editStack === st.id ? (
                       <Input
+                        controlSize="xs"
                         autoFocus
-                        className="h-7"
                         defaultValue={st.title}
                         onPointerDown={(e) => e.stopPropagation()}
                         onKeyDown={(e) => {
