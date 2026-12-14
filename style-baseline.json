@@ -315,10 +315,6 @@
       }
     },
     "modules/scratch/web/index.tsx": {
-      "component-restyle": {
-        "Markdown:font-normal": 1,
-        "Markdown:text-muted-foreground": 1
-      },
       "icon-name": {
         "Button:icon": 2
       }
@@ -338,17 +334,8 @@
       }
     },
     "modules/viewer/web/index.tsx": {
-      "arbitrary-type": {
-        "text-[10px]": 1
-      },
-      "component-restyle": {
-        "Markdown:text-muted-foreground": 1
-      },
       "fixed-palette": {
         "bg-white": 1
-      },
-      "module-font": {
-        "font-mono": 2
       }
     },
     "modules/work/web/canvas.tsx": {
