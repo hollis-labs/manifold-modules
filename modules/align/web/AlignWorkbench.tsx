@@ -73,6 +73,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { IconButton } from "@/components/ui/icon-button"
 import { Identifier } from "@/components/ui/identifier"
 import { Input } from "@/components/ui/input"
+import { Item, ItemContent } from "@/components/ui/item"
 import { MessageNotice } from "@/components/ui/message"
 import { SectionLabel } from "@/components/ui/section-label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -1042,9 +1043,9 @@ export function AlignWorkbench({
                         const outgoing = (activeProposal.archEdges ?? []).filter((e) => e.from === node.id)
                         const diffBorder =
                           showDiffHighlight && node.diff === "added"
-                            ? "border-success/60 bg-success/10 shadow-[inset_2px_0_0_var(--color-success)]"
+                            ? "border-success/60 border-l-2 border-l-success bg-success/10"
                             : showDiffHighlight && node.diff === "modified"
-                              ? "border-primary/60 bg-primary/10 shadow-[inset_2px_0_0_var(--color-primary)]"
+                              ? "border-primary/60 border-l-2 border-l-primary bg-primary/10"
                               : "border-border/75 bg-card/80"
 
                         return (
@@ -1060,15 +1061,7 @@ export function AlignWorkbench({
                                     {node.kind}
                                   </Badge>
                                   {showDiffHighlight && node.diff && node.diff !== "unchanged" && (
-                                    <Badge
-                                      size="xs"
-                                      variant="outline"
-                                      className={`  ${
-                                        node.diff === "added"
-                                          ? "border-success/40 bg-success/15 text-success"
-                                          : "border-primary/40 bg-primary/15 text-primary"
-                                      }`}
-                                    >
+                                    <Badge size="xs" tone={node.diff === "added" ? "success" : "info"}>
                                       {node.diff === "added" ? "+ new" : "~ updated"}
                                     </Badge>
                                   )}
@@ -1560,7 +1553,7 @@ export function AlignWorkbench({
                                 step.status === "done"
                                   ? "bg-success"
                                   : step.status === "in_progress"
-                                    ? "bg-primary shadow-[0_0_6px_var(--color-primary)]"
+                                    ? "bg-primary ring-2 ring-primary/30"
                                     : step.status === "deferred" || step.status === "parked"
                                       ? "bg-warning"
                                       : "bg-muted-foreground"
@@ -1699,25 +1692,25 @@ export function AlignWorkbench({
 
               <div className="flex flex-col gap-1.5">
                 {dropPads.map((pad) => (
-                  <Button
+                  <Item
+                    as="button"
+                    variant="outline"
+                    size="sm"
                     key={pad.id}
-                    variant="ghost"
+                    selected={pad.id === activePad.id}
                     onClick={() => setSelectedPadId(pad.id)}
-                    className={`h-auto min-w-0 w-full flex-col items-start justify-start gap-1 overflow-hidden  border  text-left whitespace-normal ${
-                      pad.id === activePad.id
-                        ? "border-primary/50 bg-primary/10 shadow-[inset_2px_0_0_var(--color-primary)]"
-                        : "border-border/60 bg-background/40 hover:border-border"
-                    }`}
                   >
-                    <div className="flex min-w-0 w-full items-center justify-between gap-2">
-                      <span className="min-w-0 flex-1 truncate text-foreground type-chrome">{pad.title}</span>
-                      <Badge size="xs" variant="outline" className=" shrink-0  uppercase">
-                        {pad.mode === "collection" ? "collection" : pad.operation}
-                      </Badge>
-                    </div>
-                    <p className="w-full line-clamp-2 break-words type-label text-muted-foreground ">{pad.summary}</p>
-                    <span className="type-label text-primary">{pad.items.length} items on pad</span>
-                  </Button>
+                    <ItemContent className="min-w-0 basis-0">
+                      <div className="flex min-w-0 w-full items-center justify-between gap-2">
+                        <span className="min-w-0 flex-1 truncate text-foreground type-chrome">{pad.title}</span>
+                        <Badge size="xs" variant="outline" className="shrink-0 uppercase">
+                          {pad.mode === "collection" ? "collection" : pad.operation}
+                        </Badge>
+                      </div>
+                      <p className="w-full line-clamp-2 break-words type-label text-muted-foreground">{pad.summary}</p>
+                      <span className="type-label text-primary">{pad.items.length} items on pad</span>
+                    </ItemContent>
+                  </Item>
                 ))}
               </div>
 
@@ -2073,15 +2066,7 @@ export function AlignWorkbench({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <Badge
-                        size="xs"
-                        variant="outline"
-                        className={`  ${
-                          item.status !== "staged"
-                            ? "border-success/40 bg-success/10 text-success"
-                            : "text-muted-foreground"
-                        }`}
-                      >
+                      <Badge size="xs" variant="outline" tone={item.status !== "staged" ? "success" : "neutral"}>
                         {item.status}
                       </Badge>
                       <IconButton
@@ -2134,7 +2119,7 @@ export function AlignProposalCardRenderer({ card, respond: send, desk }: CardPro
       title={card.title || "Visual Alignment Proposal"}
       meta={
         <>
-          <Badge size="xs" variant="outline" className="border-primary/40 bg-primary/10 text-primary">
+          <Badge size="xs" tone="info">
             {subtype}
           </Badge>
           <CardStatus state={state} />

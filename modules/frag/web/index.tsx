@@ -403,10 +403,10 @@ function Outbox({ win, desk, api, onBackToCapture }: ViewProps & { onBackToCaptu
           const waiting = (c.state === "queued" || c.state === "needs_attention") && !c.delivering
           return (
             <Item key={c.sequence} size="sm">
-              <ItemContent>
-                <ItemTitle>
+              <ItemContent className="min-w-0 basis-0">
+                <ItemTitle className="w-full min-w-0">
                   <Badge variant={STATE_BADGE[c.state]}>{words(c.state)}</Badge>
-                  <span className="truncate">{c.content ? c.content.split("\n")[0] : <em>(cleared)</em>}</span>
+                  <span className="min-w-0 truncate">{c.content ? c.content.split("\n")[0] : <em>(cleared)</em>}</span>
                 </ItemTitle>
                 <ItemDescription>
                   #{c.sequence} · {words(c.code)}

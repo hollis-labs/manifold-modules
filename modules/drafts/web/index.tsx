@@ -455,7 +455,7 @@ function DraftEditor({ id, win, desk, api, narrow }: ViewProps & { id: string; n
                   isActiveLine ? "border-l-2 border-l-attention bg-accent/60" : isMarked ? "bg-attention/10" : ""
                 }`}
               >
-                <span className="w-7 shrink-0 text-right type-label text-muted-foreground/60 tabular-nums select-none">
+                <span className="w-7 shrink-0 text-right type-label text-muted-foreground tabular-nums select-none">
                   {lineNo}
                 </span>
                 {Heading && heading ? (
@@ -520,7 +520,7 @@ function DraftEditor({ id, win, desk, api, narrow }: ViewProps & { id: string; n
                         : ""
                   }`}
                 >
-                  <span className="text-muted-foreground/60 select-none">{d.op} </span>
+                  <span className="text-muted-foreground select-none">{d.op} </span>
                   {d.text || " "}
                 </div>
               ))}

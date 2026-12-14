@@ -351,10 +351,10 @@ function Reader({ win, desk, api }: ViewProps) {
                     read(e)
                   }}
                 >
-                  <ItemContent className="min-w-0">
+                  <ItemContent className="min-w-0 basis-0">
                     <ItemTitle className={e.read ? "font-normal text-muted-foreground" : ""}>
                       {!e.read && <span className="size-1.5 shrink-0 rounded-full bg-primary" title="unread" />}
-                      <span className="line-clamp-2">{e.title || e.url}</span>
+                      <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{e.title || e.url}</span>
                       {e.starred && <Icon name="star" className="size-3 shrink-0 text-warning" />}
                     </ItemTitle>
                     <ItemDescription className="truncate">

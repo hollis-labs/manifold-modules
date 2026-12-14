@@ -910,7 +910,7 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
           </div>
         </section>
       ) : (
-        <Empty className="flex-1">
+        <Empty className={`min-w-0 flex-1 ${listOpen ? "hidden @2xl/diagram:flex" : ""}`}>
           <EmptyHeader>
             <EmptyTitle>{id ? "Reading the diagram…" : "No diagram open"}</EmptyTitle>
             <EmptyDescription>Pick one from the list, or start one from a template.</EmptyDescription>

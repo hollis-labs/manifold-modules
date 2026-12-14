@@ -325,7 +325,6 @@ export function DropPadBarButton({ status }: { status: DropPadStatus }) {
       pressed={status.showing}
       data-slot="droppad-bar-button"
       data-hot={hotTarget || undefined}
-      className={hotTarget ? "border border-primary/70 bg-accent text-primary shadow-[var(--glow)]" : ""}
       onClick={() => toggleDropPad()}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("application/x-surface-droppad-internal")) return
@@ -1066,7 +1065,7 @@ export function DropPadOverlay({
       <Button
         ref={padRef as unknown as React.RefObject<HTMLButtonElement>}
         type="button"
-        variant="ghost"
+        variant={hot ? "default" : "outline"}
         size="xs"
         data-slot="droppad-puck"
         aria-label={`Open the Drop Pad, ${items.length} items`}
@@ -1110,11 +1109,7 @@ export function DropPadOverlay({
           }
         }}
         onDrop={handleDrop}
-        className={`absolute z-40 inline-flex  min-w-[38px] items-center gap-1.5  border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_9%)]   transition-transform hover:bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_12%)] ${
-          hot
-            ? "scale-[1.08] border-primary text-primary shadow-[var(--glow)]"
-            : "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))] text-foreground"
-        }`}
+        className={`absolute z-40 inline-flex min-w-[38px] items-center gap-1.5 transition-transform ${hot ? "scale-[1.08]" : ""}`}
       >
         <Icon name="folder-down" size={14} className="shrink-0 text-muted-foreground" />
         <span>{hot ? "Drop here" : items.length}</span>
@@ -1139,7 +1134,7 @@ export function DropPadOverlay({
       {snapPreview && (
         <div
           data-slot="droppad-snap-preview"
-          className={`pointer-events-none absolute z-30 rounded-[6px] border border-dashed border-primary bg-primary/14 ${
+          className={`pointer-events-none absolute z-30 rounded-md border border-dashed border-primary bg-primary/14 ${
             snapPreview === "right"
               ? "top-[10px] right-[10px] bottom-[10px] w-[300px]"
               : snapPreview === "left"
@@ -1230,13 +1225,9 @@ export function DropPadOverlay({
         {/* Main Pad Box: opaque surface, 6px corner radius */}
         <div
           data-slot="droppad-box"
-          className={`relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_7%)] shadow-surface-overlay ${
-            narrow ? "rounded-t-[8px]" : "rounded-[6px]"
-          } ${
-            dragOver
-              ? "border-primary shadow-surface-overlay"
-              : "border-[color-mix(in_oklab,var(--p-cyan)_40%,var(--border))]"
-          }`}
+          className={`relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden border bg-card shadow-surface-overlay ${
+            narrow ? "rounded-t-lg" : "rounded-md"
+          } ${dragOver ? "border-primary shadow-surface-overlay" : "border-border"}`}
         >
           {/* Header: 32px tall, padding 0 4px 0 2px */}
           <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border pr-1 pl-0.5 type-chrome">
@@ -1541,7 +1532,7 @@ export function DropPadOverlay({
                           subtitle: sub,
                         }}
                         size="icon-xs"
-                        className="size-[22px] rounded-[4px]"
+                        className="size-[22px] rounded-sm"
                       />
                       <IconButton
                         type="button"
@@ -1615,15 +1606,11 @@ export function DropPadOverlay({
             data-slot="droppad-drawer"
             data-open={drawerOpen}
             data-over={dragOver || undefined}
-            className={`relative z-0 flex shrink-0 self-center overflow-hidden border bg-[color-mix(in_oklab,var(--p-bg),var(--p-fg)_4%)] shadow-surface-overlay ${
+            className={`relative z-0 flex shrink-0 self-center overflow-hidden border bg-card shadow-surface-overlay ${
               isDockedBottom
-                ? "-ml-px h-[90%] flex-row rounded-r-[8px] border-l-0"
-                : "-mt-px w-[90%] flex-col rounded-b-[8px] border-t-0"
-            } ${
-              dragOver
-                ? "border-[color-mix(in_oklab,var(--p-accent)_70%,transparent)]"
-                : "border-[color-mix(in_oklab,var(--p-cyan)_30%,color-mix(in_oklab,var(--p-fg)_16%,var(--p-bg)))]"
-            }`}
+                ? "-ml-px h-[90%] flex-row rounded-r-lg border-l-0"
+                : "-mt-px w-[90%] flex-col rounded-b-lg border-t-0"
+            } ${dragOver ? "border-primary" : "border-border"}`}
           >
             {drawerOpen && (
               <div
