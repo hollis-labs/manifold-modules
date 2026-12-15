@@ -109,7 +109,52 @@ func (m *mod) folderLabel(ctx context.Context) string {
 	return root
 }
 
+const remoteListCacheTTL = 15 * time.Second
+
+func (s *store) invalidateCache() {
+	if s == nil {
+		return
+	}
+	s.cacheMu.Lock()
+	s.cacheKey = ""
+	s.cacheAt = time.Time{}
+	s.cacheList = nil
+	s.cacheMu.Unlock()
+}
+
+func (s *store) cachedRemoteList(key string) ([]Note, bool) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if s.cacheKey != key || s.cacheList == nil || time.Since(s.cacheAt) > remoteListCacheTTL {
+		return nil, false
+	}
+	cp := make([]Note, len(s.cacheList))
+	copy(cp, s.cacheList)
+	return cp, true
+}
+
+func (s *store) storeRemoteList(key string, notes []Note) {
+	cp := make([]Note, len(notes))
+	copy(cp, notes)
+	s.cacheMu.Lock()
+	s.cacheKey = key
+	s.cacheAt = time.Now()
+	s.cacheList = cp
+	s.cacheMu.Unlock()
+}
+
 func (s *store) listPlace(ctx context.Context, pt placeTarget, maxEntries int) ([]Note, error) {
+	remote := false
+	if pl, err := pt.places.Get(ctx, pt.id); err == nil {
+		remote = pl.Remote
+	}
+	cacheKey := pt.id + "\x00" + pt.subpath
+	if remote && maxEntries == 0 {
+		if cached, ok := s.cachedRemoteList(cacheKey); ok {
+			return cached, nil
+		}
+	}
+
 	out := []Note{}
 	visited := 0
 	var walk func(relDir string, depth int) error
@@ -152,8 +197,10 @@ func (s *store) listPlace(ctx context.Context, pt placeTarget, maxEntries int) (
 				continue
 			}
 			title := strings.TrimSuffix(e.Name, filepath.Ext(e.Name))
-			if head, _, rerr := pt.places.ReadFile(ctx, pt.id, e.Path, module.PlaceReadOptions{MaxBytes: 4096}); rerr == nil {
-				title = titleOf(noteRel, head)
+			if !remote {
+				if head, _, rerr := pt.places.ReadFile(ctx, pt.id, e.Path, module.PlaceReadOptions{MaxBytes: 4096}); rerr == nil {
+					title = titleOf(noteRel, head)
+				}
 			}
 			out = append(out, Note{
 				Path:     noteRel,
@@ -167,12 +214,43 @@ func (s *store) listPlace(ctx context.Context, pt placeTarget, maxEntries int) (
 	if err := walk("", 0); err != nil {
 		return nil, err
 	}
+	// For remote places, hydrate "# Heading" titles in one Grep call instead of N ReadFile calls.
+	if remote && len(out) > 0 {
+		if gres, gerr := pt.places.Grep(ctx, pt.id, pt.subpath, module.PlaceGrepOptions{
+			Query: "^# ",
+			Regex: true,
+			Glob:  "*.md",
+			Limit: 1000,
+		}); gerr == nil {
+			titles := map[string]string{}
+			for _, m := range gres.Matches {
+				noteRel, ok := pt.strip(m.Path)
+				if !ok || noteRel == "" {
+					continue
+				}
+				if _, exists := titles[noteRel]; exists {
+					continue
+				}
+				if h := strings.TrimSpace(strings.TrimPrefix(m.Text, "#")); h != "" {
+					titles[noteRel] = h
+				}
+			}
+			for i := range out {
+				if h, ok := titles[out[i].Path]; ok {
+					out[i].Title = h
+				}
+			}
+		}
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Modified != out[j].Modified {
 			return out[i].Modified > out[j].Modified
 		}
 		return out[i].Path < out[j].Path
 	})
+	if remote && maxEntries == 0 {
+		s.storeRemoteList(cacheKey, out)
+	}
 	return out, nil
 }
 
@@ -238,6 +316,7 @@ func (s *store) writePlace(ctx context.Context, pt placeTarget, p, text, expect 
 		}
 		return Note{}, err
 	}
+	s.invalidateCache()
 	return s.readPlace(ctx, pt, rel)
 }
 
@@ -270,6 +349,7 @@ func (s *store) renamePlace(ctx context.Context, pt placeTarget, from, to string
 		}
 		return Note{}, err
 	}
+	s.invalidateCache()
 	return s.readPlace(ctx, pt, relTo)
 }
 
@@ -291,6 +371,7 @@ func (s *store) removePlace(ctx context.Context, pt placeTarget, p string) (stri
 	if err := pt.places.Rename(ctx, pt.id, src, pt.join(trashDir+"/"+kept)); err != nil {
 		return "", err
 	}
+	s.invalidateCache()
 	return trashDir + "/" + kept, nil
 }
 

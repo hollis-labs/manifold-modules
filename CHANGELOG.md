@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.1] - 2026-12-15
+
+- Move the collection to Surface `v0.34.1` (SSH connection multiplexing and single-call remote `ReadDir` in core Places).
+- **Notes (remote Places performance):** Avoid per-file `ReadFile` calls when listing notes in a remote SSH Place; hydrate `# Heading` titles in a single `Grep` call and cache remote listings briefly (15s TTL, invalidated immediately on writes, renames, deletes, and folder/place changes).
+
 ## [0.5.0] - 2026-12-15
 
 ### Surface v0.34.0 and shared core Places for Files and Notes

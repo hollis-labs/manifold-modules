@@ -14,7 +14,7 @@ require (
 	github.com/hollis-labs/libs/security/redact v0.2.0
 	github.com/hollis-labs/nanite v0.21.0
 	github.com/hollis-labs/substrate v0.1.1-0.20261212175403-70c58ddc26e8
-	github.com/hollis-labs/surface v0.34.0
+	github.com/hollis-labs/surface v0.34.1
 	github.com/tdewolff/parse/v2 v2.25.0
 	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
