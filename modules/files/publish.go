@@ -80,7 +80,7 @@ func (m *mod) publish(ctx context.Context, place, rel string, dryRun bool, today
 	ms := module.MachinesOf(m.h)
 	plan := PublishPlan{Service: a.URL(), Seat: seat}
 	var read func() ([]byte, error)
-	if isRemote(place) {
+	if m.isRemotePlace(ctx, place) {
 		r, err := m.remote(place)
 		if err != nil {
 			return nil, err

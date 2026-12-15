@@ -59,7 +59,7 @@ func (m *mod) refs() []module.RefKind {
 // placeOf finds the place a path on this machine lies in (the deepest one) and the path
 // within it.
 func (m *mod) placeOf(ctx context.Context, abs string) (Place, string, bool) {
-	ps, err := m.st.list(ctx)
+	ps, err := m.places(ctx)
 	if err != nil {
 		return Place{}, "", false
 	}
@@ -67,6 +67,9 @@ func (m *mod) placeOf(ctx context.Context, abs string) (Place, string, bool) {
 	var rel string
 	found := false
 	for _, p := range ps {
+		if p.Remote {
+			continue
+		}
 		root := filepath.Clean(p.Path)
 		r, err := filepath.Rel(root, abs)
 		if err != nil || !filepath.IsLocal(r) && r != "." {
@@ -183,13 +186,13 @@ func (m *mod) citeOnMachine(ctx context.Context, id, machine, abs string, ask ci
 		if se, ok, serr := stored(); ok {
 			return se, serr
 		}
-		rid, rel, ok := m.remoteOn(ms, canon, abs)
+		rid, rel, ok := m.remoteOn(ctx, ms, canon, abs)
 		if !ok {
 			return module.Unavailable(canon+":"+name, module.RefOutside,
-				"No Files place on "+canon+" holds this path. Add a remote folder there (the files.remotes setting) to preview and open it.",
+				"No Files place on "+canon+" holds this path. Add a remote folder there (Settings -> Places or files.remotes) to preview and open it.",
 				module.RefField{Label: "Machine", Value: canon}, module.RefField{Label: "Path", Value: abs, Mono: true}), nil
 		}
-		e, err = m.citeRemote(ctx, remotePrefix+rid+"/"+rel, ask)
+		e, err = m.citeRemote(ctx, remotePrefix+strings.TrimPrefix(rid, remotePrefix)+"/"+rel, ask)
 	}
 	if err != nil {
 		return e, err
@@ -201,21 +204,24 @@ func (m *mod) citeOnMachine(ctx context.Context, id, machine, abs string, ask ci
 
 // remoteOn finds the deepest remote place on a machine whose folder holds abs. A remote's host
 // is its machine when the machine settings know the host (or its user@host's host) by that name.
-func (m *mod) remoteOn(ms module.Machines, machine, abs string) (id, rel string, ok bool) {
-	rs, err := parseRemotes(m.h.Config().String("remotes"))
+func (m *mod) remoteOn(ctx context.Context, ms module.Machines, machine, abs string) (id, rel string, ok bool) {
+	ps, err := m.places(ctx)
 	if err != nil {
 		return "", "", false
 	}
 	best := -1
-	for _, r := range rs {
-		host := r.Host
+	for _, p := range ps {
+		if !p.Remote {
+			continue
+		}
+		host := p.Host
 		if i := strings.LastIndex(host, "@"); i >= 0 {
 			host = host[i+1:]
 		}
-		if c, known := ms.Lookup(host); !known || c != machine || !strings.HasPrefix(r.Path, "/") {
+		if c, known := ms.Lookup(host); !known || c != machine || !strings.HasPrefix(p.Path, "/") {
 			continue
 		}
-		root := path.Clean(r.Path)
+		root := path.Clean(p.Path)
 		var within string
 		switch {
 		case abs == root:
@@ -226,7 +232,7 @@ func (m *mod) remoteOn(ms module.Machines, machine, abs string) (id, rel string,
 			continue
 		}
 		if len(root) > best {
-			best, id, rel, ok = len(root), r.ID, within, true
+			best, id, rel, ok = len(root), p.ID, within, true
 		}
 	}
 	return id, rel, ok

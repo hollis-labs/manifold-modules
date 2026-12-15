@@ -143,7 +143,7 @@ func (m *mod) tools() []module.Tool {
 					return nil, err
 				}
 				q := grepQuery{Query: a.Query, Regexp: a.Regexp, Glob: a.Glob, MaxDepth: a.MaxDepth, MaxMatches: a.Limit}
-				if isRemote(place) {
+				if m.isRemotePlace(ctx, place) {
 					r, rerr := m.remote(place)
 					if rerr != nil {
 						return nil, rerr
