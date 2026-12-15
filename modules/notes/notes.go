@@ -401,10 +401,11 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 		reply(w, map[string]string{"path": rel}, err)
 	}))
 	// The folder and place are live settings: when they change, windows list the new folder at once.
-	h.Config().Watch("folder", func(any) { m.changed("", "folder") })
-	h.Config().Watch("place", func(any) { m.changed("", "folder") })
+	h.Config().Watch("folder", func(any) { m.st.invalidateCache(); m.changed("", "folder") })
+	h.Config().Watch("place", func(any) { m.st.invalidateCache(); m.changed("", "folder") })
 	h.Events().Subscribe(module.PlacesEventTopic, func(module.Event) {
 		if _, ok := m.placeTarget(); ok {
+			m.st.invalidateCache()
 			m.changed("", "folder")
 		}
 	})

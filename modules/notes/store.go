@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -54,6 +55,11 @@ const (
 type store struct {
 	root  func() (string, error)
 	place func() (placeTarget, bool)
+
+	cacheMu   sync.Mutex
+	cacheKey  string
+	cacheAt   time.Time
+	cacheList []Note
 }
 
 // clean turns what a caller named into a path inside the folder: forward slashes, no
