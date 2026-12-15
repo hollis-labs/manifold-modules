@@ -6,10 +6,12 @@
 package notes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -86,7 +88,8 @@ func (m *mod) Manifest() module.Manifest {
 		Palette: []module.PaletteProvider{{ID: "search", Title: "Notes", Mode: "commands", Search: m.palette}},
 		Tools:   m.tools(),
 		Settings: []module.Setting{
-			{Key: "folder", Title: "Notes folder", About: "Absolute path of the folder the notes live in. Empty keeps them in the app's own data.", Type: module.SettingString, Default: ""},
+			{Key: "place", Title: "Notes place", About: "Place ID from Settings → Places (local or SSH). When set, Notes reads and writes inside that place; Notes folder becomes an optional subfolder inside it.", Type: module.SettingString, Default: ""},
+			{Key: "folder", Title: "Notes folder", About: "Absolute local folder path, optional subfolder inside Notes place, or place:<id>[/<subpath>]. Empty keeps notes in the app's own data.", Type: module.SettingString, Default: ""},
 			{Key: "daily_folder", Title: "Daily notes go in", About: "Folder, inside the notes folder, for the note of the day.", Type: module.SettingString, Default: "daily"},
 			{Key: "layout", Title: "A note opens in", About: "Preview opens the rendered note. Edit opens the Markdown. Split shows both. New notes always open for writing.", Type: module.SettingEnum, Default: "preview", Options: []string{"preview", "edit", "split"}},
 		},
@@ -275,12 +278,11 @@ func (m *mod) knowledge(ctx context.Context, h module.Host, s module.Situation) 
 
 func (m *mod) Start(_ context.Context, h module.Host) error {
 	m.h = h
-	m.st = &store{root: m.root}
+	m.st = &store{root: m.root, place: m.placeTarget}
 
-	h.Handle("GET /notes", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		notes, err := m.st.list()
-		root, _ := m.root()
-		reply(w, map[string]any{"notes": notes, "folder": root}, err)
+	h.Handle("GET /notes", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		notes, err := m.st.listContext(r.Context(), 0)
+		reply(w, map[string]any{"notes": notes, "folder": m.folderLabel(r.Context())}, err)
 	}))
 	h.Handle("GET /note", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n, err := m.st.read(r.URL.Query().Get("path"))
@@ -350,7 +352,27 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 	// Served as data: the browser is told not to guess its type, and the page it would make is
 	// sandboxed (an SVG or HTML file opened on its own runs no script).
 	h.Handle("GET /asset", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, full, err := m.st.file(r.URL.Query().Get("path"))
+		rawPath := r.URL.Query().Get("path")
+		if pt, ok := m.placeTarget(); ok {
+			rel, err := cleanPath(rawPath, false)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			data, _, err := pt.places.ReadFile(r.Context(), pt.id, pt.join(rel), module.PlaceReadOptions{MaxBytes: 16 << 20})
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			if ct := mime.TypeByExtension(filepath.Ext(rel)); ct != "" {
+				w.Header().Set("Content-Type", ct)
+			}
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox")
+			http.ServeContent(w, r, filepath.Base(rel), time.Time{}, bytes.NewReader(data))
+			return
+		}
+		_, full, err := m.st.file(rawPath)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -378,15 +400,33 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 		rel, err := m.locate(r.Context(), in.Place, in.Path)
 		reply(w, map[string]string{"path": rel}, err)
 	}))
-	// The folder is a live setting: when it changes, the windows list the new folder at once.
+	// The folder and place are live settings: when they change, windows list the new folder at once.
 	h.Config().Watch("folder", func(any) { m.changed("", "folder") })
+	h.Config().Watch("place", func(any) { m.changed("", "folder") })
+	h.Events().Subscribe(module.PlacesEventTopic, func(module.Event) {
+		if _, ok := m.placeTarget(); ok {
+			m.changed("", "folder")
+		}
+	})
 	return nil
 }
 
-// locate turns a Files location into a note path. Notes does not know Files; it asks for
-// the file's real path through Files' command, and answers only for a file in its folder.
-func (m *mod) locate(ctx context.Context, place, path string) (string, error) {
-	out, err := m.h.RunCommand(ctx, "files.path", map[string]any{"place": place, "path": path})
+// locate turns a Files location into a note path. When Notes is backed by a core Place,
+// matching place IDs resolve directly (including remote SSH places); otherwise it asks
+// Files for the local on-disk path.
+func (m *mod) locate(ctx context.Context, place, filePath string) (string, error) {
+	if pt, ok := m.placeTarget(); ok {
+		cleanPlace := strings.TrimPrefix(strings.TrimSpace(place), "remote:")
+		if strings.TrimSpace(place) == pt.id || cleanPlace == pt.id {
+			rel, inside := pt.strip(filePath)
+			if !inside || rel == "" {
+				return "", fmt.Errorf("%s is outside the notes folder (%s)", filepath.Base(filePath), m.folderLabel(ctx))
+			}
+			return clean(rel)
+		}
+		return "", fmt.Errorf("%s is in place %q, not the notes place %q", filepath.Base(filePath), place, pt.id)
+	}
+	out, err := m.h.RunCommand(ctx, "files.path", map[string]any{"place": place, "path": filePath})
 	if err != nil {
 		return "", fmt.Errorf("that file cannot be opened as a note: %w", err)
 	}

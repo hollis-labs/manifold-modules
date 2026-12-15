@@ -91,7 +91,7 @@ func (m *mod) Manifest() module.Manifest {
 					if place == "" {
 						return nil, errors.New("files.path needs a place and a path")
 					}
-					if isRemote(place) {
+					if m.isRemotePlace(ctx, place) {
 						return nil, fmt.Errorf("%s is on another host: it has no path on this machine", place)
 					}
 					l, err := m.at(ctx, place, rel, true)
@@ -124,16 +124,25 @@ func (m *mod) Manifest() module.Manifest {
 func (m *mod) Start(ctx context.Context, h module.Host) error {
 	m.st = &store{db: h.Store()}
 	m.h = h
-	places, err := m.st.list(ctx)
-	if err != nil {
-		return err
-	}
-	if len(places) == 0 {
-		// First start: one place, the owner's home directory.
-		if home, err := os.UserHomeDir(); err != nil {
-			h.Log().Warn("files: no home directory to make the first place from", "error", err)
-		} else if _, err := m.st.add(ctx, "Home", home); err != nil {
-			h.Log().Warn("files: could not make the home place", "error", err)
+	if cp, ok := module.PlacesOf(h); ok {
+		if err := m.syncCorePlaces(ctx, cp); err != nil {
+			return err
+		}
+		h.Events().Subscribe(module.PlacesEventTopic, func(module.Event) {
+			h.Events().Publish(topic, map[string]any{"places": true})
+		})
+	} else {
+		places, err := m.st.list(ctx)
+		if err != nil {
+			return err
+		}
+		if len(places) == 0 {
+			// First start: one place, the owner's home directory.
+			if home, err := os.UserHomeDir(); err != nil {
+				h.Log().Warn("files: no home directory to make the first place from", "error", err)
+			} else if _, err := m.st.add(ctx, "Home", home); err != nil {
+				h.Log().Warn("files: could not make the home place", "error", err)
+			}
 		}
 	}
 	m.routes(h)
@@ -144,8 +153,18 @@ func (m *mod) Start(ctx context.Context, h module.Host) error {
 	return nil
 }
 
-// remote finds the remote place a place id names, from the setting as it is now.
+// remote finds the remote place a place id names, checking core Places then files.remotes.
 func (m *mod) remote(place string) (remote, error) {
+	run := m.runner
+	if run == nil {
+		run = sshRunner{}
+	}
+	if p, ok := m.coreLookup(context.Background(), place); ok && p.Remote {
+		return remote{
+			cfg: Remote{ID: p.ID, Label: p.Name, Host: p.Host, Path: p.Path},
+			run: run,
+		}, nil
+	}
 	rs, err := parseRemotes(m.h.Config().String("remotes"))
 	if err != nil {
 		return remote{}, err
@@ -153,35 +172,63 @@ func (m *mod) remote(place string) (remote, error) {
 	id := strings.TrimPrefix(place, remotePrefix)
 	for _, r := range rs {
 		if r.ID == id {
-			run := m.runner
-			if run == nil {
-				run = sshRunner{}
-			}
 			return remote{cfg: r, run: run}, nil
 		}
 	}
-	return remote{}, fmt.Errorf("%w: there is no remote place %q (the files.remotes setting lists them)", errNotFound, place)
+	return remote{}, fmt.Errorf("%w: there is no remote place %q", errNotFound, place)
 }
 
-// places are the local places, then the remote ones. A files.remotes setting that does
-// not parse leaves the local places listed and is reported in the log.
+// places returns core Places (local and remote), plus any legacy files.remotes entries not yet in core.
 func (m *mod) places(ctx context.Context) ([]Place, error) {
-	out, err := m.st.list(ctx)
-	if err != nil {
-		return nil, err
+	out := []Place{}
+	seenKey := map[string]bool{}
+	seenID := map[string]bool{}
+	if cp, ok := m.corePlaces(); ok {
+		list, err := cp.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range list {
+			out = append(out, fromCorePlace(p))
+			seenID[p.ID] = true
+			seenKey[p.Host+"\x00"+p.Path] = true
+		}
+	} else {
+		list, err := m.st.list(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range list {
+			out = append(out, p)
+			seenID[p.ID] = true
+			seenKey["\x00"+p.Path] = true
+		}
 	}
 	rs, err := parseRemotes(m.h.Config().String("remotes"))
 	if err != nil {
 		m.h.Log().Warn("files: remote places left out", "error", err)
 	}
 	for _, r := range rs {
+		if seenID[r.ID] || seenKey[r.Host+"\x00"+r.Path] {
+			continue
+		}
 		out = append(out, r.place())
 	}
 	return out, nil
 }
 
-// at locates a path in a place by the place's id.
+// at locates a path in a local place by the place's id.
 func (m *mod) at(ctx context.Context, place, rel string, follow bool) (loc, error) {
+	if cp, ok := m.corePlaces(); ok {
+		p, err := cp.Get(ctx, place)
+		if err != nil {
+			return loc{}, mapCorePlaceErr(err)
+		}
+		if p.Remote {
+			return loc{}, fmt.Errorf("%w: %s is a remote place", errRemote, place)
+		}
+		return locate(fromCorePlace(p), rel, follow)
+	}
 	p, err := m.st.get(ctx, place)
 	if err != nil {
 		return loc{}, err
@@ -230,7 +277,7 @@ func (m *mod) windowContext(ctx context.Context, h module.Host, w module.Window)
 		wc.Kind, wc.Ref = "file", ref(place, sel)
 		wc.Extra["selected"] = sel
 	}
-	if isRemote(place) {
+	if m.isRemotePlace(ctx, place) {
 		wc.Extra["remote"] = true
 		return wc, nil // no network while the agent's context is assembled
 	}
@@ -252,7 +299,7 @@ func (m *mod) knowledge(ctx context.Context, h module.Host, s module.Situation) 
 	if place == "" {
 		return "", nil
 	}
-	if isRemote(place) {
+	if m.isRemotePlace(ctx, place) {
 		// Knowledge must be quick: a remote folder is named, not listed.
 		r, err := m.remote(place)
 		if err != nil {
@@ -291,7 +338,7 @@ func (m *mod) knowledge(ctx context.Context, h module.Host, s module.Situation) 
 // with newWindow. A file opens its folder with the file selected.
 func (m *mod) open(ctx context.Context, h module.Host, place, rel string, newWindow bool) (module.Window, error) {
 	var isDir bool
-	if isRemote(place) {
+	if m.isRemotePlace(ctx, place) {
 		r, err := m.remote(place)
 		if err != nil {
 			return module.Window{}, err
@@ -348,7 +395,7 @@ func parent(rel string) string {
 // The operations, as the routes and the tools share them. Each publishes files.changed.
 
 func (m *mod) write(ctx context.Context, h module.Host, place, rel, text string, createOnly bool) (map[string]any, error) {
-	if isRemote(place) {
+	if m.isRemotePlace(ctx, place) {
 		r, err := m.remote(place)
 		if err != nil {
 			return nil, err
@@ -373,7 +420,7 @@ func (m *mod) write(ctx context.Context, h module.Host, place, rel, text string,
 }
 
 func (m *mod) mkdir(ctx context.Context, h module.Host, place, rel string) (map[string]any, error) {
-	if isRemote(place) {
+	if m.isRemotePlace(ctx, place) {
 		return m.remoteChange(ctx, h, "mkdir", place, rel)
 	}
 	l, err := m.at(ctx, place, rel, false)
@@ -391,7 +438,7 @@ func (m *mod) mkdir(ctx context.Context, h module.Host, place, rel string) (map[
 }
 
 func (m *mod) move(ctx context.Context, h module.Host, place, from, to string) (map[string]any, error) {
-	if isRemote(place) {
+	if m.isRemotePlace(ctx, place) {
 		r, err := m.remote(place)
 		if err != nil {
 			return nil, err
@@ -421,7 +468,7 @@ func (m *mod) move(ctx context.Context, h module.Host, place, from, to string) (
 }
 
 func (m *mod) delete(ctx context.Context, h module.Host, place, rel string) (map[string]any, error) {
-	if isRemote(place) {
+	if m.isRemotePlace(ctx, place) {
 		return m.remoteChange(ctx, h, "delete", place, rel)
 	}
 	l, err := m.at(ctx, place, rel, false)
@@ -454,7 +501,7 @@ func (m *mod) remoteChange(ctx context.Context, h module.Host, op, place, rel st
 
 // listing lists a folder of any place, local or remote.
 func (m *mod) listing(ctx context.Context, place, rel string, showHidden bool) (string, []Entry, error) {
-	if isRemote(place) {
+	if m.isRemotePlace(ctx, place) {
 		r, err := m.remote(place)
 		if err != nil {
 			return "", nil, err
@@ -476,7 +523,7 @@ func (m *mod) listing(ctx context.Context, place, rel string, showHidden bool) (
 
 // read reads lines of a text file in any place.
 func (m *mod) read(ctx context.Context, place, rel string, offset, limit int, maxBytes int64) (string, Text, error) {
-	if isRemote(place) {
+	if m.isRemotePlace(ctx, place) {
 		r, err := m.remote(place)
 		if err != nil {
 			return "", Text{}, err
@@ -506,9 +553,20 @@ func (m *mod) routes(h module.Host) {
 
 	handle("GET /places", func(r *http.Request) (any, error) { return m.places(r.Context()) })
 	handle("POST /places", func(r *http.Request) (any, error) {
-		var in struct{ Name, Path string }
+		var in struct{ ID, Name, Path, Host string }
 		if err := decode(r, &in); err != nil {
 			return nil, err
+		}
+		if cp, ok := m.corePlaces(); ok {
+			p, err := cp.Add(r.Context(), module.PlaceAdd{ID: in.ID, Name: in.Name, Path: in.Path, Host: in.Host})
+			if err != nil {
+				if errors.Is(err, module.ErrPlaceSensitive) || errors.Is(err, module.ErrPlaceExists) {
+					return nil, mapCorePlaceErr(err)
+				}
+				return nil, err
+			}
+			changed(h, p.ID, "")
+			return fromCorePlace(p), nil
 		}
 		p, err := m.st.add(r.Context(), in.Name, in.Path)
 		if err == nil {
@@ -518,6 +576,17 @@ func (m *mod) routes(h module.Host) {
 	})
 	handle("DELETE /places/{id}", func(r *http.Request) (any, error) {
 		id := r.PathValue("id")
+		if cp, ok := m.corePlaces(); ok {
+			if err := cp.Remove(r.Context(), id); err != nil {
+				if isRemote(id) {
+					return nil, fmt.Errorf("%s comes from the files.remotes setting; take it out there", id)
+				}
+				return nil, mapCorePlaceErr(err)
+			}
+			_ = m.st.remove(r.Context(), id)
+			changed(h, id, "")
+			return map[string]bool{"ok": true}, nil
+		}
 		if isRemote(id) {
 			return nil, fmt.Errorf("%s comes from the files.remotes setting; take it out there", id)
 		}
@@ -581,7 +650,7 @@ func (m *mod) routes(h module.Host) {
 // It writes nothing when it returns an error.
 func (m *mod) serveRaw(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
-	if isRemote(q.Get("place")) {
+	if m.isRemotePlace(r.Context(), q.Get("place")) {
 		return m.serveRemoteRaw(w, r)
 	}
 	l, err := m.at(r.Context(), q.Get("place"), q.Get("path"), true)

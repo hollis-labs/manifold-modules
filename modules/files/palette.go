@@ -12,7 +12,7 @@ import (
 // Search local place names/paths without reading contents or following links. Remote
 // folders keep their explicit Files search: typing in the palette never starts SSH.
 func (m *mod) palette(ctx context.Context, h module.Host, q module.PaletteQuery) ([]module.PaletteResult, error) {
-	ps, err := m.st.list(ctx)
+	ps, err := m.places(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -20,6 +20,9 @@ func (m *mod) palette(ctx context.Context, h module.Host, q module.PaletteQuery)
 	visited := 0
 	seen := map[string]bool{}
 	for _, p := range ps {
+		if p.Remote {
+			continue
+		}
 		l, locErr := locate(p, "", true)
 		if locErr != nil {
 			continue

@@ -52,7 +52,8 @@ const (
 // store is the notes folder. root is asked for each time, because the folder is a live
 // setting: the owner can point Notes somewhere else and the next call follows.
 type store struct {
-	root func() (string, error)
+	root  func() (string, error)
+	place func() (placeTarget, bool)
 }
 
 // clean turns what a caller named into a path inside the folder: forward slashes, no
@@ -152,6 +153,11 @@ func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 func (s *store) list() ([]Note, error) { return s.listContext(context.Background(), 0) }
 
 func (s *store) listContext(ctx context.Context, maxEntries int) ([]Note, error) {
+	if s.place != nil {
+		if pt, ok := s.place(); ok {
+			return s.listPlace(ctx, pt, maxEntries)
+		}
+	}
 	root, err := s.root()
 	if err != nil {
 		return nil, err
@@ -207,6 +213,11 @@ func (s *store) listContext(ctx context.Context, maxEntries int) ([]Note, error)
 }
 
 func (s *store) read(p string) (Note, error) {
+	if s.place != nil {
+		if pt, ok := s.place(); ok {
+			return s.readPlace(context.Background(), pt, p)
+		}
+	}
 	rel, full, err := s.abs(p)
 	if err != nil {
 		return Note{}, err
@@ -231,6 +242,11 @@ func (s *store) read(p string) (Note, error) {
 // write stores a note's text. expect, when not empty, is the rev the caller read: the write
 // is refused if the file has changed since. createOnly refuses to replace an existing note.
 func (s *store) write(p, text, expect string, createOnly bool) (Note, error) {
+	if s.place != nil {
+		if pt, ok := s.place(); ok {
+			return s.writePlace(context.Background(), pt, p, text, expect, createOnly)
+		}
+	}
 	rel, full, err := s.abs(p)
 	if err != nil {
 		return Note{}, err
@@ -295,6 +311,11 @@ func (s *store) edit(p, find, replace, expect string) (Note, error) {
 }
 
 func (s *store) rename(from, to string) (Note, error) {
+	if s.place != nil {
+		if pt, ok := s.place(); ok {
+			return s.renamePlace(context.Background(), pt, from, to)
+		}
+	}
 	relFrom, fullFrom, err := s.abs(from)
 	if err != nil {
 		return Note{}, err
@@ -320,6 +341,11 @@ func (s *store) rename(from, to string) (Note, error) {
 
 // remove moves a note into the folder's trash, where it stays until the owner empties it.
 func (s *store) remove(p string) (string, error) {
+	if s.place != nil {
+		if pt, ok := s.place(); ok {
+			return s.removePlace(context.Background(), pt, p)
+		}
+	}
 	rel, full, err := s.abs(p)
 	if err != nil {
 		return "", err
@@ -350,6 +376,11 @@ func (s *store) search(q string, limit int) ([]Hit, error) {
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 60
+	}
+	if s.place != nil {
+		if pt, ok := s.place(); ok {
+			return s.searchPlace(context.Background(), pt, q, limit)
+		}
 	}
 	notes, err := s.list()
 	if err != nil {
@@ -418,6 +449,11 @@ func resolve(notes []Note, name string) (Note, bool) {
 
 // backlinks are the notes that link to the note at p.
 func (s *store) backlinks(p string) ([]Note, error) {
+	if s.place != nil {
+		if pt, ok := s.place(); ok {
+			return s.backlinksPlace(context.Background(), pt, p)
+		}
+	}
 	rel, _, err := s.abs(p)
 	if err != nil {
 		return nil, err

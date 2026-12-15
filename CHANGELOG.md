@@ -1,8 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0] - 2026-12-15
 
-### Notes: a calmer library, safer editing and reference routing
+### Surface v0.34.0 and shared core Places for Files and Notes
+
+- Move the collection to Surface `v0.34.0` (`go.mod` and `collection.json`).
+- **Files uses core Places (`module.PlacesOf`).** Local and SSH remote places are stored in Surface's shared Places registry (`Settings → Places`) instead of a Files-only list. Existing local places in `files.db` and legacy `files.remotes` entries migrate automatically into core Places on first start, and `files.*` routes, tools, citations and palette search continue to work across both local and remote places.
+- **Notes supports core Places (`notes.place` and `place:<id>`).** Notes can now point at any shared core Place — local or SSH remote — by setting `notes.place` to a place ID (with an optional relative subfolder in `notes.folder`) or by setting `notes.folder` to `place:<id>[/<subpath>]`. Listing, reading, editing, creating, renaming, deleting, search, backlinks, asset serving and file resolution all work over core Places.
+
+### Notes: a calmer library, safer editing and reference routing (#12)
 
 What users get:
 
@@ -15,9 +21,17 @@ What users get:
 
 Module and registry notes:
 
-- No new module store, route, event or setting. `notes.layout` keeps its values; only its help text changed.
+- Notes adds the `notes.place` setting (optional core Place ID); `notes.layout` keeps its values.
 - Notes now lists `dropdown-menu` among its registry requirements (and no longer imports `item` or `toggle-group` directly). Apps that install Notes' closure from the pinned Surface registry get the extra item.
 - Uses only the installed public SDK (`formatObjectRef`, `useObjectActions`, the Cite transfer convention, and `ObjectActionsMenu` for the reference-only Route dialog menu). Drop Pad appears as a destination only while an app registers it.
+
+### Visual and narrow-layout passes across modules (#13–#17)
+
+- **Scratch and Viewer (#13):** focus/touch-reachable open buttons, rounded pins, long-word wrapping, and removal of call-site restyles.
+- **Chat, Work, Trackers, Workflows, Inbox, Approvals (#14):** touch-target sizing, wrapping, and shared theme tokens.
+- **Align, Diagram, Drafts, Frag, Reader (#15):** glow, token, wrapping, and narrow-layout polish.
+- **Ops, Registry, Viewer, Drafts, Design (#16):** status tones, shared type roles, narrow layouts, and error states.
+- **Trackers, Registry, Workflows (#17):** card bodies and tab strips survive narrow widths.
 
 ## [0.4.0] - 2026-12-13
 
