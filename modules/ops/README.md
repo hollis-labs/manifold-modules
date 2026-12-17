@@ -419,3 +419,21 @@ Fleet refreshes every 30 seconds while mounted, without overlapping browser
 requests. The module shares cached reads, including failures, for 30 seconds
 across tools/windows; upstream calls have a 20-second request deadline. No
 background probes or machine-control actions are added.
+
+## Workstreams in flight: one channel (S23c)
+
+The Activity window (`ops_streams`) lists the named Registry workstreams active in the last 7 days and
+opens one with its tracker, activity and sessions. The rows are the Ops service's **`activity` verb**, asked
+by the Registry workstream id (`workstream:<ULID>`) through `ops.ops_service_url` with the app's own Warden
+identity (audience `ops`, scope `ops.read`): status posts, the Torque comments of the tasks linked to the
+workstream (Ops merges them) and the workstream's launch records, in one ordered answer. Nothing here reads
+Tesseract or Torque, or matches ids, names or coordination tasks: that is the service's job.
+Status posts are marked as the shared channel; a launch record is a **Sessions** row; a comment is a
+**Comments** row. If the service could not read one of its sources whole (`sources` in its answer), the view
+says which, so a quiet workstream is never confused with an unread one. At most 80 workstreams are asked about
+per refresh (the feed says when more exist), six at a time.
+
+Until Torque links a coordination task to its workstream (task `metadata.workstream_id`), the `stream_tasks`
+setting (and the tracker's coordination task) still ties its posts to the workstream: those comments are read
+from Torque by hand, with the post's tag (BLOCKED, DECISION NEEDED, MILESTONE...) as the state, and a comment the
+activity answer already holds is shown once. Once the link exists the setting can go.
