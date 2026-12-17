@@ -41,7 +41,7 @@ func TestPrivateDeployment(t *testing.T) {
 				fmt.Fprint(w, `{"id":"demo","revision":"v1"}`)
 				return
 			}
-			fmt.Fprint(w, `{"revision":"v1","templates":[{"id":"abc","instructions":"private-data"}],"secret":"install-key"}`)
+			fmt.Fprint(w, `{"revision":"v1","templates":[{"id":"abc","instructions":"private-data"}],"profiles":[{"id":"codex-work","label":"Codex · works in its workspace","model":"account default","adapter":"codex","mode":"workspace-write","command":"private-command"}],"secret":"install-key"}`)
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
@@ -69,8 +69,13 @@ func TestPrivateDeployment(t *testing.T) {
 	if json.Unmarshal([]byte(reply), &conn) != nil || conn.ID == "" || strings.Contains(reply, "key") {
 		t.Fatal("invalid pairing result")
 	}
-	if result := sourceRequest(t, h, owner, "GET", "/machines/test", "", 200); strings.Contains(result, "private-data") || strings.Contains(result, "install-key") {
+	result := sourceRequest(t, h, owner, "GET", "/machines/test", "", 200)
+	if strings.Contains(result, "private-data") || strings.Contains(result, "install-key") || strings.Contains(result, "private-command") {
 		t.Fatal("private catalog data exposed")
+	}
+	// A profile's provider and mode reach the page, so it can name the account it uses.
+	if !strings.Contains(result, `"adapter":"codex"`) || !strings.Contains(result, `"mode":"workspace-write"`) {
+		t.Fatalf("profile adapter and mode dropped: %s", result)
 	}
 	body := fmt.Sprintf(`{"source":%q,"revision":"v1","name":"Demo","workspace":"demo","definition":"abc","profile":"local","confirm":true}`, conn.ID)
 	sourceRequest(t, h, owner, "POST", "/machines/test", strings.Replace(body, "true", "false", 1), 400)
