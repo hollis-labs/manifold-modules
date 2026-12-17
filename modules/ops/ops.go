@@ -146,6 +146,7 @@ func (m *mod) Manifest() module.Manifest {
 			{Key: "tesseract_url", Title: "Tesseract URL", About: "With Warden: Tesseract's base URL.", Type: module.SettingString, Default: ""},
 			{Key: "ops_service_url", Title: "Ops service URL", About: "With Warden: the ops service's MCP endpoint, where the items are read.", Type: module.SettingString, Default: ""},
 			{Key: "registry_url", Title: "Registry URL", About: "With Warden: the Registry's base URL, where workstreams and their sessions are named.", Type: module.SettingString, Default: ""},
+			{Key: "stream_tasks", Title: "Workstream tasks", About: "Activity: Torque tasks whose posts belong to a workstream, as <workstream id>=<task id>, separated by spaces. For agents that post on a task instead of under the workstream.", Type: module.SettingString, Default: ""},
 			{Key: "tracker_urls", Title: "Tracker URLs", About: "Activity: the tracker.json of each workstream that has one (tracker/1), separated by spaces. They are read without a token.", Type: module.SettingString, Default: ""},
 			{Key: "status_namespaces", Title: "Status namespaces", About: "With Warden: Tesseract status namespaces shown in Activity across the fleet, separated by spaces.", Type: module.SettingString, Default: ""},
 			{Key: "tether_command", Title: "Tether command", About: "A command that speaks MCP over stdio to Tether: Caster, Torque and Tesseract are reached through it.", Type: module.SettingString, Default: ""},

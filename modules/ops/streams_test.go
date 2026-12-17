@@ -106,7 +106,12 @@ func startStreams(t *testing.T) (*mod, *streamFakes) {
 			"items":[{"id":"S1","title":"One","status":"done"},{"id":"S2","title":"Two","status":"blocked"},{"id":"S3","title":"Three","status":"in_progress"}],"blockers":[{"id":"B1","item":"S2","text":"Waiting"}]}`))
 	})
 	mux.HandleFunc("GET /api/v1/comments", func(w http.ResponseWriter, r *http.Request) {
-		if id := r.URL.Query().Get("entity_id"); id != "CW-20990101-0001" {
+		switch id := r.URL.Query().Get("entity_id"); id {
+		case "CW-20990101-0001":
+		case "CW-20990101-0009":
+			_, _ = w.Write([]byte(`{"items":[{"content":"**DECISION NEEDED**: which one?","author":"lead","created_at":"` + ago(time.Second) + `"},{"content":"BLOCKED-AVOIDANCE note","author":"lead","created_at":"` + ago(2*time.Second) + `"}]}`))
+			return
+		default:
 			t.Errorf("asked Torque for %q", id)
 		}
 		_, _ = w.Write([]byte(`{"items":[{"content":"Just talking","author":"reviewer","created_at":"` + ago(90*time.Minute) + `"}]}`))
@@ -142,7 +147,7 @@ func TestStreamsInFlight(t *testing.T) {
 	if c := f.Streams[0]; c.Last != nil || c.Progress != nil || c.ActiveAt == "" {
 		t.Fatalf("new = %+v", c)
 	}
-	if a := f.Streams[1]; a.Rows != 3 || a.Progress == nil || *a.Progress != (Progress{Total: 3, Done: 1, Blocked: 1}) {
+	if a := f.Streams[1]; a.Rows != 4 || a.Progress == nil || *a.Progress != (Progress{Total: 3, Done: 1, Blocked: 1}) {
 		t.Fatalf("a = %+v", a)
 	}
 	var got []string
@@ -152,11 +157,27 @@ func TestStreamsInFlight(t *testing.T) {
 		}
 		got = append(got, r.Summary)
 	}
-	if strings.Join(got, ", ") != "by id, by name, by coordination task" {
+	if strings.Join(got, ", ") != "by id, Just talking, by name, by coordination task" {
 		t.Fatalf("rows = %v", got)
 	}
 	if !f.Rows[0].Shared || f.Rows[1].Shared {
 		t.Fatalf("shared channel marks: %+v", f.Rows[:2])
+	}
+}
+
+// A workstream whose agents still post on a task shows that task's posts, and opens by its id.
+func TestStreamsLinkedTask(t *testing.T) {
+	m, _ := startStreams(t)
+	if err := m.h.Config().Set(t.Context(), "stream_tasks", "workstream:"+streamC+"=CW-20990101-0009"); err != nil {
+		t.Fatal(err)
+	}
+	f, err := m.streamFeed(t.Context(), true)
+	if err != nil || len(f.Errors) != 0 || f.Streams[0].ID != streamC || f.Streams[0].Rows != 2 || f.Rows[0].Stream != streamC {
+		t.Fatalf("%+v %v", f, err)
+	}
+	d, err := m.streamDetail(t.Context(), "CW-20990101-0009", true)
+	if err != nil || d.Stream.ID != streamC || len(d.Rows) != 2 || d.Rows[0].State != "decision needed" || d.Rows[1].State != "" {
+		t.Fatalf("%+v %v", d, err)
 	}
 }
 
