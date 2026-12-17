@@ -3,8 +3,10 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,84 +16,107 @@ import (
 )
 
 const (
-	streamA = "01AAAAAAAAAAAAAAAAAAAAAAAA" // named "alignment", also posted to by its name
-	streamB = "01BBBBBBBBBBBBBBBBBBBBBBBB" // named for a task
+	streamA = "01AAAAAAAAAAAAAAAAAAAAAAAA" // "alignment", with a tracker coordinated on CW-20990101-0001
+	streamB = "01BBBBBBBBBBBBBBBBBBBBBBBB" // minted for a task
+	streamC = "01CCCCCCCCCCCCCCCCCCCCCCCC" // new, nothing said on it yet
+	streamD = "01DDDDDDDDDDDDDDDDDDDDDDDD" // named but long quiet
+	streamE = "01EEEEEEEEEEEEEEEEEEEEEEEE" // shares a name with another
+	streamF = "01FFFFFFFFFFFFFFFFFFFFFFFF"
 )
 
-func startStreams(t *testing.T) (*mod, *atomic.Bool, *atomic.Bool) {
+type streamFakes struct{ registryDown, trackerDown atomic.Bool }
+
+func startStreams(t *testing.T) (*mod, *streamFakes) {
 	t.Helper()
-	var registryDown, twoNamed atomic.Bool
+	f := &streamFakes{}
+	ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
+	old := ago(60 * 24 * time.Hour)
 	mux := http.NewServeMux()
-	entry := func(at, ws, ns, task, summary string) string {
-		b, _ := json.Marshal(map[string]any{"created_at": at, "namespace": ns, "workstream_id": ws, "session_id": "s1",
-			"author": map[string]any{"agent_id": "writer"}, "consumer_state": map[string]any{"state": "active", "task": task, "subject_urn": "agent:example/writer"},
-			"payload": map[string]any{"summary": summary, "body": summary + "\n\nand the rest of it"}})
-		return string(b)
-	}
-	log := map[string]string{
-		"workstream:" + streamA: entry("2099-01-01T12:00:00Z", "workstream:"+streamA, "project/example/event/status", "S05-live-check", "by id"),
-		"alignment":             entry("2099-01-01T11:00:00Z", "alignment", "project/writer/event/status", "CW-20990101-0001", "by name"),
-		"workstream:" + streamB: entry("2099-01-01T10:00:00Z", "workstream:"+streamB, "project/writer/event/status", "", "on the task"),
-		"mystery":               entry("2099-01-01T09:00:00Z", "mystery", "project/writer/event/status", "", "unknown label"),
+	type said struct{ at, ws, ns, task, summary string }
+	log := []said{
+		{ago(time.Hour), "workstream:" + streamA, "project/example/event/status", "S05-live-check", "by id"},
+		{ago(2 * time.Hour), "alignment", "project/writer/event/status", "", "by name"},
+		{ago(3 * time.Hour), "CW-20990101-0001", "project/writer/event/status", "", "by coordination task"},
+		{ago(4 * time.Hour), "workstream:" + streamB, "project/writer/event/status", "", "on a task's own workstream"},
+		{ago(5 * time.Hour), "twins", "project/writer/event/status", "", "a name two share"},
+		{old, streamD, "project/writer/event/status", "", "long ago"},
 	}
 	mux.HandleFunc("GET /v1/event/log", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Get("namespace") != "project/" || q.Get("stream") != "status" {
+		if q.Get("namespace") != "project/" || q.Get("stream") != "status" || len(q["workstream_id"]) == 0 {
 			t.Errorf("status read %q", r.URL.RawQuery)
 		}
-		var es []string
-		for _, k := range []string{"workstream:" + streamA, "alignment", "workstream:" + streamB, "mystery"} {
-			if want := q["workstream_id"]; len(want) == 0 || strings.Contains(" "+strings.Join(want, " ")+" ", " "+k+" ") {
-				es = append(es, log[k])
+		es := []map[string]any{}
+		for _, e := range log {
+			if slices.Contains(q["workstream_id"], e.ws) {
+				es = append(es, map[string]any{"created_at": e.at, "namespace": e.ns, "workstream_id": e.ws, "author": map[string]any{"agent_id": "writer"},
+					"consumer_state": map[string]any{"state": "active", "task": e.task, "subject_urn": "agent:example/writer"},
+					"payload":        map[string]any{"summary": e.summary, "body": e.summary + "\n\nand the rest of it"}})
 			}
 		}
-		_, _ = w.Write([]byte(`{"entries":[` + strings.Join(es, ",") + `],"manifest":{"has_more":false}}`))
+		_ = json.NewEncoder(w).Encode(map[string]any{"entries": es, "manifest": map[string]any{"has_more": false}})
 	})
-	ws := func(id, name string) string {
-		return `{"id":"workstream:` + id + `","kind":"workstream","name":"` + name + `","lifecycle":"active","payload":{"status":"active","project_urns":["project:example"]}}`
+	ws := func(id, name, created string) map[string]any {
+		return map[string]any{"id": "workstream:" + id, "kind": "workstream", "name": name, "lifecycle": "active", "created_at": created,
+			"payload": map[string]any{"status": "active", "project_urns": []string{"project:example"}}}
+	}
+	pages := map[string][]map[string]any{
+		"":     {ws(streamA, "alignment", old), ws(streamB, "CW-20990101-0002", ago(time.Hour)), ws(streamD, "quiet", old)},
+		"next": {ws(streamC, "Brand new", ago(time.Minute)), ws(streamE, "twins", old), ws(streamF, "twins", old), ws("01GGGGGGGGGGGGGGGGGGGGGGGG", "unfiled-example", ago(time.Hour))},
 	}
 	mux.HandleFunc("GET /v1/records", func(w http.ResponseWriter, r *http.Request) {
-		if registryDown.Load() {
+		if f.registryDown.Load() {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
 		var in struct {
-			Query struct{ Kind, Search string }
+			Query struct{ Kind, Search, Cursor string }
 		}
 		_ = json.Unmarshal([]byte(r.URL.Query().Get("args")), &in)
-		var recs []string
+		out := map[string]any{"has_more": false, "cursor": "ignored"}
+		corr := func(id, ws string) map[string]any {
+			return map[string]any{"id": id, "kind": "correlation", "lifecycle": "active", "created_at": old,
+				"payload": map[string]any{"metadata": map[string]string{"workstream_id": "workstream:" + ws, "session": "s1", "urn": "agent:example/writer", "task_id": "CW-20990101-0001"}}}
+		}
 		switch {
 		case in.Query.Kind == "correlation":
-			recs = []string{`{"id":"correlation:1","kind":"correlation","lifecycle":"active","created_at":"2099-01-01T08:00:00Z","payload":{"metadata":{"workstream_id":"workstream:` + streamA + `","session":"s1","urn":"agent:example/writer","task_id":"CW-20990101-0001"}}}`,
-				`{"id":"correlation:2","kind":"correlation","lifecycle":"active","created_at":"2099-01-01T08:00:00Z","payload":{"metadata":{"workstream_id":"workstream:` + streamB + `","session":"other"}}}`}
-		case in.Query.Search == streamA || in.Query.Search == "alignment":
-			recs = []string{ws(streamA, "alignment"), ws("01CCCCCCCCCCCCCCCCCCCCCCCC", "alignment-two")}
-			if twoNamed.Load() {
-				recs = append(recs, ws("01DDDDDDDDDDDDDDDDDDDDDDDD", "alignment"))
+			out["records"] = []any{corr("correlation:1", streamA), corr("correlation:2", streamB)}
+		case in.Query.Search != "":
+			var hit []map[string]any
+			for _, rec := range slices.Concat(pages[""], pages["next"]) {
+				if strings.Contains(rec["id"].(string)+" "+rec["name"].(string), in.Query.Search) {
+					hit = append(hit, rec)
+				}
 			}
-		case in.Query.Search == streamB:
-			recs = []string{ws(streamB, "CW-20990101-0002")}
+			out["records"] = hit
+		default:
+			out["records"], out["has_more"], out["cursor"] = pages[in.Query.Cursor], in.Query.Cursor == "", "next"
 		}
-		_, _ = w.Write([]byte(`{"records":[` + strings.Join(recs, ",") + `],"has_more":false}`))
+		_ = json.NewEncoder(w).Encode(out)
 	})
-	mux.HandleFunc("GET /api/v1/tasks", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"items":[{"id":"CW-20990101-0002","title":"Two","status":"doing","updated_at":"2099-01-01T07:00:00Z"},{"id":"CW-20990101-0003","title":"Loose","status":"todo","updated_at":"2099-01-01T06:00:00Z"}]}`))
-	})
-	mux.HandleFunc("GET /api/v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.PathValue("id"), "CW-") {
-			t.Errorf("asked Torque for %q", r.PathValue("id"))
+	mux.HandleFunc("GET /tracker.json", func(w http.ResponseWriter, r *http.Request) {
+		if f.trackerDown.Load() {
+			w.WriteHeader(http.StatusNotFound)
+			return
 		}
-		_, _ = w.Write([]byte(`{"id":"` + r.PathValue("id") + `","title":"Task title","status":"doing","updated_at":"2099-01-01T07:00:00Z"}`))
+		if r.Header.Get("Authorization") != "" {
+			t.Error("a token was sent to a tracker URL")
+		}
+		_, _ = w.Write([]byte(`{"schema":"tracker/1","workstream_id":"alignment","title":"Alignment","coordination":"torque:CW-20990101-0001","updated_at":"` + old + `",
+			"items":[{"id":"S1","title":"One","status":"done"},{"id":"S2","title":"Two","status":"blocked"},{"id":"S3","title":"Three","status":"in_progress"}],"blockers":[{"id":"B1","item":"S2","text":"Waiting"}]}`))
 	})
-	mux.HandleFunc("GET /api/v1/comments", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"items":[{"content":"Just talking","author":"reviewer","created_at":"2099-01-01T12:30:00Z"}]}`))
+	mux.HandleFunc("GET /api/v1/comments", func(w http.ResponseWriter, r *http.Request) {
+		if id := r.URL.Query().Get("entity_id"); id != "CW-20990101-0001" {
+			t.Errorf("asked Torque for %q", id)
+		}
+		_, _ = w.Write([]byte(`{"items":[{"content":"Just talking","author":"reviewer","created_at":"` + ago(90*time.Minute) + `"}]}`))
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	m := &mod{}
 	h := moduletest.Start(t, m)
 	for k, v := range map[string]string{"warden_url": "set", "warden_credential_file": "set", "torque_url": srv.URL, "tesseract_url": srv.URL,
-		"registry_url": srv.URL, "status_namespaces": "project/example/event/status"} {
+		"registry_url": srv.URL, "status_namespaces": "project/example/event/status", "tracker_urls": srv.URL + "/tracker.json"} {
 		if err := h.Settings.Set(t.Context(), k, v); err != nil {
 			t.Fatal(err)
 		}
@@ -100,41 +125,43 @@ func startStreams(t *testing.T) (*mod, *atomic.Bool, *atomic.Bool) {
 	m.svc.mint = func(context.Context, string) (string, time.Time, error) {
 		return "token", time.Now().Add(time.Hour), nil
 	}
-	return m, &registryDown, &twoNamed
+	return m, f
 }
 
-func TestStreamsCombined(t *testing.T) {
-	m, _, _ := startStreams(t)
+// Only workstreams with a name of their own and something recent: not the one minted for a
+// task, the catch-all, the quiet one, or a shared name that could be either of two.
+func TestStreamsInFlight(t *testing.T) {
+	m, _ := startStreams(t)
 	f, err := m.streamFeed(t.Context(), true)
 	if err != nil || len(f.Errors) != 0 {
 		t.Fatalf("%+v %v", f.Errors, err)
 	}
+	if len(f.Streams) != 2 || f.Streams[0].ID != streamC || f.Streams[1].ID != streamA {
+		t.Fatalf("streams = %+v", f.Streams)
+	}
+	if c := f.Streams[0]; c.Last != nil || c.Progress != nil || c.ActiveAt == "" {
+		t.Fatalf("new = %+v", c)
+	}
+	if a := f.Streams[1]; a.Rows != 3 || a.Progress == nil || *a.Progress != (Progress{Total: 3, Done: 1, Blocked: 1}) {
+		t.Fatalf("a = %+v", a)
+	}
 	var got []string
 	for _, r := range f.Rows {
-		got = append(got, r.Source+"/"+r.Stream+"/"+r.Task)
+		if r.Stream != streamA || r.Body != "" {
+			t.Fatalf("row = %+v", r)
+		}
+		got = append(got, r.Summary)
 	}
-	want := []string{"status/" + streamA + "/S05-live-check", "status/" + streamA + "/CW-20990101-0001", "status/" + streamB + "/", "status/mystery/",
-		"torque/" + streamB + "/CW-20990101-0002", "torque//CW-20990101-0003"}
-	if strings.Join(got, " ") != strings.Join(want, " ") {
+	if strings.Join(got, ", ") != "by id, by name, by coordination task" {
 		t.Fatalf("rows = %v", got)
 	}
 	if !f.Rows[0].Shared || f.Rows[1].Shared {
 		t.Fatalf("shared channel marks: %+v", f.Rows[:2])
 	}
-	if len(f.Streams) != 3 {
-		t.Fatalf("streams = %+v", f.Streams)
-	}
-	a, b, c := f.Streams[0], f.Streams[1], f.Streams[2]
-	if a.ID != streamA || a.Name != "alignment" || a.Rows != 2 || strings.Join(a.Aliases, ",") != "alignment" {
-		t.Fatalf("a = %+v", a)
-	}
-	if b.Title != "Task title" || b.Rows != 2 || c.Registered || c.Name != "mystery" {
-		t.Fatalf("b = %+v c = %+v", b, c)
-	}
 }
 
 func TestStreamsDetail(t *testing.T) {
-	m, _, _ := startStreams(t)
+	m, _ := startStreams(t)
 	for _, id := range []string{streamA, "workstream:" + streamA, "alignment"} {
 		d, err := m.streamDetail(t.Context(), id, true)
 		if err != nil || len(d.Errors) != 0 {
@@ -145,35 +172,34 @@ func TestStreamsDetail(t *testing.T) {
 			got = append(got, r.Source)
 		}
 		// Every comment shows, not only STATUS lines; another workstream's session does not.
-		if strings.Join(got, " ") != "comment status status session torque" {
+		if strings.Join(got, " ") != "status comment status status session" {
 			t.Fatalf("%s: rows = %v", id, got)
 		}
-		if d.Stream.ID != streamA || len(d.Tasks) != 1 || len(d.Sessions) != 1 || d.Rows[1].Body == "" {
+		if d.Stream.ID != streamA || d.Tracker == nil || len(d.Tracker.Items) != 3 || len(d.Sessions) != 1 || d.Rows[0].Body == "" {
 			t.Fatalf("%s: %+v", id, d)
 		}
 	}
-	if d, err := m.streamDetail(t.Context(), "mystery", true); err != nil || d.Stream.Registered || len(d.Rows) != 1 {
+	// One that is not in flight can still be opened.
+	if d, err := m.streamDetail(t.Context(), streamD, true); err != nil || d.Stream.Name != "quiet" || len(d.Rows) != 1 {
 		t.Fatalf("%+v %v", d, err)
 	}
-	if _, err := m.streamDetail(t.Context(), "nothing-here", true); err != ErrNotFound {
+	if _, err := m.streamDetail(t.Context(), "nothing-here", true); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 }
 
-// A name two active workstreams share is not guessed at, and the Registry failing leaves the
-// activity readable.
-func TestStreamsUnsure(t *testing.T) {
-	m, down, two := startStreams(t)
-	two.Store(true)
-	f, err := m.streamFeed(t.Context(), true)
-	if err != nil || len(f.Streams) != 4 {
-		t.Fatalf("%+v %v", f.Streams, err)
+// A source that fails is named, and the last good read stays.
+func TestStreamsSourceDown(t *testing.T) {
+	m, down := startStreams(t)
+	if _, err := m.streamFeed(t.Context(), true); err != nil {
+		t.Fatal(err)
 	}
-	m, down, _ = startStreams(t)
-	down.Store(true)
-	f, err = m.streamFeed(t.Context(), true)
-	if err != nil || len(f.Rows) != 6 || len(f.Errors) != 1 || !strings.HasPrefix(f.Errors[0], "Registry") {
-		t.Fatalf("%d %+v %v", len(f.Rows), f.Errors, err)
+	down.registryDown.Store(true)
+	down.trackerDown.Store(true)
+	m.streams.listAt, m.streams.trackAt = time.Time{}, time.Time{}
+	f, err := m.streamFeed(t.Context(), true)
+	if err != nil || len(f.Streams) != 2 || f.Streams[1].Progress == nil || len(f.Errors) != 2 {
+		t.Fatalf("%+v %v", f, err)
 	}
 }
 

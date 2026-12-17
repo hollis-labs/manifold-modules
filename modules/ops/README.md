@@ -276,7 +276,7 @@ owner. Writes are recorded as the actor the core names. Every write publishes `o
 | `ops_list` | read | The board by lane at one level (`parent`, or `all`), the queue, filters `stage`, `owner`, `held` |
 | `ops_get` | read | One workstream, its roll-up and last 10 activity rows |
 | `ops_activity` | read | Without `id`, global activity; with `id`, a workstream roll-up. Filters: `workstream`, `stage` (global), `since`, `source`, `task`; bounded `limit` |
-| `ops_streams` | read | Activity by Registry workstream: all together, or one with `id` (shared services only) |
+| `ops_streams` | read | The workstreams in flight: all together, or one with `id` (shared services only) |
 | `ops_create`, `ops_update`, `ops_move`, `ops_queue_reorder`, `ops_link`, `ops_unlink` | write | Asked of the owner each time (an approval can stand) |
 | `ops_seed` | act | A seed preview from the tracker's JSON, opened for the owner; writes nothing |
 
@@ -298,6 +298,7 @@ short-lived Warden token for that audience, and never calls Tether:
 | `ops.tesseract_url` | status namespaces | `tesseract`, read |
 | `ops.ops_service_url` | items (`item_list`, `item_get`) | `ops`, `ops.read` |
 | `ops.registry_url` | workstreams, and the sessions registered on them | `registry`, `registry.read` |
+| `ops.tracker_urls` | the `tracker.json` of each workstream that has one, for the **Activity** window | none: read without a token |
 | `ops.status_namespaces` | which status namespaces Activity shows across the fleet; the **Activity** window marks them as the shared channel | |
 
 - The credential is the app's own parent credential. It rotates on every mint under a lock that other Warden
@@ -309,19 +310,23 @@ short-lived Warden token for that audience, and never calls Tether:
   shared event bus.
 - `ops/v2` documents are read as workstreams. Fields only v2 has are not shown.
 
-### Activity by Registry workstream
+### Workstreams in flight
 
 The **Activity** window (`ops.streams`, command `ops.streams.open`, routes `GET /streams` and `/streams/{id}`, tool
 `ops_streams`) needs the shared services. It is interim, until the shared event bus carries this, and is separate
 from the board: its workstreams are Registry records, not `ops/v1` or `ops/v2` items.
 
-- **All activity**: the newest 300 entries of every project's status channel and the 50 tasks Torque changed last.
-- **One workstream**: its status entries, its tasks with their newest comments (all of them, not only `STATUS`
-  lines), and the sessions registered on it (`correlation/1`). Tasks are the ones its entries and sessions name.
-- Writers give the workstream as a bare ULID, as `workstream:<ULID>`, or as a name. A name is matched only when
-  exactly one active workstream has it; otherwise it is listed on its own, marked as not matched.
-- A Torque task shows under a workstream when a status entry names both, or the workstream is named for the task.
-- Reads are kept 20 seconds; an open window reads again every 30. A service that fails is named, and the rest shows.
+- **In flight** means an active workstream with a name of its own that was created, posted to or had its tracker
+  updated in the last 7 days. The Registry also holds a workstream for every Torque task, named by its id, and
+  `unfiled-*` catch-alls; those are left out. The first page shows the status entries of all of them together.
+- **One workstream**: its tracker (open items and blockers first), status entries, the newest comments on its
+  tasks (all of them, not only `STATUS` lines), and the sessions registered on it (`correlation/1`). `ops_streams`
+  and the route open any workstream by id or name, in flight or not.
+- **Trackers** are `tracker/1` documents read from the addresses in `ops.tracker_urls`, matched by their `workstream_id`.
+- Writers give the workstream as a bare ULID, as `workstream:<ULID>`, as its name, or as the task its tracker is
+  coordinated on. A name counts only when exactly one active workstream has it.
+- Reads are kept 20 seconds (the Registry's list a minute); an open window reads again every 30. A service that
+  fails is named, and the rest shows.
 
 ## Not yet
 

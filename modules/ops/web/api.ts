@@ -174,10 +174,10 @@ export interface GlobalFeed {
   fetched_at: string
 }
 
-/** Activity by Registry workstream (streams.go). */
+/** The workstreams in flight (streams.go). */
 export interface StreamRow {
   at: string
-  source: "status" | "comment" | "torque" | "session"
+  source: "status" | "comment" | "session"
   state?: string
   summary: string
   /** Only in the drill-in, and only when it says more than the summary. */
@@ -195,13 +195,24 @@ export interface Stream {
   id: string
   registered: boolean
   name: string
-  title?: string
   status?: string
   projects?: string[]
-  aliases?: string[]
+  active_at?: string
+  progress?: { total: number; done: number; blocked: number }
   rows: number
   actors?: string[]
   last?: StreamRow
+}
+
+export interface StreamTracker {
+  url: string
+  title: string
+  goal?: string
+  coordination?: string
+  updated_at?: string
+  lead: { handle?: string }
+  items: { id: string; title: string; status: string; summary?: string; next?: string; updated_at?: string }[] | null
+  blockers: { id: string; item?: string; text: string; needs?: string; since?: string; resolved_at?: string }[] | null
 }
 
 export interface StreamFeed {
@@ -224,7 +235,7 @@ export interface StreamSession {
 
 export interface StreamDetail {
   stream: Stream
-  tasks: Task[]
+  tracker?: StreamTracker
   sessions: StreamSession[]
   rows: StreamRow[]
   errors?: string[]
