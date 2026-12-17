@@ -185,6 +185,10 @@ func (m *mod) machine(w http.ResponseWriter, r *http.Request) {
 			ID     string   `json:"id"`
 			Model  string   `json:"model"`
 			Label  string   `json:"label"`
+			// The provider that runs the profile and its permission mode, so the page can say
+			// whose account it uses. Both are optional: an older host sends neither.
+			Adapter string `json:"adapter,omitempty"`
+			Mode    string `json:"mode,omitempty"`
 		} `json:"profiles,omitempty"`
 	}
 	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&reply) != nil || reply.Revision == "" || (r.Method == "POST" && !sessionName.MatchString(reply.ID)) {

@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input"
 import { MessageNotice } from "@/components/ui/message"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { providerNote, switchNote } from "./machines-model"
 
 interface Machine {
   name: string
@@ -83,6 +84,9 @@ interface Profile {
   label: string
   model: string
   models?: string[]
+  /** The provider that runs the profile (default: the id), and its permission mode. */
+  adapter?: string
+  mode?: string
 }
 interface Installation {
   workspace: string
@@ -413,10 +417,7 @@ function Deploy({
                   />
                 )}
                 <p className="type-chrome text-muted-foreground">
-                  {p?.label} · {model}.{" "}
-                  {profile === "local"
-                    ? "Recent text only. No tools or file access."
-                    : "Uses the machine’s signed-in Codex account and available integrations. Provider charges may apply."}
+                  {p?.label} · {model}. {providerNote(p)}
                 </p>
                 {confirm && (
                   <p>
@@ -680,11 +681,7 @@ function Manage({
                         {label(profile)} · {model}
                       </strong>
                     </p>
-                    <p>
-                      {profile === "local"
-                        ? "Local models receive text only and have no tools."
-                        : "Codex uses this machine’s signed-in account and available integrations. Provider charges may apply."}
-                    </p>
+                    <p>{switchNote(catalog?.profiles.find((v) => v.id === profile))}</p>
                     <p>
                       This stops the idle session. Your workspace and chat history stay here. The next message starts a
                       fresh session without the earlier conversation as context.
