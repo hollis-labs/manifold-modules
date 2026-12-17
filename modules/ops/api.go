@@ -116,6 +116,8 @@ func (m *mod) routes(h module.Host) {
 	})
 	handle("GET /board", m.apiBoard)
 	handle("GET /activity", m.apiGlobalActivity)
+	handle("GET /streams", m.apiStreams)
+	handle("GET /streams/{id}", m.apiStream)
 	handle("GET /agents", m.apiAgents)
 	handle("POST /workstreams", gated("making a workstream", m.apiCreate))
 	handle("GET /workstreams/{id}", m.apiGet)

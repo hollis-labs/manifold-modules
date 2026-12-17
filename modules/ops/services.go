@@ -36,6 +36,7 @@ type services struct {
 type servicesConfig struct {
 	WardenURL, CredentialFile        string
 	TorqueURL, TesseractURL, ItemURL string
+	RegistryURL                      string
 }
 
 type serviceToken struct {
@@ -55,6 +56,7 @@ func servicesSettings(c module.Config) servicesConfig {
 	return servicesConfig{
 		WardenURL: c.String("warden_url"), CredentialFile: c.String("warden_credential_file"),
 		TorqueURL: c.String("torque_url"), TesseractURL: c.String("tesseract_url"), ItemURL: c.String("ops_service_url"),
+		RegistryURL: c.String("registry_url"),
 	}
 }
 

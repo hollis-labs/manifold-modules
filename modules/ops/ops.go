@@ -33,6 +33,7 @@ const (
 	viewBoard  = "ops"
 	viewWS     = "ops.workstream"
 	viewSeed   = "ops.seed"
+	viewStream = "ops.streams"
 	readBack   = 15 * time.Second
 	rollEvery  = 4  // read-backs between activity refresh batches (a minute)
 	rollAtOnce = 12 // workstreams rolled up per round at most
@@ -85,6 +86,7 @@ type mod struct {
 	activityPending []string
 	activityNext    time.Time
 	recentRows      recentCache
+	streams         streamCache
 	svcMu           sync.Mutex
 	svc             *services
 }
@@ -99,6 +101,8 @@ func (m *mod) Manifest() module.Manifest {
 				Render: module.Component("ops/board"), Describe: m.describeBoard},
 			{ID: viewWS, Title: "Workstream", Icon: "radar", Width: 900, Height: 720, Multi: true, Bare: true,
 				Render: module.Component("ops/workstream"), Describe: m.describeWS},
+			{ID: viewStream, Title: "Activity", Icon: "activity", Width: 1280, Height: 800, Menu: true, Bare: true,
+				Render: module.Component("ops/streams"), Describe: m.describeStreams},
 			{ID: viewSeed, Title: "Seed Operations", Icon: "sprout", Width: 1100, Height: 760, Multi: true, Bare: true,
 				Render: module.Component("ops/seed")},
 		},
@@ -113,6 +117,15 @@ func (m *mod) Manifest() module.Manifest {
 						return h.Desk().Open(ctx, viewWS, module.OpenOptions{Key: id, Args: map[string]any{"id": id}, Title: "ops:" + id})
 					}
 					return h.Desk().Open(ctx, viewBoard, module.OpenOptions{})
+				}},
+			{ID: "ops.streams.open", Title: "Activity: open", Section: "Operations",
+				Keywords: "activity workstreams status channel feed registry correlation sessions",
+				Run: func(ctx context.Context, h module.Host, args map[string]any) (any, error) {
+					a := map[string]any{}
+					if id, _ := args["id"].(string); streamRe.MatchString(bareStream(id)) {
+						a["id"] = bareStream(id)
+					}
+					return h.Desk().Open(ctx, viewStream, module.OpenOptions{Args: a})
 				}},
 			{ID: "ops.seed", Title: "Operations: seed from the tracker", Section: "Operations",
 				Keywords: "operations seed import tracker preview",
@@ -132,6 +145,7 @@ func (m *mod) Manifest() module.Manifest {
 			{Key: "torque_url", Title: "Torque URL", About: "With Warden: Torque's base URL.", Type: module.SettingString, Default: ""},
 			{Key: "tesseract_url", Title: "Tesseract URL", About: "With Warden: Tesseract's base URL.", Type: module.SettingString, Default: ""},
 			{Key: "ops_service_url", Title: "Ops service URL", About: "With Warden: the ops service's MCP endpoint, where the items are read.", Type: module.SettingString, Default: ""},
+			{Key: "registry_url", Title: "Registry URL", About: "With Warden: the Registry's base URL, where workstreams and their sessions are named.", Type: module.SettingString, Default: ""},
 			{Key: "status_namespaces", Title: "Status namespaces", About: "With Warden: Tesseract status namespaces shown in Activity across the fleet, separated by spaces.", Type: module.SettingString, Default: ""},
 			{Key: "tether_command", Title: "Tether command", About: "A command that speaks MCP over stdio to Tether: Caster, Torque and Tesseract are reached through it.", Type: module.SettingString, Default: ""},
 			{Key: "tether_url", Title: "Tether MCP URL", About: "Instead of a command: Tether's MCP endpoint over HTTP.", Type: module.SettingString, Default: ""},
@@ -143,8 +157,8 @@ func (m *mod) Manifest() module.Manifest {
 		Slots: []module.Slot{{
 			Name:  "ops",
 			About: "the owner's operations board: workstreams (concepts of any size, nested) moving through planned, parked, queued, in flight, landing and complete",
-			Views: []string{viewBoard, viewWS, viewSeed},
-			Tools: []string{"ops_list", "ops_get", "ops_brief", "ops_fleet", "ops_usage", "ops_activity", "ops_agents", "ops_create", "ops_update", "ops_move", "ops_settle", "ops_queue_reorder", "ops_link", "ops_unlink", "ops_seed"},
+			Views: []string{viewBoard, viewWS, viewStream, viewSeed},
+			Tools: []string{"ops_list", "ops_get", "ops_brief", "ops_fleet", "ops_usage", "ops_activity", "ops_streams", "ops_agents", "ops_create", "ops_update", "ops_move", "ops_settle", "ops_queue_reorder", "ops_link", "ops_unlink", "ops_seed"},
 			Where: "Caster, namespace ops: caster://ops/ws.<id> per workstream (ops/v1), caster://ops/queue for the launch order; Torque for the tasks under them",
 			Instructions: "The board is the owner's. Read before you write (ops_get gives rev, the base_rev for ops_update). Propose moves; make them on the owner's word, with why. " +
 				"Moves are explicit: a suggested stage is a hint to put to the owner, never a move you make on your own. " +
@@ -350,6 +364,16 @@ func (m *mod) describeBoard(_ context.Context, _ module.Host, w module.Window) (
 	if p, _ := w.Args["parent"].(string); ValidID(p) {
 		wc.Ref = Ref(p)
 		wc.Extra["inside"] = p
+	}
+	return wc, nil
+}
+
+func (m *mod) describeStreams(_ context.Context, _ module.Host, w module.Window) (module.WindowContext, error) {
+	wc := module.WindowContext{Kind: "data", Ref: "ops.streams", Extra: map[string]any{}}
+	for _, k := range []string{"id", "source", "q", "shared"} {
+		if v, ok := w.Args[k]; ok {
+			wc.Extra[k] = v
+		}
 	}
 	return wc, nil
 }
