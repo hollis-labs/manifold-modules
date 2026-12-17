@@ -142,6 +142,18 @@ func startStreams(t *testing.T) (*mod, *streamFakes) {
 		_, _ = w.Write([]byte(`{"schema":"tracker/1","workstream_id":"alignment","title":"Alignment","coordination":"torque:CW-20990101-0001","updated_at":"` + old + `",
 			"items":[{"id":"S1","title":"One","status":"done"},{"id":"S2","title":"Two","status":"blocked"},{"id":"S3","title":"Three","status":"in_progress"}],"blockers":[{"id":"B1","item":"S2","text":"Waiting"}]}`))
 	})
+	// The stopgap read of a task tied to a workstream by hand (stream_tasks, or its tracker).
+	mux.HandleFunc("GET /api/v1/comments", func(w http.ResponseWriter, r *http.Request) {
+		switch id := r.URL.Query().Get("entity_id"); id {
+		case "CW-20990101-0001":
+		case "CW-20990101-0009":
+			_, _ = w.Write([]byte(`{"items":[{"content":"**DECISION NEEDED**: which one?","author":"lead","created_at":"` + ago(time.Second) + `"},{"content":"BLOCKED-AVOIDANCE note","author":"lead","created_at":"` + ago(2*time.Second) + `"}]}`))
+			return
+		default:
+			t.Errorf("asked Torque for %q", id)
+		}
+		_, _ = w.Write([]byte(`{"items":[{"content":"Just talking","author":"reviewer","created_at":"` + ago(90*time.Minute) + `"}]}`))
+	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	m := &mod{}
@@ -175,7 +187,7 @@ func TestStreamsInFlight(t *testing.T) {
 	if c := f.Streams[0]; c.Last != nil || c.Progress != nil || c.ActiveAt == "" {
 		t.Fatalf("new = %+v", c)
 	}
-	if a := f.Streams[1]; a.Rows != 3 || a.Progress == nil || *a.Progress != (Progress{Total: 3, Done: 1, Blocked: 1}) {
+	if a := f.Streams[1]; a.Rows != 4 || a.Progress == nil || *a.Progress != (Progress{Total: 3, Done: 1, Blocked: 1}) {
 		t.Fatalf("a = %+v", a)
 	}
 	var got []string
@@ -185,11 +197,12 @@ func TestStreamsInFlight(t *testing.T) {
 		}
 		got = append(got, r.Source+":"+r.Summary)
 	}
-	// Newest first. A Torque comment on a linked task shows beside the status post and the launch.
-	if strings.Join(got, " | ") != "status:by id | session:correlation registered: S05 | comment:a linked task comment" {
+	// Newest first. A Torque comment on a linked task shows beside the status post and the launch;
+	// "Just talking" is the tracker's coordination task read by hand (the stopgap).
+	if strings.Join(got, " | ") != "status:by id | comment:Just talking | session:correlation registered: S05 | comment:a linked task comment" {
 		t.Fatalf("rows = %v", got)
 	}
-	if !f.Rows[0].Shared || f.Rows[1].Shared || f.Rows[2].Shared {
+	if !f.Rows[0].Shared || f.Rows[1].Shared || f.Rows[2].Shared || f.Rows[3].Shared {
 		t.Fatalf("only status posts are the shared channel: %+v", f.Rows)
 	}
 }
@@ -207,7 +220,7 @@ func TestStreamsDetail(t *testing.T) {
 		}
 		// Every kind shows once, from the one verb: the launch record comes from the activity
 		// answer, not from a second read of the Registry.
-		if strings.Join(got, " ") != "status session comment" {
+		if strings.Join(got, " ") != "status comment session comment" {
 			t.Fatalf("%s: rows = %v", id, got)
 		}
 		if d.Stream.ID != streamA || d.Tracker == nil || len(d.Tracker.Items) != 3 || len(d.Sessions) != 1 {
@@ -220,6 +233,44 @@ func TestStreamsDetail(t *testing.T) {
 	}
 	if _, err := m.streamDetail(t.Context(), "nothing-here", true); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
+	}
+}
+
+// A workstream whose agents still post on a task shows that task's posts, and opens by its id,
+// until Torque links the task (the activity verb then carries them).
+func TestStreamsLinkedTask(t *testing.T) {
+	m, _ := startStreams(t)
+	if err := m.h.Config().Set(t.Context(), "stream_tasks", "workstream:"+streamC+"=CW-20990101-0009"); err != nil {
+		t.Fatal(err)
+	}
+	f, err := m.streamFeed(t.Context(), true)
+	if err != nil || len(f.Errors) != 0 || f.Streams[0].ID != streamC || f.Streams[0].Rows != 2 || f.Rows[0].Stream != streamC {
+		t.Fatalf("%+v %v", f, err)
+	}
+	d, err := m.streamDetail(t.Context(), "CW-20990101-0009", true)
+	if err != nil || d.Stream.ID != streamC || len(d.Rows) != 2 || d.Rows[0].State != "decision needed" || d.Rows[1].State != "" {
+		t.Fatalf("%+v %v", d, err)
+	}
+}
+
+// A comment the activity answer already holds is not shown twice when its task is also tied by hand.
+func TestStreamsLinkedTaskCommentIsNotDoubled(t *testing.T) {
+	m, f := startStreams(t)
+	raw := []byte(`{"items":[{"at":"` + time.Now().Add(-90*time.Minute).UTC().Format(time.RFC3339) + `","source":"torque.comment","kind":"comment","summary":"Just talking","actor":"reviewer","task":"CW-20990101-0001"}],
+		"total":1,"returned":1,"sources":{"torque.comment":{"ok":true,"count":1}}}`)
+	f.recorded.Store(&raw)
+	d, err := m.streamDetail(t.Context(), streamA, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, r := range d.Rows {
+		if r.Summary == "Just talking" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the same comment shows %d times: %+v", n, d.Rows)
 	}
 }
 
@@ -280,6 +331,11 @@ func TestStreamsFromARecordedActivityAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.recorded.Store(&raw)
+	// No tracker, so no coordination task is read by hand: the rows are the verb's alone.
+	if err := m.h.Config().Set(t.Context(), "tracker_urls", ""); err != nil {
+		t.Fatal(err)
+	}
+	m.streams.trackAt = time.Time{}
 	feed, err := m.streamFeed(t.Context(), true)
 	if err != nil || len(feed.Errors) != 0 {
 		t.Fatalf("%+v %v", feed.Errors, err)

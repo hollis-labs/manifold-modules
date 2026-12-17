@@ -32,6 +32,7 @@ const (
 	streamListFresh  = time.Minute // the Registry's list of workstreams
 	streamListPages  = 20
 	streamPage       = 100 // the most activity items asked for one workstream in the list
+	streamComments   = 40  // newest comments read for a task tied to a workstream by Settings
 	streamAtOnce     = 6   // lookups in flight
 	streamBody       = 6000
 	streamRows       = 400
@@ -44,6 +45,8 @@ var (
 	ulidRe   = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 	streamRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
 	taskIDRe = regexp.MustCompile(`^CW-\d{8}-\d{4,}$`)
+	// postTagRe is the tag agents open a post on a coordination task with.
+	postTagRe = regexp.MustCompile(`^[\s*#_]*(STARTED|STOPPED|MILESTONE|BLOCKED|DECISION NEEDED|DECISION|STAFFING REQUEST)(?:[^\w-]|$)`)
 )
 
 // StreamRow is one thing that happened.
@@ -471,6 +474,24 @@ func (m *mod) streamFeed(ctx context.Context, force bool) (StreamFeed, error) {
 		feed.Truncated = feed.Truncated || got.Truncated
 		rows = append(rows, activityRows(got, id)...)
 	})
+	// Tasks tied to a workstream by Settings (stream_tasks) or by its tracker, until Torque links them.
+	linked := m.linkedTasks()
+	for _, r := range list {
+		id := bareStream(r.ID)
+		on := slices.Clone(linked[id])
+		if t := trackerOf(trackers, id, r.Name); t != nil && taskIDRe.MatchString(t.Coordination) && !slices.Contains(on, t.Coordination) {
+			on = append(on, t.Coordination)
+		}
+		if len(on) > 0 {
+			var mine []StreamRow
+			for _, x := range rows {
+				if x.Stream == id {
+					mine = append(mine, x)
+				}
+			}
+			rows = append(rows, threadRows(ctx, reader{link: m.tether}, on, mine, id, func(what string, err error) { fail(what + ": " + err.Error()) }, &feed.Truncated, &mu)...)
+		}
+	}
 	sortRows(rows)
 	of := map[string][]StreamRow{}
 	for _, r := range rows {
@@ -558,6 +579,12 @@ func (m *mod) streamDetail(ctx context.Context, id string, force bool) (StreamDe
 		}
 	}
 	asked := id
+	linked := m.linkedTasks()
+	for stream, tasks := range linked {
+		if slices.Contains(tasks, id) {
+			id = stream // asked for by its task
+		}
+	}
 	names, err := m.streamNames(ctx, s, []string{id})
 	if err != nil {
 		fail("Registry", err)
@@ -580,6 +607,15 @@ func (m *mod) streamDetail(ctx context.Context, id string, force bool) (StreamDe
 			}
 			d.Truncated = got.Truncated
 			rows = activityRows(got, id)
+		}
+	}
+	{
+		on := slices.Clone(linked[id])
+		if d.Tracker != nil && taskIDRe.MatchString(d.Tracker.Coordination) && !slices.Contains(on, d.Tracker.Coordination) {
+			on = append(on, d.Tracker.Coordination)
+		}
+		if len(on) > 0 {
+			rows = append(rows, threadRows(ctx, reader{link: m.tether}, on, rows, id, fail, &d.Truncated, &mu)...)
 		}
 	}
 	if n.found {
@@ -615,6 +651,80 @@ func (m *mod) streamDetail(ctx context.Context, id string, force bool) (StreamDe
 	c.details[asked], c.details[id] = d, d
 	c.detailMu.Unlock()
 	return d, nil
+}
+
+// linkedTasks are the tasks Settings ties to a workstream, by its id, for work whose agents post
+// on a task that is not yet linked to the workstream in Torque (task metadata.workstream_id). It is
+// a stopgap: once Torque links the task, the Ops service's activity already carries its comments and
+// the same comment is shown once. The tracker's coordination task counts as one.
+func (m *mod) linkedTasks() map[string][]string {
+	out := map[string][]string{}
+	for _, pair := range strings.Fields(strings.ReplaceAll(m.h.Config().String("stream_tasks"), ",", " ")) {
+		id, task, _ := strings.Cut(pair, "=")
+		if id = bareStream(id); id != "" && taskIDRe.MatchString(task) {
+			out[id] = append(out[id], task)
+		}
+	}
+	return out
+}
+
+// threadRows reads the comments of the tasks tied to a workstream by hand (the stopgap above) and
+// returns those the activity answer does not already hold: the same task and time is one row.
+func threadRows(ctx context.Context, r reader, tasks []string, have []StreamRow, stream string, fail func(string, error), more *bool, mu *sync.Mutex) []StreamRow {
+	seen := map[string]bool{}
+	for _, h := range have {
+		if h.Source == "comment" {
+			seen[h.Task+"|"+h.At] = true
+		}
+	}
+	var out []StreamRow
+	each(tasks, func(task string) {
+		got, m, err := r.allComments(ctx, task)
+		if err != nil {
+			fail(task+" comments", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		*more = *more || m
+		for _, c := range got {
+			if !seen[c.Task+"|"+c.At] {
+				c.Stream = stream
+				out = append(out, c)
+			}
+		}
+	})
+	return out
+}
+
+// allComments is a task's newest comments, whatever they say.
+func (r reader) allComments(ctx context.Context, task string) (rows []StreamRow, more bool, err error) {
+	raw, err := r.call(ctx, "torque_comment_list", map[string]any{"entity_type": "task", "entity_id": task, "limit": streamComments, "sort_dir": "desc"})
+	if err != nil {
+		return nil, false, err
+	}
+	var out struct {
+		Data struct {
+			Items []struct {
+				CreatedAt string `json:"created_at"`
+				Content   string `json:"content"`
+				Author    string `json:"author"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(raw, &out) != nil {
+		return nil, false, errors.New("torque answered, but not with comments")
+	}
+	for _, c := range out.Data.Items {
+		row := StreamRow{At: c.CreatedAt, Source: "comment", Actor: c.Author, Task: task}
+		if tag := postTagRe.FindStringSubmatch(c.Content); tag != nil {
+			row.State = strings.ToLower(tag[1])
+		} else if w := statusWord.FindStringSubmatch(c.Content); w != nil && statusLine.MatchString(c.Content) {
+			row.State = strings.ToLower(w[1])
+		}
+		row.setText("", c.Content)
+		rows = append(rows, row)
+	}
+	return rows, len(out.Data.Items) >= streamComments, nil
 }
 
 func (m *mod) apiStreams(w http.ResponseWriter, r *http.Request) {
