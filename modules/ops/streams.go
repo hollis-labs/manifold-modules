@@ -519,7 +519,7 @@ func (m *mod) streamDetail(ctx context.Context, id string, force bool) (StreamDe
 
 	var taskIDs []string
 	addTask := func(t string) {
-		if t != "" && !slices.Contains(taskIDs, t) {
+		if taskIDRe.MatchString(t) && !slices.Contains(taskIDs, t) { // writers also put their own labels here
 			taskIDs = append(taskIDs, t)
 		}
 	}
