@@ -630,13 +630,7 @@ function ChatView({ win, desk, api }: ViewProps) {
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {waitingCount > 0 && (
-            <Button
-              variant="ghost"
-              size="xs"
-              className="h-auto px-0"
-              title="Open the approvals queue"
-              onClick={() => openApprovalsQueue()}
-            >
+            <Button variant="ghost" size="xs" title="Open the approvals queue" onClick={() => openApprovalsQueue()}>
               <Badge size="xs" tone="attention" dot>
                 {waitingCount} need you
               </Badge>
@@ -1246,7 +1240,6 @@ function SessionPane({
                   variant="ghost"
                   size="xs"
                   data-slot="roster-attention-count"
-                  className="type-identifier type-label h-auto px-0 text-attention tabular-nums"
                   title={`${attentionCount} need you: open the approvals queue`}
                   onClick={() => openApprovalsQueue()}
                 >
