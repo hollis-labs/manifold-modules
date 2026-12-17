@@ -298,6 +298,7 @@ short-lived Warden token for that audience, and never calls Tether:
 | `ops.tesseract_url` | status namespaces | `tesseract`, read |
 | `ops.ops_service_url` | items (`item_list`, `item_get`) | `ops`, `ops.read` |
 | `ops.registry_url` | workstreams, and the sessions registered on them | `registry`, `registry.read` |
+| `ops.stream_tasks` | Torque tasks whose posts belong to a workstream, as `<workstream id>=<task id>`, for the **Activity** window | |
 | `ops.tracker_urls` | the `tracker.json` of each workstream that has one, for the **Activity** window | none: read without a token |
 | `ops.status_namespaces` | which status namespaces Activity shows across the fleet; the **Activity** window marks them as the shared channel | |
 
@@ -323,6 +324,8 @@ from the board: its workstreams are Registry records, not `ops/v1` or `ops/v2` i
   tasks (all of them, not only `STATUS` lines), and the sessions registered on it (`correlation/1`). `ops_streams`
   and the route open any workstream by id or name, in flight or not.
 - **Trackers** are `tracker/1` documents read from the addresses in `ops.tracker_urls`, matched by their `workstream_id`.
+- Agents that still post on a Torque task instead of under the workstream: tie the two in `ops.stream_tasks`, and the
+  task's comments show as the workstream's, here and on the first page. So do those of a tracker's coordination task.
 - Writers give the workstream as a bare ULID, as `workstream:<ULID>`, as its name, or as the task its tracker is
   coordinated on. A name counts only when exactly one active workstream has it.
 - Reads are kept 20 seconds (the Registry's list a minute); an open window reads again every 30. A service that

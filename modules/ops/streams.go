@@ -45,6 +45,8 @@ var (
 	ulidRe   = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 	streamRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
 	taskIDRe = regexp.MustCompile(`^CW-\d{8}-\d{4,}$`)
+	// postTagRe is the tag agents open a post on a coordination task with.
+	postTagRe = regexp.MustCompile(`^[\s*#_]*(STARTED|STOPPED|MILESTONE|BLOCKED|DECISION NEEDED|DECISION|STAFFING REQUEST)(?:[^\w-]|$)`)
 )
 
 // StreamRow is one thing that happened.
@@ -474,6 +476,19 @@ func (m *mod) streamNames(ctx context.Context, s *services, ids []string) (map[s
 	return out, failed
 }
 
+// linkedTasks are the tasks Settings ties to a workstream, by its id, for work whose agents post
+// on a task and not yet under the workstream.
+func (m *mod) linkedTasks() map[string][]string {
+	out := map[string][]string{}
+	for _, pair := range strings.Fields(strings.ReplaceAll(m.h.Config().String("stream_tasks"), ",", " ")) {
+		id, task, _ := strings.Cut(pair, "=")
+		if id = bareStream(id); id != "" && taskIDRe.MatchString(task) {
+			out[id] = append(out[id], task)
+		}
+	}
+	return out
+}
+
 func (m *mod) sharedChannels() []string {
 	return strings.Fields(strings.ReplaceAll(m.h.Config().String("status_namespaces"), ",", " "))
 }
@@ -517,6 +532,8 @@ func (m *mod) streamFeed(ctx context.Context, force bool) (StreamFeed, error) {
 		named[r.Name]++
 	}
 	label := map[string]string{}
+	linked := m.linkedTasks()
+	var threads []string // the tasks workstreams are coordinated on
 	ask := make([][]string, 0, len(list)/streamBatch+1)
 	for i, r := range list {
 		id := bareStream(r.ID)
@@ -524,9 +541,11 @@ func (m *mod) streamFeed(ctx context.Context, force bool) (StreamFeed, error) {
 		if named[r.Name] == 1 {
 			says = append(says, r.Name)
 		}
-		if t := trackerOf(trackers, id, r.Name); t != nil && t.Coordination != "" {
-			says = append(says, t.Coordination)
+		on := slices.Clone(linked[id])
+		if t := trackerOf(trackers, id, r.Name); t != nil && taskIDRe.MatchString(t.Coordination) && !slices.Contains(on, t.Coordination) {
+			on = append(on, t.Coordination)
 		}
+		says, threads = append(says, on...), append(threads, on...)
 		for _, l := range says {
 			label[bareStream(l)] = id
 		}
@@ -545,6 +564,20 @@ func (m *mod) streamFeed(ctx context.Context, force bool) (StreamFeed, error) {
 		defer mu.Unlock()
 		feed.Truncated = feed.Truncated || more
 		rows = append(rows, got...)
+	})
+	link := reader{link: m.tether}
+	each(threads, func(task string) {
+		got, more, err := link.allComments(ctx, task)
+		if err != nil {
+			fail(task + " comments: " + err.Error())
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		feed.Truncated = feed.Truncated || more
+		for _, r := range got {
+			r.Stream = task
+			rows = append(rows, r)
+		}
 	})
 	sortRows(rows)
 	of := map[string][]StreamRow{}
@@ -635,6 +668,12 @@ func (m *mod) streamDetail(ctx context.Context, id string, force bool) (StreamDe
 		}
 	}
 	asked := id
+	linked := m.linkedTasks()
+	for stream, tasks := range linked {
+		if slices.Contains(tasks, id) {
+			id = stream // asked for by its task
+		}
+	}
 	names, err := m.streamNames(ctx, s, []string{id})
 	if err != nil {
 		fail("Registry", err)
@@ -659,6 +698,7 @@ func (m *mod) streamDetail(ctx context.Context, id string, force bool) (StreamDe
 	if d.Tracker != nil && d.Tracker.Coordination != "" {
 		ids = append(ids, d.Tracker.Coordination)
 	}
+	ids = append(ids, linked[id]...)
 	rows, more, err := s.statusLog(ctx, ids, m.sharedChannels())
 	d.Truncated = more
 	if err != nil {
@@ -675,6 +715,9 @@ func (m *mod) streamDetail(ctx context.Context, id string, force bool) (StreamDe
 		}
 	}
 	addTask(n.name)
+	for _, t := range linked[id] {
+		addTask(t)
+	}
 	if d.Tracker != nil {
 		addTask(d.Tracker.Coordination)
 	}
@@ -756,7 +799,9 @@ func (r reader) allComments(ctx context.Context, task string) (rows []StreamRow,
 	}
 	for _, c := range out.Data.Items {
 		row := StreamRow{At: c.CreatedAt, Source: "comment", Actor: c.Author, Task: task}
-		if w := statusWord.FindStringSubmatch(c.Content); w != nil && statusLine.MatchString(c.Content) {
+		if tag := postTagRe.FindStringSubmatch(c.Content); tag != nil {
+			row.State = strings.ToLower(tag[1])
+		} else if w := statusWord.FindStringSubmatch(c.Content); w != nil && statusLine.MatchString(c.Content) {
 			row.State = strings.ToLower(w[1])
 		}
 		row.setText("", c.Content)

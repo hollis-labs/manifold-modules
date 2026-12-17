@@ -47,7 +47,7 @@ const progressText = (p?: Stream["progress"]) =>
 
 function stateTone(state?: string): "destructive" | "default" | "secondary" {
   const s = (state ?? "").toLowerCase()
-  if (["blocked", "failed", "error"].includes(s)) return "destructive"
+  if (["blocked", "failed", "error", "decision needed", "staffing request"].includes(s)) return "destructive"
   if (["active", "doing", "started", "in_progress", "in_review"].includes(s)) return "default"
   return "secondary"
 }
