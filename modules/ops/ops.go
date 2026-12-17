@@ -84,6 +84,9 @@ type mod struct {
 	activityMu      sync.Mutex
 	activityPending []string
 	activityNext    time.Time
+	recentRows      recentCache
+	svcMu           sync.Mutex
+	svc             *services
 }
 
 func (m *mod) Manifest() module.Manifest {
@@ -124,6 +127,12 @@ func (m *mod) Manifest() module.Manifest {
 		},
 		Settings: []module.Setting{
 			{Key: "sender_address", Title: "Tether sender address", About: "Surface’s Tether identity for owner requests to orchestration.", Type: module.SettingString, Default: ""},
+			{Key: "warden_url", Title: "Warden URL", About: "Reach Torque, Tesseract and the ops service directly with this app's own Warden identity, instead of through Tether. Operations is then read-only.", Type: module.SettingString, Default: ""},
+			{Key: "warden_credential_file", Title: "Warden credential file", About: "With the Warden URL: this app's parent credential (mode 0600). It is rewritten each time a token is issued.", Type: module.SettingString, Default: ""},
+			{Key: "torque_url", Title: "Torque URL", About: "With Warden: Torque's base URL.", Type: module.SettingString, Default: ""},
+			{Key: "tesseract_url", Title: "Tesseract URL", About: "With Warden: Tesseract's base URL.", Type: module.SettingString, Default: ""},
+			{Key: "ops_service_url", Title: "Ops service URL", About: "With Warden: the ops service's MCP endpoint, where the items are read.", Type: module.SettingString, Default: ""},
+			{Key: "status_namespaces", Title: "Status namespaces", About: "With Warden: Tesseract status namespaces shown in Activity across the fleet, separated by spaces.", Type: module.SettingString, Default: ""},
 			{Key: "tether_command", Title: "Tether command", About: "A command that speaks MCP over stdio to Tether: Caster, Torque and Tesseract are reached through it.", Type: module.SettingString, Default: ""},
 			{Key: "tether_url", Title: "Tether MCP URL", About: "Instead of a command: Tether's MCP endpoint over HTTP.", Type: module.SettingString, Default: ""},
 			{Key: "tether_token_file", Title: "Tether token file", About: "With the URL: a file holding the bearer token.", Type: module.SettingString, Default: ""},
@@ -192,10 +201,28 @@ func (m *mod) kickRoll() {
 
 var errNotConfigured = ErrNoCaster
 
+// shared is the direct link to the shared services, nil when the settings do not ask for it. It
+// is kept while the settings stay the same, so its tokens are used again.
+func (m *mod) shared() *services {
+	cfg := servicesSettings(m.h.Config())
+	if !cfg.enabled() {
+		return nil
+	}
+	m.svcMu.Lock()
+	defer m.svcMu.Unlock()
+	if m.svc == nil || m.svc.cfg != cfg {
+		m.svc = newServices(cfg)
+	}
+	return m.svc
+}
+
 // tether is the configured link, read from the settings at each call.
 func (m *mod) tether() (tetherlink.Caller, error) {
 	if m.caller != nil {
 		return m.caller, nil
+	}
+	if s := m.shared(); s != nil {
+		return s, nil
 	}
 	cfg := m.h.Config()
 	c := tetherlink.New("ops", tetherlink.Config{URL: cfg.String("tether_url"), TokenFile: cfg.String("tether_token_file"), Command: cfg.String("tether_command")}, allowed)

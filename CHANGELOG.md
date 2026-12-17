@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Operations over the shared services.** With `ops.warden_url` and `ops.warden_credential_file`, Operations reads Torque, Tesseract and the ops service directly with the app's own Warden identity, read-only, without Tether. Activity then also shows recent fleet-wide tasks and status entries that no workstream holds. Apps that use the Tether settings are unchanged.
+- Operations reads `ops/v2` items as workstreams.
+
 ## [0.5.1] - 2026-12-15
 
 - Move the collection to Surface `v0.34.1` (SSH connection multiplexing and single-call remote `ReadDir` in core Places).

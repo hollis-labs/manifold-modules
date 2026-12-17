@@ -14,6 +14,10 @@ import (
 // Contract is the value of a workstream's `ops:` key.
 const Contract = "v1"
 
+// contractV2 is the ops service's contract. Its documents carry every v1 field Ops reads, and
+// more that Ops keeps as they are.
+const contractV2 = "v2"
+
 // The owner's six lifecycle stages, plus the separate discarded state.
 const (
 	StagePlanned  = "planned"
@@ -168,8 +172,8 @@ func parseWorkstream(id, content string, rev int) Workstream {
 }
 
 func fillFrom(w *Workstream, d *Doc) {
-	if v := d.Str("ops"); v != Contract {
-		w.Problem = fmt.Sprintf("not an ops/v1 document (ops: %q)", v)
+	if v := d.Str("ops"); v != Contract && v != contractV2 {
+		w.Problem = fmt.Sprintf("not an ops document (ops: %q)", v)
 	}
 	w.SettledAt, w.SettledBy = d.Str("settled_at"), d.Str("settled_by")
 	_ = d.Decode("orchestration_request", &w.OrchestrationRequest)

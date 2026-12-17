@@ -582,6 +582,7 @@ func (r reader) comments(ctx context.Context, task, ws string) ([]Entry, error) 
 				CreatedAt string `json:"created_at"`
 				Excerpt   string `json:"excerpt"`
 				Body      string `json:"body"`
+				Content   string `json:"content"`
 				Author    string `json:"author"`
 			} `json:"items"`
 		} `json:"data"`
@@ -593,7 +594,7 @@ func (r reader) comments(ctx context.Context, task, ws string) ([]Entry, error) 
 	for _, c := range out.Data.Items {
 		text := c.Excerpt
 		if text == "" {
-			text = c.Body
+			text = firstNonEmpty(c.Body, c.Content)
 		}
 		if !statusLine.MatchString(text) {
 			continue

@@ -283,7 +283,29 @@ The `ops` slot (views `ops`, `ops.workstream`, `ops.seed`) gives lane counts, th
 flight with held reasons, task counts and the age of its last activity, and the workstream in front, all from
 the working copy, plus a one-line latest activity across workstreams. Cite: `ops:<id>` is `ops.workstream`, resolved from the copy only; opening it runs `ops.open`.
 
-Settings: `ops.tether_command`, or `ops.tether_url` with `ops.tether_token_file`.
+Settings: `ops.tether_command`, or `ops.tether_url` with `ops.tether_token_file`. To use the shared services
+instead, see below.
+
+### Shared services instead of Tether
+
+With `ops.warden_url` and `ops.warden_credential_file` set, Operations reads each service directly with a
+short-lived Warden token for that audience, and never calls Tether:
+
+| Setting | Read from it | Audience and scope |
+|---|---|---|
+| `ops.torque_url` | tasks, epics, plans, comments | `torque`, read |
+| `ops.tesseract_url` | status namespaces | `tesseract`, read |
+| `ops.ops_service_url` | items (`item_list`, `item_get`) | `ops`, `ops.read` |
+| `ops.status_namespaces` | which status namespaces Activity shows across the fleet | |
+
+- The credential is the app's own parent credential. It rotates on every mint under a lock that other Warden
+  clients of the same file share. Never point it at the embedded agent's credential.
+- **Read-only.** Creating, moving and editing are refused; change items through the ops service.
+- Activity also shows the 50 tasks Torque changed last and the configured status namespaces, whether or not a
+  workstream holds them. A workstream or stage filter leaves those rows out.
+- Not available this way yet: live agents, machines, usage, revision history, the stored queue order, and the
+  shared event bus.
+- `ops/v2` documents are read as workstreams. Fields only v2 has are not shown.
 
 ## Not yet
 

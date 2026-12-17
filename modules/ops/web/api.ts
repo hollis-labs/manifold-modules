@@ -88,6 +88,7 @@ export interface Entry {
   summary: string
   subject_urn?: string
   task?: string
+  /** Empty for fleet-wide activity that no workstream on the board holds. */
   workstream: string
   verified: boolean
 }
