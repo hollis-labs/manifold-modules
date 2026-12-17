@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog"
 import { Markdown } from "@/components/ui/markdown"
 import { RiskBadge } from "@/components/ui/risk-badge"
+import { OPEN_APPROVALS_EVENT, queueRows } from "./approvals-model"
 import { setForwardSeats } from "./forward"
 import { useRosterPreferences } from "./preferences"
 import { answerApprovals, approvalKey, approvalTitle, pendingApprovals, type SeatApproval } from "./request-model"
@@ -135,6 +136,8 @@ export function ApprovalsOverlay({
   const [seatItems, setSeatItems] = useState<SeatApproval[]>([])
   const [cards, setCards] = useState<ServerCard[]>([])
   const [open, setOpen] = useState(false)
+  // The owner asked for the queue (the "need you" count): list every waiting approval, in front or not.
+  const [asked, setAsked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   // Dismissed rows stay hidden across reloads (this browser), until answered elsewhere.
@@ -218,10 +221,10 @@ export function ApprovalsOverlay({
     front?.module === "chat" ? String((front.args as { session?: string } | undefined)?.session ?? "") : ""
   const items = useMemo(
     () =>
-      [...seatItems.filter((a) => a.session !== inFront).map(fromSeat), ...cards.map(fromCard)].filter(
+      [...queueRows(seatItems, inFront, asked).map(fromSeat), ...cards.map(fromCard)].filter(
         (i) => settlement?.ready !== false && !dismissed.has(i.key) && !settlement?.subjects.has(i.key),
       ),
-    [seatItems, cards, dismissed, inFront, settlement?.subjects, settlement?.ready],
+    [seatItems, cards, dismissed, inFront, asked, settlement?.subjects, settlement?.ready],
   )
   // What the chat in front shows inline counts as seen: leaving that chat does not open the
   // queue over the next window; the button says it is waiting.
@@ -235,6 +238,7 @@ export function ApprovalsOverlay({
     for (const i of items) seen.current.add(i.key)
     if (items.length === 0) {
       setOpen(false)
+      setAsked(false)
       return
     }
     // Not over what the owner is typing: then the button below asks instead.
@@ -273,6 +277,16 @@ export function ApprovalsOverlay({
     }
   }
 
+  useEffect(() => {
+    const onAsk = () => {
+      setAsked(true)
+      setOpen(true)
+      void loadSeats()
+    }
+    window.addEventListener(OPEN_APPROVALS_EVENT, onAsk)
+    return () => window.removeEventListener(OPEN_APPROVALS_EVENT, onAsk)
+  }, [loadSeats])
+
   const snooze = () => {
     snoozedUntil.current = Date.now() + Math.max(1, snoozeMin) * 60_000
     setOpen(false)
@@ -305,7 +319,13 @@ export function ApprovalsOverlay({
           </Button>
         </div>
       )}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(v) => {
+          setOpen(v)
+          if (!v) setAsked(false)
+        }}
+      >
         <DialogContent width="lg">
           <DialogHeader>
             <DialogTitle>Approvals ({items.length})</DialogTitle>

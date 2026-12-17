@@ -96,6 +96,7 @@ import { ViewHeader } from "@/components/ui/view-header"
 import { OverlayRegion } from "@/components/ui/window-scope"
 import { ActivityLine, ActivityOverlay, type ContextChip, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
+import { openApprovalsQueue } from "./approvals-model"
 import { TaskThread } from "./exo"
 import { setForwardSeats } from "./forward"
 import { useMachines } from "./machines"
@@ -629,9 +630,17 @@ function ChatView({ win, desk, api }: ViewProps) {
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {waitingCount > 0 && (
-            <Badge size="xs" tone="attention" dot>
-              {waitingCount} need you
-            </Badge>
+            <Button
+              variant="ghost"
+              size="xs"
+              className="h-auto px-0"
+              title="Open the approvals queue"
+              onClick={() => openApprovalsQueue()}
+            >
+              <Badge size="xs" tone="attention" dot>
+                {waitingCount} need you
+              </Badge>
+            </Button>
           )}
           <IconButton
             type="button"
@@ -1233,14 +1242,17 @@ function SessionPane({
             <div className="flex items-center gap-0.5">
               <SidebarToggle />
               {showAttentionCount && attentionCount > 0 && (
-                <span
+                <Button
+                  variant="ghost"
+                  size="xs"
                   data-slot="roster-attention-count"
-                  className="type-identifier type-label text-attention tabular-nums"
-                  title={`${attentionCount} need you`}
+                  className="type-identifier type-label h-auto px-0 text-attention tabular-nums"
+                  title={`${attentionCount} need you: open the approvals queue`}
+                  onClick={() => openApprovalsQueue()}
                 >
                   {attentionCount}
                   <span className="sr-only"> need you</span>
-                </span>
+                </Button>
               )}
             </div>
           }
