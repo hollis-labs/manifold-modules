@@ -16,10 +16,11 @@ import (
 	"time"
 )
 
-// The workstreams in flight: each one's tracker, status entries, task comments and sessions,
-// joined on the Registry workstream id. It is a read-time join with no store of its own and knows
-// nothing of the board's items (those are the ops/v1 and v2 documents). It is interim: the shared
-// event bus and the ops service's own roll-up replace the reads here.
+// The workstreams in flight: each one's tracker, its activity and its sessions, keyed on the
+// Registry workstream id. The activity is the Ops service's own roll-up (its `activity` verb:
+// status events, the comments of the tasks linked to the workstream, and launch records), read
+// by id: this view no longer reads Tesseract or Torque or matches names (S23c). It has no store
+// of its own and knows nothing of the board's items (those are the ops/v1 and v2 documents).
 //
 // The Registry holds a workstream for every Torque task, named by its id, and nothing closes
 // finished ones, so "active" there does not mean in flight. Here it means: a name of its own, and
@@ -30,15 +31,13 @@ const (
 	streamLive       = 7 * 24 * time.Hour
 	streamListFresh  = time.Minute // the Registry's list of workstreams
 	streamListPages  = 20
-	streamBatch      = 20  // workstreams asked about in one status read
-	streamPages      = 3   // pages of the status log read for the combined feed and for one workstream
-	streamPage       = 100 // Tesseract's most entries a page with their bodies
+	streamPage       = 100 // the most activity items asked for one workstream in the list
 	streamAtOnce     = 6   // lookups in flight
-	streamTasks      = 25  // tasks read for one workstream
-	streamComments   = 40  // newest comments read for each of its tasks
 	streamBody       = 6000
 	streamRows       = 400
 	streamNameMisses = 5 * time.Minute
+	// streamActivityMax is how many workstreams one feed asks the Ops service about.
+	streamActivityMax = 80
 )
 
 var (
@@ -337,63 +336,6 @@ func trackerOf(all []StreamTracker, id, name string) *StreamTracker {
 	return nil
 }
 
-// statusLog reads the status channels of every project, newest first; with ids, only entries
-// that name one of them.
-func (s *services) statusLog(ctx context.Context, ids []string, shared []string) (rows []StreamRow, more bool, err error) {
-	q := url.Values{"namespace": {"project/"}, "stream": {"status"}, "payload_mode": {"full"}, "limit": {fmt.Sprint(streamPage)}}
-	if len(ids) > 0 {
-		q["workstream_id"] = ids
-	}
-	for range streamPages {
-		raw, err := s.send(ctx, "tesseract", http.MethodGet, s.cfg.TesseractURL, "/v1/event/log?"+q.Encode(), nil)
-		if err != nil {
-			return rows, true, err // what was read so far still shows
-		}
-		var page struct {
-			Entries []struct {
-				CreatedAt    string         `json:"created_at"`
-				Namespace    string         `json:"namespace"`
-				WorkstreamID string         `json:"workstream_id"`
-				SessionID    string         `json:"session_id"`
-				State        map[string]any `json:"consumer_state"`
-				Author       struct {
-					AgentID string `json:"agent_id"`
-				} `json:"author"`
-				Payload struct {
-					Summary string         `json:"summary"`
-					Body    string         `json:"body"`
-					Data    map[string]any `json:"data"`
-				} `json:"payload"`
-			} `json:"entries"`
-			Manifest struct {
-				HasMore    bool   `json:"has_more"`
-				NextCursor string `json:"next_cursor"`
-			} `json:"manifest"`
-		}
-		if json.Unmarshal(raw, &page) != nil {
-			return rows, true, errors.New("tesseract answered, but not with entries")
-		}
-		for _, e := range page.Entries {
-			str := func(m map[string]any, k string) string { v, _ := m[k].(string); return v }
-			r := StreamRow{At: e.CreatedAt, Source: "status", State: str(e.State, "state"), Session: e.SessionID,
-				Task:   firstNonEmpty(str(e.State, "task"), str(e.State, "task_id"), str(e.Payload.Data, "task_id")),
-				Actor:  firstNonEmpty(str(e.State, "subject_urn"), e.Author.AgentID),
-				Stream: bareStream(e.WorkstreamID), Correlation: str(e.Payload.Data, "correlation_id"),
-				Channel: e.Namespace, Shared: slices.Contains(shared, e.Namespace)}
-			if strings.HasPrefix(r.Actor, "msg://task/") {
-				r.Actor = e.Author.AgentID // the subject is the task, not who acted
-			}
-			r.setText(e.Payload.Summary, e.Payload.Body)
-			rows = append(rows, r)
-		}
-		if more = page.Manifest.HasMore && page.Manifest.NextCursor != ""; !more {
-			return rows, false, nil
-		}
-		q.Set("cursor", page.Manifest.NextCursor)
-	}
-	return rows, true, nil
-}
-
 // setText keeps a one-line summary, and the body only when it says more.
 func (r *StreamRow) setText(summary, body string) {
 	body = strings.TrimSpace(body)
@@ -474,10 +416,6 @@ func (m *mod) streamNames(ctx context.Context, s *services, ids []string) (map[s
 	return out, failed
 }
 
-func (m *mod) sharedChannels() []string {
-	return strings.Fields(strings.ReplaceAll(m.h.Config().String("status_namespaces"), ",", " "))
-}
-
 // streamFeed is the workstreams in flight and their status entries together, at most streamsFresh old.
 func (m *mod) streamFeed(ctx context.Context, force bool) (StreamFeed, error) {
 	s := m.shared()
@@ -510,49 +448,34 @@ func (m *mod) streamFeed(ctx context.Context, force bool) (StreamFeed, error) {
 		fail(e)
 	}
 
-	// Writers give the id with or without its kind, the name, or the task the work is
-	// coordinated on. A name two workstreams share is not guessed at.
-	named := map[string]int{}
-	for _, r := range list {
-		named[r.Name]++
-	}
-	label := map[string]string{}
-	ask := make([][]string, 0, len(list)/streamBatch+1)
-	for i, r := range list {
-		id := bareStream(r.ID)
-		says := []string{id, r.ID}
-		if named[r.Name] == 1 {
-			says = append(says, r.Name)
-		}
-		if t := trackerOf(trackers, id, r.Name); t != nil && t.Coordination != "" {
-			says = append(says, t.Coordination)
-		}
-		for _, l := range says {
-			label[bareStream(l)] = id
-		}
-		if i%streamBatch == 0 {
-			ask = append(ask, nil)
-		}
-		ask[len(ask)-1] = append(ask[len(ask)-1], says...)
+	// One channel by workstream: the Ops service's activity verb, asked by the Registry id. The
+	// ids, names and coordination tasks writers use are the service's to resolve, not this view's.
+	cands := list
+	if len(cands) > streamActivityMax {
+		cands, feed.Truncated = cands[:streamActivityMax], true
+		fail(fmt.Sprintf("Activity: only %d of %d workstreams were asked about", streamActivityMax, len(list)))
 	}
 	var rows []StreamRow
-	each(ask, func(ids []string) {
-		got, more, err := s.statusLog(ctx, ids, m.sharedChannels())
+	each(cands, func(r registryRecord) {
+		id := bareStream(r.ID)
+		got, err := s.activity(ctx, id, time.Now().Add(-streamLive), streamPage)
 		if err != nil {
-			fail("Status channels: " + err.Error())
+			fail("Activity (" + firstNonEmpty(r.Name, id) + "): " + err.Error())
+			return
+		}
+		for _, p := range got.problems() {
+			fail("Activity (" + firstNonEmpty(r.Name, id) + ") " + p)
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		feed.Truncated = feed.Truncated || more
-		rows = append(rows, got...)
+		feed.Truncated = feed.Truncated || got.Truncated
+		rows = append(rows, activityRows(got, id)...)
 	})
 	sortRows(rows)
 	of := map[string][]StreamRow{}
 	for _, r := range rows {
-		if r.Stream = label[r.Stream]; r.Stream != "" {
-			r.Body = "" // the drill-in has it
-			of[r.Stream] = append(of[r.Stream], r)
-		}
+		r.Body = "" // the drill-in has it
+		of[r.Stream] = append(of[r.Stream], r)
 	}
 	for _, r := range list {
 		id := bareStream(r.ID)
@@ -642,41 +565,22 @@ func (m *mod) streamDetail(ctx context.Context, id string, force bool) (StreamDe
 	n := names[id]
 	trackers, failed := m.readTrackers(ctx, s)
 	d.Errors = append(d.Errors, failed...)
-	ids := []string{id}
 	if n.found {
 		id = n.id
-		ids = []string{id, "workstream:" + id}
-		// Writers also use the name. It counts as this workstream only when no other has it.
-		byName, err := m.streamNames(ctx, s, []string{n.name})
-		if err != nil {
-			fail("Registry", err)
-		}
-		if got := byName[n.name]; got.found && got.id == id {
-			ids = append(ids, n.name)
-		}
 		d.Tracker = trackerOf(trackers, id, n.name)
 	}
-	if d.Tracker != nil && d.Tracker.Coordination != "" {
-		ids = append(ids, d.Tracker.Coordination)
-	}
-	rows, more, err := s.statusLog(ctx, ids, m.sharedChannels())
-	d.Truncated = more
-	if err != nil {
-		fail("Status channels", err)
-	}
-	for i := range rows {
-		rows[i].Stream = id
-	}
-
-	var taskIDs []string
-	addTask := func(t string) {
-		if taskIDRe.MatchString(t) && !slices.Contains(taskIDs, t) { // writers also put their own labels here
-			taskIDs = append(taskIDs, t)
+	var rows []StreamRow
+	if ulidRe.MatchString(id) {
+		got, err := s.activity(ctx, id, time.Time{}, streamRows)
+		if err != nil {
+			fail("Activity", err)
+		} else {
+			for _, p := range got.problems() {
+				fail("Activity "+p, errors.New("the rows below may be missing some"))
+			}
+			d.Truncated = got.Truncated
+			rows = activityRows(got, id)
 		}
-	}
-	addTask(n.name)
-	if d.Tracker != nil {
-		addTask(d.Tracker.Coordination)
 	}
 	if n.found {
 		recs, more, err := s.records(ctx, "correlation", id)
@@ -691,32 +595,9 @@ func (m *mod) streamDetail(ctx context.Context, id string, force bool) (StreamDe
 			}
 			d.Sessions = append(d.Sessions, StreamSession{ID: r.ID, Session: md["session"], Run: md["run_id"], Task: md["task_id"], Actor: md["urn"],
 				Status: firstNonEmpty(r.Payload.Status, r.Lifecycle), At: r.CreatedAt})
-			addTask(md["task_id"])
-			rows = append(rows, StreamRow{At: r.CreatedAt, Source: "session", Summary: "Session registered on this workstream", Actor: md["urn"],
-				Task: md["task_id"], Session: md["session"], Correlation: r.ID, Stream: id})
 		}
 		sort.SliceStable(d.Sessions, func(i, j int) bool { return When(d.Sessions[i].At).After(When(d.Sessions[j].At)) })
 	}
-	for _, r := range rows {
-		addTask(r.Task)
-	}
-	if len(taskIDs) > streamTasks {
-		taskIDs, d.Truncated = taskIDs[:streamTasks], true
-	}
-	link := reader{link: m.tether}
-	each(taskIDs, func(t string) {
-		said, more, err := link.allComments(ctx, t)
-		if err != nil {
-			fail(t+" comments", err)
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		d.Truncated = d.Truncated || more
-		for _, r := range said {
-			r.Stream = id
-			rows = append(rows, r)
-		}
-	})
 	sortRows(rows)
 	if len(rows) == 0 && !n.found && len(d.Errors) == 0 {
 		return StreamDetail{}, ErrNotFound
@@ -734,35 +615,6 @@ func (m *mod) streamDetail(ctx context.Context, id string, force bool) (StreamDe
 	c.details[asked], c.details[id] = d, d
 	c.detailMu.Unlock()
 	return d, nil
-}
-
-// allComments is a task's newest comments, whatever they say.
-func (r reader) allComments(ctx context.Context, task string) (rows []StreamRow, more bool, err error) {
-	raw, err := r.call(ctx, "torque_comment_list", map[string]any{"entity_type": "task", "entity_id": task, "limit": streamComments, "sort_dir": "desc"})
-	if err != nil {
-		return nil, false, err
-	}
-	var out struct {
-		Data struct {
-			Items []struct {
-				CreatedAt string `json:"created_at"`
-				Content   string `json:"content"`
-				Author    string `json:"author"`
-			} `json:"items"`
-		} `json:"data"`
-	}
-	if json.Unmarshal(raw, &out) != nil {
-		return nil, false, errors.New("torque answered, but not with comments")
-	}
-	for _, c := range out.Data.Items {
-		row := StreamRow{At: c.CreatedAt, Source: "comment", Actor: c.Author, Task: task}
-		if w := statusWord.FindStringSubmatch(c.Content); w != nil && statusLine.MatchString(c.Content) {
-			row.State = strings.ToLower(w[1])
-		}
-		row.setText("", c.Content)
-		rows = append(rows, row)
-	}
-	return rows, len(out.Data.Items) >= streamComments, nil
 }
 
 func (m *mod) apiStreams(w http.ResponseWriter, r *http.Request) {
