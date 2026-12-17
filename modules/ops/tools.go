@@ -143,7 +143,7 @@ func (m *mod) tools() []module.Tool {
 				return m.toolGet(ctx, a.ID)
 			}},
 		{Name: "ops_activity", Level: module.LevelRead,
-			Description: "Activity across all workstreams when id is omitted; with id, that workstream and its children. Newest first: Torque task states and STATUS comments, status-stream entries, Ops moves, and liveness rows for open tasks assigned to an agent that is not live. since (RFC 3339), source (torque, comment, status, ops, liveness) and task narrow it; workstream and stage also filter the global feed. refresh reads another bounded batch now.",
+			Description: "Activity across all workstreams when id is omitted; with id, that workstream and its children. Newest first: Torque task states and STATUS comments, status-stream entries, Ops moves (over the shared services also recent fleet activity with no workstream), and liveness rows for open tasks assigned to an agent that is not live. since (RFC 3339), source (torque, comment, status, ops, liveness) and task narrow it; workstream and stage also filter the global feed. refresh reads another bounded batch now.",
 			Input:       schema(idProp + `,"since":{"type":"string"},"source":{"type":"string","enum":["torque","comment","status","ops","liveness"]},"task":{"type":"string"},"refresh":{"type":"boolean"},"limit":{"type":"integer","minimum":1,"maximum":300},"workstream":{"type":"string"},"stage":{"type":"string",` + stageEnum + `}`),
 			Run: func(ctx context.Context, _ module.Host, in json.RawMessage) (any, error) {
 				a, err := args[struct {

@@ -217,7 +217,7 @@ export function BoardActivity({
         {/* Episode Groups & 3-Column Itinerary Timeline */}
         <div className="flex flex-col gap-5">
           {episodes.map((ep) => {
-            const uniqueWS = new Set(ep.entries.map((e) => e.workstream)).size
+            const uniqueWS = new Set(ep.entries.map((e) => e.workstream).filter(Boolean)).size
             const newest = ep.entries[0]?.at
             const oldest = ep.entries[ep.entries.length - 1]?.at
             const windowSpan = ep.entries.length > 1 ? spanBetween(newest, oldest) : ""
@@ -227,7 +227,9 @@ export function BoardActivity({
                   badgeText={stage ? stageLabel(stage) : "Activity"}
                   badgeTone={stage === "in_flight" || stage === "complete" ? "success" : "primary"}
                   dateText={ep.day}
-                  routeText={`${uniqueWS} ${uniqueWS === 1 ? "workstream" : "workstreams"}`}
+                  routeText={
+                    uniqueWS ? `${uniqueWS} ${uniqueWS === 1 ? "workstream" : "workstreams"}` : "Across the fleet"
+                  }
                   durationText={windowSpan || undefined}
                   countText={`${ep.entries.length} ${ep.entries.length === 1 ? "event" : "events"}`}
                 />

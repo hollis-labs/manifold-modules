@@ -222,19 +222,28 @@ export function ActivityRow({
         title: `${e.task} · ${e.summary.slice(0, 72)}`,
         subtitle: e.state || SOURCE_LABEL[e.source],
       }
-    : {
-        kind: "ops.workstream",
-        id: e.workstream,
-        title: workstreamCard?.title || `ops:${e.workstream}`,
-        subtitle: e.state || SOURCE_LABEL[e.source],
-      }
+    : !e.workstream
+      ? {
+          kind: "ops.activity",
+          id: `${e.source}:${e.at}`,
+          title: e.summary.slice(0, 72),
+          subtitle: SOURCE_LABEL[e.source],
+        }
+      : {
+          kind: "ops.workstream",
+          id: e.workstream,
+          title: workstreamCard?.title || `ops:${e.workstream}`,
+          subtitle: e.state || SOURCE_LABEL[e.source],
+        }
 
   const showCalloutByDefault = e.source === "comment" || e.source === "status" || open
   const headlineTitle = e.task
     ? `${e.task} · ${vis.actionVerb}`
     : workstreamCard?.title
       ? `${workstreamCard.title}`
-      : `${vis.actionVerb} · ops:${e.workstream}`
+      : e.workstream
+        ? `${vis.actionVerb} · ops:${e.workstream}`
+        : vis.actionVerb
 
   const aspects: { label: string; value: string }[] = [{ label: "Source", value: SOURCE_LABEL[e.source] ?? e.source }]
   if (e.state) aspects.push({ label: "State", value: e.state })
@@ -242,7 +251,7 @@ export function ActivityRow({
   if (workstreamCard?.owner) aspects.push({ label: "Owner", value: workstreamCard.owner })
   if (e.source === "status") aspects.push({ label: "Trust", value: e.verified ? "verified" : "claimed" })
 
-  const noteTargetRef = e.task || `ops:${e.workstream}`
+  const noteTargetRef = e.task || (e.workstream ? `ops:${e.workstream}` : "")
 
   return (
     <div className="grid grid-cols-[4.5rem_1.75rem_1fr] items-stretch gap-x-2">
@@ -275,7 +284,7 @@ export function ActivityRow({
           <span className="font-semibold text-foreground">
             {workstreamCard?.title ?? (e.workstream ? `Workstream ${e.workstream}` : vis.actionVerb)}
           </span>
-          {e.workstream !== id && <OpsChip id={e.workstream} />}
+          {e.workstream && e.workstream !== id && <OpsChip id={e.workstream} />}
           {workstreamCard?.stage && <StageBadge stage={workstreamCard.stage} />}
           {e.source === "status" && (
             <Badge variant="outline" size="xs" title="Shown as the writer claimed it: no writer is verified yet">
@@ -401,12 +410,16 @@ export function ActivityRow({
                     </dd>
                   </>
                 )}
-                <dt className="text-muted-foreground">Workstream</dt>
-                <dd>
-                  <OpsChip id={e.workstream} />
-                </dd>
+                {e.workstream && (
+                  <>
+                    <dt className="text-muted-foreground">Workstream</dt>
+                    <dd>
+                      <OpsChip id={e.workstream} />
+                    </dd>
+                  </>
+                )}
               </dl>
-              <UnitNotesInline targetRef={noteTargetRef} compact />
+              {noteTargetRef && <UnitNotesInline targetRef={noteTargetRef} compact />}
             </div>
           )}
         </div>

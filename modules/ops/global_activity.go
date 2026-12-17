@@ -77,6 +77,10 @@ func (m *mod) globalActivity(ctx context.Context, f activityFilter, force bool) 
 	defer cancel()
 	m.activityMu.Lock()
 	refreshed := 0
+	recent, recentErrs, changed := m.recent(ctx, force)
+	if changed {
+		refreshed++
+	}
 	defer func() {
 		m.activityMu.Unlock()
 		// Every entry point (page, tool and background) updates other open views once.
@@ -107,7 +111,7 @@ func (m *mod) globalActivity(ctx context.Context, f activityFilter, force bool) 
 	}
 	budget := &activityBudget{}
 	ctx = context.WithValue(ctx, activityBudgetKey{}, budget)
-	out := globalFeed{Entries: []Entry{}, FetchedAt: now()}
+	out := globalFeed{Entries: []Entry{}, Errors: recentErrs, FetchedAt: now()}
 	if canRefresh && len(m.activityPending) > 0 {
 		m.activityNext = time.Now().Add(activityFresh)
 	}
@@ -132,6 +136,11 @@ func (m *mod) globalActivity(ctx context.Context, f activityFilter, force bool) 
 	}
 	out.Calls, out.Pending = budget.calls, len(m.activityPending)
 	out.Entries, out.Truncated = mergedActivity(b, cached, f)
+	if len(recent) > 0 {
+		var cut bool
+		out.Entries, cut = withRecent(out.Entries, recent, f)
+		out.Truncated = out.Truncated || cut
+	}
 	for _, w := range b.Workstreams {
 		if f.Workstream != "" && w.ID != f.Workstream || f.Stage != "" && w.Stage != f.Stage {
 			continue
