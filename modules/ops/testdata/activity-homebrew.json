@@ -1,0 +1,153 @@
+{
+ "selector": {
+  "workstream_id": "workstream:01AAAAAAAAAAAAAAAAAAAAAAAA"
+ },
+ "order": "oldest_first",
+ "items": [
+  {
+   "at": "2026-12-17T05:00:00Z",
+   "source": "registry.correlation",
+   "kind": "correlation_registered",
+   "summary": "correlation registered: homebrew run, worker-engineer",
+   "actor": "msg://agent/agent-system/worker-engineer",
+   "ref": "registry:correlation:01MA1AAAAAAAAAAAAAAAAAAAAA",
+   "workstream_id": "workstream:01AAAAAAAAAAAAAAAAAAAAAAAA",
+   "workstream_basis": "stamped",
+   "correlation_id": "correlation:01MA1AAAAAAAAAAAAAAAAAAAAA",
+   "correlation_basis": "record",
+   "session": "worker-engineer.mxr1aaaa",
+   "run": "launch-1a2b3c",
+   "task": "CW-20261217-0008"
+  },
+  {
+   "at": "2026-12-17T05:03:00Z",
+   "source": "torque.comment",
+   "kind": "comment",
+   "summary": "Plan: port the Homebrew module set in three slices; thread stays for discussion.",
+   "actor": "orchestrator",
+   "ref": "torque:comment:31001",
+   "workstream_id": "workstream:01AAAAAAAAAAAAAAAAAAAAAAAA",
+   "workstream_basis": "linked_task",
+   "task": "CW-20261217-0008"
+  },
+  {
+   "at": "2026-12-17T05:12:00Z",
+   "source": "tesseract.event",
+   "kind": "status",
+   "summary": "started: slice 1, manifest and module skeleton",
+   "actor": "msg://agent/agent-system/worker-engineer",
+   "ref": "tesseract:event:01MA1B",
+   "workstream_id": "workstream:01AAAAAAAAAAAAAAAAAAAAAAAA",
+   "workstream_basis": "stamped",
+   "correlation_id": "correlation:01MA1AAAAAAAAAAAAAAAAAAAAA",
+   "correlation_basis": "joined_session_run",
+   "session": "worker-engineer.mxr1aaaa",
+   "run": "launch-1a2b3c",
+   "task": "CW-20261217-0008",
+   "state": "started"
+  },
+  {
+   "at": "2026-12-17T05:25:00Z",
+   "source": "torque.comment",
+   "kind": "comment",
+   "summary": "STATUS milestone: slice 1 builds; CI green on the branch.",
+   "actor": "worker-engineer",
+   "ref": "torque:comment:31002",
+   "workstream_id": "workstream:01AAAAAAAAAAAAAAAAAAAAAAAA",
+   "workstream_basis": "linked_task",
+   "task": "CW-20261217-0008",
+   "state": "milestone"
+  },
+  {
+   "at": "2026-12-17T05:41:00Z",
+   "source": "torque.comment",
+   "kind": "comment",
+   "summary": "Reviewer question: which Homebrew module owns the resolver cache?",
+   "actor": "reviewer",
+   "ref": "torque:comment:31003",
+   "workstream_id": "workstream:01AAAAAAAAAAAAAAAAAAAAAAAA",
+   "workstream_basis": "linked_task",
+   "task": "CW-20261217-0008"
+  },
+  {
+   "at": "2026-12-17T05:58:00Z",
+   "source": "tesseract.event",
+   "kind": "status",
+   "summary": "milestone: slice 2 landed, PR open",
+   "actor": "msg://agent/agent-system/worker-engineer",
+   "ref": "tesseract:event:01MA1C",
+   "workstream_id": "workstream:01AAAAAAAAAAAAAAAAAAAAAAAA",
+   "workstream_basis": "stamped",
+   "correlation_id": "correlation:01MA1AAAAAAAAAAAAAAAAAAAAA",
+   "correlation_basis": "joined_session_run",
+   "session": "worker-engineer.mxr1aaaa",
+   "run": "launch-1a2b3c",
+   "task": "CW-20261217-0008",
+   "state": "milestone",
+   "evidence": [
+    {
+     "kind": "pr",
+     "ref": "hollis-projects/homebrew#12"
+    }
+   ]
+  },
+  {
+   "at": "2026-12-17T06:10:00Z",
+   "source": "torque.comment",
+   "kind": "comment",
+   "summary": "Merged #12. Slice 3 next.",
+   "actor": "orchestrator",
+   "ref": "torque:comment:31004",
+   "workstream_id": "workstream:01AAAAAAAAAAAAAAAAAAAAAAAA",
+   "workstream_basis": "linked_task",
+   "task": "CW-20261217-0008"
+  }
+ ],
+ "total": 7,
+ "returned": 7,
+ "truncated": false,
+ "correlations": [
+  {
+   "id": "correlation:01MA1AAAAAAAAAAAAAAAAAAAAA",
+   "session": "worker-engineer.mxr1aaaa",
+   "run": "launch-1a2b3c",
+   "task": "CW-20261217-0008",
+   "actor": "msg://agent/agent-system/worker-engineer",
+   "created_at": "2026-12-17T05:00:00Z"
+  }
+ ],
+ "tasks": [
+  {
+   "id": "CW-20261217-0008",
+   "state": "doing"
+  }
+ ],
+ "prs": [
+  {
+   "ref": "hollis-projects/homebrew#12",
+   "at": "2026-12-17T05:58:00Z",
+   "kind": "milestone",
+   "from": "tesseract:event:01MA1C"
+  }
+ ],
+ "sources": {
+  "registry.correlation": {
+   "ok": true,
+   "count": 1
+  },
+  "tesseract.event": {
+   "ok": true,
+   "count": 2
+  },
+  "torque.comment": {
+   "ok": true,
+   "count": 4
+  }
+ },
+ "stamping": {
+  "items": 7,
+  "returned": 7,
+  "missing_workstream_id": 0,
+  "missing_correlation_id": 0
+ }
+}

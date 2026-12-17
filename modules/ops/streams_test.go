@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -27,6 +29,8 @@ const (
 type streamFakes struct {
 	registryDown, trackerDown, activityDown, commentsDown atomic.Bool
 	asked                                                 atomic.Int32
+	// recorded, when set, is the verb's answer for streamA (a captured response).
+	recorded atomic.Pointer[[]byte]
 }
 
 func startStreams(t *testing.T) (*mod, *streamFakes) {
@@ -69,6 +73,11 @@ func startStreams(t *testing.T) (*mod, *streamFakes) {
 		f.asked.Add(1)
 		if f.activityDown.Load() {
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"isError":true,"structuredContent":{"error":{"code":"backend_unavailable","message":"backend unavailable"}}}}`))
+			return
+		}
+		if rec := f.recorded.Load(); rec != nil && ulid == streamA {
+			res, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"structuredContent": map[string]any{"result": json.RawMessage(*rec)}}})
+			_, _ = w.Write(res)
 			return
 		}
 		since, _ := time.Parse(time.RFC3339, text(in.Params.Arguments, "since"))
@@ -256,5 +265,45 @@ func TestStreamsNeedSharedServices(t *testing.T) {
 	moduletest.Start(t, m)
 	if _, err := m.streamFeed(t.Context(), true); !isInput(err) {
 		t.Fatal(err)
+	}
+}
+
+// A recorded answer of the activity verb (testdata/activity-homebrew.json, the verb's real shape
+// for a run whose thread comments, status posts and launch record all belong to one workstream)
+// shows as one channel: nothing the verb returned is dropped, and each kind keeps its source.
+// With S23C_DUMP=<dir> the feed and the detail the view receives are written there for the
+// browser check.
+func TestStreamsFromARecordedActivityAnswer(t *testing.T) {
+	m, f := startStreams(t)
+	raw, err := os.ReadFile("testdata/activity-homebrew.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.recorded.Store(&raw)
+	feed, err := m.streamFeed(t.Context(), true)
+	if err != nil || len(feed.Errors) != 0 {
+		t.Fatalf("%+v %v", feed.Errors, err)
+	}
+	d, err := m.streamDetail(t.Context(), streamA, true)
+	if err != nil || len(d.Errors) != 0 {
+		t.Fatalf("%+v %v", d.Errors, err)
+	}
+	by := map[string]int{}
+	for _, r := range d.Rows {
+		by[r.Source]++
+	}
+	if len(d.Rows) != 7 || by["comment"] != 4 || by["status"] != 2 || by["session"] != 1 {
+		t.Fatalf("rows = %v (%d)", by, len(d.Rows))
+	}
+	if d.Rows[0].Summary != "Merged #12. Slice 3 next." || d.Rows[0].Task != "CW-20261217-0008" {
+		t.Fatalf("newest = %+v", d.Rows[0])
+	}
+	if dir := os.Getenv("S23C_DUMP"); dir != "" {
+		for name, v := range map[string]any{"streams.json": feed, "stream.json": d} {
+			b, _ := json.MarshalIndent(v, "", " ")
+			if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
