@@ -29,7 +29,7 @@ func startStreams(t *testing.T) (*mod, *atomic.Bool, *atomic.Bool) {
 		return string(b)
 	}
 	log := map[string]string{
-		"workstream:" + streamA: entry("2099-01-01T12:00:00Z", "workstream:"+streamA, "project/example/event/status", "", "by id"),
+		"workstream:" + streamA: entry("2099-01-01T12:00:00Z", "workstream:"+streamA, "project/example/event/status", "S05-live-check", "by id"),
 		"alignment":             entry("2099-01-01T11:00:00Z", "alignment", "project/writer/event/status", "CW-20990101-0001", "by name"),
 		"workstream:" + streamB: entry("2099-01-01T10:00:00Z", "workstream:"+streamB, "project/writer/event/status", "", "on the task"),
 		"mystery":               entry("2099-01-01T09:00:00Z", "mystery", "project/writer/event/status", "", "unknown label"),
@@ -78,6 +78,9 @@ func startStreams(t *testing.T) (*mod, *atomic.Bool, *atomic.Bool) {
 		_, _ = w.Write([]byte(`{"items":[{"id":"CW-20990101-0002","title":"Two","status":"doing","updated_at":"2099-01-01T07:00:00Z"},{"id":"CW-20990101-0003","title":"Loose","status":"todo","updated_at":"2099-01-01T06:00:00Z"}]}`))
 	})
 	mux.HandleFunc("GET /api/v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.PathValue("id"), "CW-") {
+			t.Errorf("asked Torque for %q", r.PathValue("id"))
+		}
 		_, _ = w.Write([]byte(`{"id":"` + r.PathValue("id") + `","title":"Task title","status":"doing","updated_at":"2099-01-01T07:00:00Z"}`))
 	})
 	mux.HandleFunc("GET /api/v1/comments", func(w http.ResponseWriter, _ *http.Request) {
@@ -110,7 +113,7 @@ func TestStreamsCombined(t *testing.T) {
 	for _, r := range f.Rows {
 		got = append(got, r.Source+"/"+r.Stream+"/"+r.Task)
 	}
-	want := []string{"status/" + streamA + "/", "status/" + streamA + "/CW-20990101-0001", "status/" + streamB + "/", "status/mystery/",
+	want := []string{"status/" + streamA + "/S05-live-check", "status/" + streamA + "/CW-20990101-0001", "status/" + streamB + "/", "status/mystery/",
 		"torque/" + streamB + "/CW-20990101-0002", "torque//CW-20990101-0003"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("rows = %v", got)
