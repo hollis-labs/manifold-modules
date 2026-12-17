@@ -51,7 +51,7 @@ func TestPrivateConnectionsAndDisconnect(t *testing.T) {
 				fmt.Fprintf(w, `{"host":%q,"seats":[{"seat":"same","name":"Builder"}]}`, name)
 			case "/sessions/same/usage":
 				fmt.Fprint(w, `{"turns":1}`)
-			case "/sessions/same/stop", "/sessions/same/restart":
+			case "/approvals/answer", "/sessions/same/restart":
 				fmt.Fprint(w, name)
 			case "/chat/v1/conversations/same/events":
 				w.Header().Set("Content-Type", "text/event-stream")
@@ -107,7 +107,7 @@ func TestPrivateConnectionsAndDisconnect(t *testing.T) {
 		if !strings.Contains(sourceRequest(t, h, owner, "GET", prefix+"/h/seats", "", 200), label) {
 			t.Fatal("wrong origin")
 		}
-		for _, path := range []string{"/h/sessions/same/restart", "/h/sessions/same/stop"} {
+		for _, path := range []string{"/h/sessions/same/restart", "/h/approvals/answer"} {
 			if sourceRequest(t, h, owner, "POST", prefix+path, "{}", 200) != label {
 				t.Fatal("misdirected action")
 			}

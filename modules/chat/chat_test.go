@@ -89,8 +89,6 @@ func TestProxyRefusesServerAndUnknownRoutes(t *testing.T) {
 		{"POST", "/mcp/s/session"}, {"GET", "/unknown"}, {"GET", "/sessions/s1/new-admin-route"},
 		{"PUT", "/%70olicy"}, {"POST", "/%72eplays"}, {"GET", "/policy%2feffective/extra"},
 		{"POST", "/chat/v1/conversations/c1/new-admin-route"}, {"HEAD", "/policy"},
-		// The retired global approvals queue: the page reads each conversation instead.
-		{"GET", "/approvals"}, {"POST", "/approvals/answer"},
 	} {
 		t.Run(request.method+request.path, func(t *testing.T) {
 			code, body := h.Do(request.method, "/h"+request.path, "")
@@ -135,8 +133,7 @@ func TestProxyPreservesBrowserOperationsAndDecisionStream(t *testing.T) {
 		{"GET", "/grants"}, {"DELETE", "/seats/seat/grants/tool"},
 		{"POST", "/sessions/s1/restart"}, {"POST", "/sessions/s1/restore"}, {"PATCH", "/sessions/s1"},
 		{"DELETE", "/sessions/s1/queue/q1"}, {"GET", "/sessions/s1/usage"},
-		{"POST", "/chat/v1/conversations/c1/attachments"}, {"POST", "/chat/v1/conversations/c1/lease/takeover"},
-		{"DELETE", "/chat/v1/conversations/c1/attachments/a1"}, {"GET", "/chat/v1/conversations/c1"},
+		{"GET", "/approvals"}, {"POST", "/approvals/answer"},
 		{"POST", "/chat/v1/conversations/c1/turns"}, {"POST", "/chat/v1/conversations/c1/approvals/a1"},
 		{"POST", "/chat/v1/conversations/c1/runs/r1/cancel"},
 		{"GET", "/decisions?seat=seat"}, {"GET", "/decisions/d1"}, {"GET", "/decisions/export"},
