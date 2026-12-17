@@ -13,6 +13,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { MessageNotice } from "@/components/ui/message"
 import { Textarea } from "@/components/ui/textarea"
 import type { Session } from "./sources"
+import { restartState } from "./tether-model"
 
 type Change = "hold" | "release" | "stop" | "resume" | "handoff"
 
@@ -72,6 +73,24 @@ export function TetherControls({
       setBusy(false)
     }
   }
+  const restart = async () => {
+    if (busy) return
+    setBusy(true)
+    setError("")
+    try {
+      await api.post(`h/sessions/${encodeURIComponent(session.id)}/restart`, {})
+    } catch {
+      setError("Tether couldn’t restart the agent. Check the session status before trying again.")
+    } finally {
+      try {
+        await refresh()
+      } catch {
+        setError("Status unavailable. Reconnect before trying again.")
+      }
+      setBusy(false)
+    }
+  }
+  const restartable = restartState(session)
   return (
     <>
       <Button variant="outline" size="xs" onClick={() => setOpen(true)}>
@@ -105,6 +124,15 @@ export function TetherControls({
                 <Button disabled={busy || (!idle && !stopped)} onClick={() => void change("hold")}>
                   Pause new messages
                 </Button>
+                {restartable.offered && (
+                  <>
+                    <p>Restart the agent: stop its process and resume the saved session. Chat history stays.</p>
+                    {restartable.note && <p className="type-chrome text-muted-foreground">{restartable.note}</p>}
+                    <Button variant="outline" disabled={busy || !restartable.enabled} onClick={() => void restart()}>
+                      Restart the agent
+                    </Button>
+                  </>
+                )}
               </>
             ) : stopped ? (
               <>
