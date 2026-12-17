@@ -239,11 +239,12 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			resp.Header.Del("Set-Cookie")
+			resp.Header.Del("Clear-Site-Data")
+			// After the strip, so the synthesized answer never carries the host's cookies.
 			if unsupportedStructure(r.Method, rest, resp.StatusCode) {
 				return markStructureUnsupported(resp)
 			}
-			resp.Header.Del("Set-Cookie")
-			resp.Header.Del("Clear-Site-Data")
 			// A revoked upstream credential must not sign the user out of this app.
 			if resp.StatusCode == http.StatusUnauthorized {
 				resp.StatusCode = http.StatusForbidden

@@ -150,6 +150,8 @@ func TestStructureReadOnAHostWithoutItIsExplicit(t *testing.T) {
 			_, _ = w.Write([]byte(`{"agencies":[{"id":"agy_1","name":"Org"}]}`))
 			return
 		}
+		w.Header().Set("Set-Cookie", "host=session; Path=/")
+		w.Header().Set("Clear-Site-Data", `"cookies"`)
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(`{"code":"not_found","message":"no route for ` + r.URL.Path + `"}`))
 	}))
@@ -171,9 +173,15 @@ func TestStructureReadOnAHostWithoutItIsExplicit(t *testing.T) {
 			t.Fatalf("upstream %d: got %d %s", code, got, body)
 		}
 	}
+	// The synthesized answer carries none of the host's cookies or site-data clearing.
 	mu.Lock()
 	status = http.StatusNotFound
 	mu.Unlock()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/m/chat/h/agencies", nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Set-Cookie") != "" || rec.Header().Get("Clear-Site-Data") != "" {
+		t.Fatalf("synthesized answer: %d %v", rec.Code, rec.Header())
+	}
 	// Other reads of a host that lacks them are still the host's answer.
 	if got, _ := h.Do("GET", "/h/seats", ""); got != http.StatusNotFound {
 		t.Fatalf("seats: %d", got)
