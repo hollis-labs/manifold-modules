@@ -9,6 +9,7 @@ import {
   kindOf,
   openManagerOn,
   orgFailure,
+  orgRead,
   outsideScope,
   refreshAll,
   resolveManager,
@@ -386,4 +387,12 @@ test("an older write's time limit or failure leaves a newer write's keys pending
   answers[0]?.fail()
   await new Promise((r) => setTimeout(r, 0))
   assert.deepEqual(Object.keys(w.pending()), ["session"])
+})
+
+test("a host without the roster structure reads as a flat roster, not as a failure to retry", () => {
+  assert.deepEqual(orgRead({ agencies: [], supported: false }), { status: "unsupported", agencies: [] })
+  assert.deepEqual(orgRead({ supported: false, agencies }), { status: "unsupported", agencies: [] })
+  assert.deepEqual(orgRead({ agencies }), { status: "ready", agencies })
+  assert.deepEqual(orgRead({}), { status: "ready", agencies: [] })
+  assert.deepEqual(orgRead(undefined), { status: "ready", agencies: [] })
 })

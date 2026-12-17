@@ -66,6 +66,18 @@ export function orgFailure(err: unknown): "unsupported" | "error" {
   return status === 404 || status === 405 || status === 501 ? "unsupported" : "error"
 }
 
+/**
+ * What a read of the structure says. The proxy answers a host without it (Tether v2 serves no
+ * agencies) with `supported: false` and no agencies: a flat roster, and nothing to retry.
+ */
+export function orgRead(r: { agencies?: Agency[]; supported?: boolean } | null | undefined): {
+  status: "ready" | "unsupported"
+  agencies: Agency[]
+} {
+  if (r?.supported === false) return { status: "unsupported", agencies: [] }
+  return { status: "ready", agencies: r?.agencies ?? [] }
+}
+
 /** The agency a scope is in, if any. */
 export function agencyOf(scope: string, agencies: Agency[]): Agency | undefined {
   const id = idOf(scope)
