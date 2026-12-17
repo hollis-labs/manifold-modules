@@ -6,7 +6,7 @@ import "strings"
 // their own client; adding an upstream endpoint must not expose the host token.
 var browserProxyRoutes = map[string][]string{
 	"GET": {
-		"/seats", "/grants", "/approvals", "/seats/{id}/archived",
+		"/seats", "/grants", "/seats/{id}/archived",
 		"/sessions/{id}", "/sessions/{id}/usage", "/sessions/{id}/logs",
 		"/chat/v1/conversations/{id}", "/chat/v1/conversations/{id}/events",
 		"/chat/v1/conversations/{id}/history", "/chat/v1/conversations/{id}/search",
@@ -16,7 +16,7 @@ var browserProxyRoutes = map[string][]string{
 		"/agencies",
 	},
 	"POST": {
-		"/approvals/answer", "/seats/{id}/send", "/seats/{id}/sessions",
+		"/seats/{id}/send", "/seats/{id}/sessions",
 		"/sessions/{id}/start", "/sessions/{id}/stop", "/sessions/{id}/restart",
 		"/sessions/{id}/reset", "/sessions/{id}/restore",
 		"/chat/v1/agents/{id}/conversation", "/chat/v1/agents/{id}/conversation/reset",

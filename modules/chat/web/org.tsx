@@ -63,6 +63,7 @@ import {
   type OrgStatus,
   openManagerOn,
   orgFailure,
+  orgRead,
   outsideScope,
   resolveManager,
   type Scope,
@@ -94,10 +95,10 @@ export function useOrg(api: ModuleAPI | undefined) {
       return
     }
     try {
-      const r = await api.get<{ agencies?: Agency[] }>("h/agencies")
+      const r = orgRead(await api.get<{ agencies?: Agency[]; supported?: boolean }>("h/agencies"))
       if (n !== generation.current) return
-      setAgencies(r?.agencies ?? [])
-      setStatus("ready")
+      setAgencies(r.agencies)
+      setStatus(r.status)
       setError("")
     } catch (err) {
       if (n !== generation.current) return

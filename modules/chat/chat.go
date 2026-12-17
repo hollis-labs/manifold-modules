@@ -11,14 +11,17 @@
 package chat
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -236,6 +239,9 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			if unsupportedStructure(r.Method, rest, resp.StatusCode) {
+				return markStructureUnsupported(resp)
+			}
 			resp.Header.Del("Set-Cookie")
 			resp.Header.Del("Clear-Site-Data")
 			// A revoked upstream credential must not sign the user out of this app.
@@ -254,6 +260,27 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// unsupportedStructure is a GET of the roster structure answered "no such route": a seat host
+// without Agency > Division > Cell (Tether v2 serves none). The page treats that as a flat
+// roster, so the answer is an explicit 200 {"agencies":[],"supported":false}, not a 404 in the
+// network log on every load.
+func unsupportedStructure(method, rest string, status int) bool {
+	return method == http.MethodGet && rest == "/agencies" &&
+		(status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented)
+}
+
+func markStructureUnsupported(resp *http.Response) error {
+	_ = resp.Body.Close()
+	body := []byte(`{"agencies":[],"supported":false}`)
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	resp.ContentLength = int64(len(body))
+	resp.StatusCode, resp.Status = http.StatusOK, "200 OK"
+	resp.Header.Set("Content-Type", "application/json")
+	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	resp.Header.Del("Content-Encoding")
+	return nil
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

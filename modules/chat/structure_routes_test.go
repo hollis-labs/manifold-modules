@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -133,4 +134,58 @@ func newUpstream(t *testing.T, seen func(*http.Request)) string {
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+// A seat host without the roster structure (Tether v2 serves no /agencies) answers the page's one
+// read with an explicit "not supported", never a 404 the browser logs on every load. Only that
+// read is rewritten: other 404s, other methods and a host that has the structure pass through.
+func TestStructureReadOnAHostWithoutItIsExplicit(t *testing.T) {
+	var mu sync.Mutex
+	status := http.StatusNotFound
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/agencies" && r.Method == http.MethodGet && status == http.StatusOK {
+			_, _ = w.Write([]byte(`{"agencies":[{"id":"agy_1","name":"Org"}]}`))
+			return
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"code":"not_found","message":"no route for ` + r.URL.Path + `"}`))
+	}))
+	t.Cleanup(srv.Close)
+	h := moduletest.Start(t, &mod{})
+	_ = h.Settings.Set(t.Context(), settingURL, srv.URL)
+	_ = h.Settings.Set(t.Context(), settingKeyFile, "")
+
+	for _, code := range []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented} {
+		mu.Lock()
+		status = code
+		mu.Unlock()
+		got, body := h.Do("GET", "/h/agencies", "")
+		var out struct {
+			Agencies  []any `json:"agencies"`
+			Supported *bool `json:"supported"`
+		}
+		if got != http.StatusOK || json.Unmarshal([]byte(body), &out) != nil || out.Agencies == nil || len(out.Agencies) != 0 || out.Supported == nil || *out.Supported {
+			t.Fatalf("upstream %d: got %d %s", code, got, body)
+		}
+	}
+	mu.Lock()
+	status = http.StatusNotFound
+	mu.Unlock()
+	// Other reads of a host that lacks them are still the host's answer.
+	if got, _ := h.Do("GET", "/h/seats", ""); got != http.StatusNotFound {
+		t.Fatalf("seats: %d", got)
+	}
+	if got, _ := h.Do("POST", "/h/agencies", `{"name":"x"}`); got != http.StatusNotFound {
+		t.Fatalf("POST agencies: %d", got)
+	}
+	// A host that has the structure answers as it always did.
+	mu.Lock()
+	status = http.StatusOK
+	mu.Unlock()
+	if got, body := h.Do("GET", "/h/agencies", ""); got != http.StatusOK || !strings.Contains(body, `"agy_1"`) || strings.Contains(body, "supported") {
+		t.Fatalf("host with org: %d %s", got, body)
+	}
 }
