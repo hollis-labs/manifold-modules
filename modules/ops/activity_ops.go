@@ -75,15 +75,17 @@ func (a activityAnswer) problems() []string {
 	return out
 }
 
-// streamSource maps the verb's source to the view's.
+// streamSource maps the verb's sources the view knows to its own.
 var streamSource = map[string]string{"tesseract.event": "status", "torque.comment": "comment", "registry.correlation": "session"}
 
 // row is an activity item as a stream row. Events come from the shared status channel: the Ops
 // service reads that channel for a Warden caller, so they are marked shared.
 func (it activityItem) row(stream string) StreamRow {
+	// The verb's sources are an open set (torque.task, later ones): an unknown one is shown as it
+	// is named, never folded into another.
 	src := streamSource[it.Source]
 	if src == "" {
-		src = "status"
+		src = firstNonEmpty(it.Source, "status")
 	}
 	r := StreamRow{At: it.At, Source: src, State: it.State, Actor: it.Actor, Task: it.Task, Stream: stream, Session: it.Session,
 		Correlation: it.CorrelationID, Shared: it.Source == "tesseract.event"}

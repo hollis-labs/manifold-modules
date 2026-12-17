@@ -363,3 +363,14 @@ func TestStreamsFromARecordedActivityAnswer(t *testing.T) {
 		}
 	}
 }
+
+// The verb's sources are an open set: one the view does not know shows under its own name.
+func TestActivityRowKeepsAnUnknownSource(t *testing.T) {
+	r := activityItem{At: "2026-12-17T06:00:00Z", Source: "torque.task", Kind: "task_doing", Summary: "task CW-1 is doing", Task: "CW-1"}.row(streamA)
+	if r.Source != "torque.task" || r.Shared || r.Task != "CW-1" || r.Stream != streamA {
+		t.Fatalf("row = %+v", r)
+	}
+	if k := (activityItem{Source: "tesseract.event"}).row(streamA); k.Source != "status" || !k.Shared {
+		t.Fatalf("known source = %+v", k)
+	}
+}
