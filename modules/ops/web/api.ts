@@ -174,6 +174,64 @@ export interface GlobalFeed {
   fetched_at: string
 }
 
+/** Activity by Registry workstream (streams.go). */
+export interface StreamRow {
+  at: string
+  source: "status" | "comment" | "torque" | "session"
+  state?: string
+  summary: string
+  /** Only in the drill-in, and only when it says more than the summary. */
+  body?: string
+  actor?: string
+  task?: string
+  stream?: string
+  session?: string
+  correlation?: string
+  channel?: string
+  shared?: boolean
+}
+
+export interface Stream {
+  id: string
+  registered: boolean
+  name: string
+  title?: string
+  status?: string
+  projects?: string[]
+  aliases?: string[]
+  rows: number
+  actors?: string[]
+  last?: StreamRow
+}
+
+export interface StreamFeed {
+  streams: Stream[]
+  rows: StreamRow[]
+  errors?: string[]
+  truncated?: boolean
+  fetched_at: string
+}
+
+export interface StreamSession {
+  id: string
+  session?: string
+  run?: string
+  task?: string
+  actor?: string
+  status?: string
+  at: string
+}
+
+export interface StreamDetail {
+  stream: Stream
+  tasks: Task[]
+  sessions: StreamSession[]
+  rows: StreamRow[]
+  errors?: string[]
+  truncated?: boolean
+  fetched_at: string
+}
+
 export interface Detail {
   workstream: Workstream
   children: { id: string; title: string; stage: Stage; held?: Held; children: number }[]
@@ -268,6 +326,8 @@ export function opsClient(api: ModuleAPI) {
       api.del<Workstream>(`workstreams/${q(id)}/links?kind=${q(kind)}&ref=${q(ref)}`),
     globalActivity: (filters: Record<string, string>, refresh = false) =>
       api.get<GlobalFeed>(`activity?${new URLSearchParams({ ...filters, ...(refresh ? { refresh: "1" } : {}) })}`),
+    streams: (refresh = false) => api.get<StreamFeed>(`streams${refresh ? "?refresh=1" : ""}`),
+    stream: (id: string, refresh = false) => api.get<StreamDetail>(`streams/${q(id)}${refresh ? "?refresh=1" : ""}`),
     activity: (id: string, refresh = false) =>
       api.get<Rollup>(`workstreams/${q(id)}/activity${refresh ? "?refresh=1" : ""}`),
     history: (id: string) => api.get<History>(`workstreams/${q(id)}/history`),

@@ -276,6 +276,7 @@ owner. Writes are recorded as the actor the core names. Every write publishes `o
 | `ops_list` | read | The board by lane at one level (`parent`, or `all`), the queue, filters `stage`, `owner`, `held` |
 | `ops_get` | read | One workstream, its roll-up and last 10 activity rows |
 | `ops_activity` | read | Without `id`, global activity; with `id`, a workstream roll-up. Filters: `workstream`, `stage` (global), `since`, `source`, `task`; bounded `limit` |
+| `ops_streams` | read | Activity by Registry workstream: all together, or one with `id` (shared services only) |
 | `ops_create`, `ops_update`, `ops_move`, `ops_queue_reorder`, `ops_link`, `ops_unlink` | write | Asked of the owner each time (an approval can stand) |
 | `ops_seed` | act | A seed preview from the tracker's JSON, opened for the owner; writes nothing |
 
@@ -296,7 +297,8 @@ short-lived Warden token for that audience, and never calls Tether:
 | `ops.torque_url` | tasks, epics, plans, comments | `torque`, read |
 | `ops.tesseract_url` | status namespaces | `tesseract`, read |
 | `ops.ops_service_url` | items (`item_list`, `item_get`) | `ops`, `ops.read` |
-| `ops.status_namespaces` | which status namespaces Activity shows across the fleet | |
+| `ops.registry_url` | workstreams, and the sessions registered on them | `registry`, `registry.read` |
+| `ops.status_namespaces` | which status namespaces Activity shows across the fleet; the **Activity** window marks them as the shared channel | |
 
 - The credential is the app's own parent credential. It rotates on every mint under a lock that other Warden
   clients of the same file share. Never point it at the embedded agent's credential.
@@ -306,6 +308,20 @@ short-lived Warden token for that audience, and never calls Tether:
 - Not available this way yet: live agents, machines, usage, revision history, the stored queue order, and the
   shared event bus.
 - `ops/v2` documents are read as workstreams. Fields only v2 has are not shown.
+
+### Activity by Registry workstream
+
+The **Activity** window (`ops.streams`, command `ops.streams.open`, routes `GET /streams` and `/streams/{id}`, tool
+`ops_streams`) needs the shared services. It is interim, until the shared event bus carries this, and is separate
+from the board: its workstreams are Registry records, not `ops/v1` or `ops/v2` items.
+
+- **All activity**: the newest 300 entries of every project's status channel and the 50 tasks Torque changed last.
+- **One workstream**: its status entries, its tasks with their newest comments (all of them, not only `STATUS`
+  lines), and the sessions registered on it (`correlation/1`). Tasks are the ones its entries and sessions name.
+- Writers give the workstream as a bare ULID, as `workstream:<ULID>`, or as a name. A name is matched only when
+  exactly one active workstream has it; otherwise it is listed on its own, marked as not matched.
+- A Torque task shows under a workstream when a status entry names both, or the workstream is named for the task.
+- Reads are kept 20 seconds; an open window reads again every 30. A service that fails is named, and the rest shows.
 
 ## Not yet
 

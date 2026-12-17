@@ -4,6 +4,7 @@
 
 - **Operations over the shared services.** With `ops.warden_url` and `ops.warden_credential_file`, Operations reads Torque, Tesseract and the ops service directly with the app's own Warden identity, read-only, without Tether. Activity then also shows recent fleet-wide tasks and status entries that no workstream holds. Apps that use the Tether settings are unchanged.
 - Operations reads `ops/v2` items as workstreams.
+- **Activity by Registry workstream.** A new **Activity** window (and the `ops_streams` tool) shows every agent's status channel and recent Torque tasks together, and one workstream's status, tasks, comments and sessions. Needs the shared services settings and the new `ops.registry_url`.
 
 ## [0.5.1] - 2026-12-15
 

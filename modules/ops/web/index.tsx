@@ -9,11 +9,12 @@ import { workstreamTemplate } from "./cite"
 import { EntityCard } from "./entity-card"
 import { citeKinds } from "./refs.ts"
 import { SeedView } from "./seed"
+import { StreamsView } from "./streams"
 import { WorkstreamView } from "./workstream"
 
 export default {
   citeKinds,
   cards: { "ops.workstream": EntityCard, "ops.agent": EntityCard, "ops.host": EntityCard, "ops.followup": EntityCard },
   citeTemplates: { "ops.workstream": workstreamTemplate },
-  views: { "ops/board": Board, "ops/workstream": WorkstreamView, "ops/seed": SeedView },
+  views: { "ops/board": Board, "ops/workstream": WorkstreamView, "ops/streams": StreamsView, "ops/seed": SeedView },
 } satisfies ModuleWeb
