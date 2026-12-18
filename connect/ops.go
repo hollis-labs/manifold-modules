@@ -16,7 +16,8 @@ func OpsItems(h HTTP, p Policy) *Source {
 			{Name: "id", Type: "text"}, {Name: "rev", Type: "int8"}, {Name: "title", Type: "text"},
 			{Name: "stage", Type: "text"}, {Name: "priority", Type: "text", Optional: true},
 			{Name: "parent", Type: "text", Optional: true}, {Name: "project", Type: "text", Optional: true},
-		}}
+			{Name: "owner", Type: "text", Optional: true},
+		}, Operations: opsOperations()}
 	return Bind(d, p, func(ctx context.Context, q Query) (RawPage, error) {
 		if q.ID != "" {
 			if n := utf8.RuneCountInString(q.ID); n < 3 || n > 64 || strings.TrimSpace(q.ID) != q.ID {
