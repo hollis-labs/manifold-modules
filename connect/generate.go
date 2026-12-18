@@ -53,37 +53,32 @@ import (
 )
 `)
 	fmt.Fprintf(&b, "const contract = %q\n", contract)
-	fmt.Fprintf(&b, "const SourceID = %q\ntype Row struct {\n", d.ID)
-	used := map[string]bool{}
-	for _, c := range d.Columns {
-		if !safeName.MatchString(c.Name) {
-			return nil, fmt.Errorf("unsupported column %q", c.Name)
-		}
-		name := goName(c.Name)
-		if name == "" || name[0] < 'A' || name[0] > 'Z' || used[name] {
-			return nil, fmt.Errorf("ambiguous column %q", c.Name)
-		}
-		used[name] = true
-		fmt.Fprintf(&b, "%s %s %s\n", name, goType(c), "`json:"+strconv.Quote(c.Name)+"`")
+	fmt.Fprintf(&b, "const SourceID = %q\n", d.ID)
+	types := map[string]bool{"Row": true, "Client": true}
+	if err := genStruct(&b, "Row", d.Columns, false); err != nil {
+		return nil, err
 	}
-	b.WriteString(`}
-func decode(raw json.RawMessage)(Row,error){
- var fields map[string]json.RawMessage
- if err:=json.Unmarshal(raw,&fields); err!=nil || fields==nil{return Row{},connect.ErrSchema}
- var row Row
-`)
-	for _, c := range d.Columns {
-		if c.Optional {
-			fmt.Fprintf(&b, "if _,ok:=fields[%q];ok{\n", c.Name)
+	genDecode(&b, "decode", "Row", d.Columns)
+	for _, o := range d.Operations {
+		if !safeName.MatchString(o.ID) {
+			return nil, ErrInvalid
 		}
-		fmt.Fprintf(&b, "if err:=connect.DecodeField(fields,%q,%t,&row.%s);err!=nil{return Row{},err}\n", c.Name, c.Nullable, goName(c.Name))
-		if c.Optional {
-			b.WriteString("}\n")
+		base := goName(o.ID)
+		for _, t := range []string{base + "Input", base + "Result"} {
+			if base == "" || base[0] < 'A' || base[0] > 'Z' || types[t] {
+				return nil, ErrInvalid
+			}
+			types[t] = true
 		}
+		if err := genStruct(&b, base+"Input", o.Input, true); err != nil {
+			return nil, err
+		}
+		if err := genStruct(&b, base+"Result", o.resultColumns(d), false); err != nil {
+			return nil, err
+		}
+		genDecode(&b, "decode"+base+"Result", base+"Result", o.resultColumns(d))
 	}
-	b.WriteString(`return row,nil
-}
-type Client struct{ source *connect.Source }
+	b.WriteString(`type Client struct{ source *connect.Source }
 func New(s *connect.Source)(*Client,error){
  if s==nil||s.Describe().ID!=SourceID{return nil,connect.ErrInvalid}
  if err:=s.Require(contract);err!=nil{return nil,err}
@@ -122,5 +117,60 @@ func(c *Client) List(ctx context.Context,q connect.Query,refresh bool)(connect.S
  }
 `, name, a.ID)
 	}
+	for _, o := range d.Operations {
+		base := goName(o.ID)
+		if methods[base] {
+			return nil, ErrInvalid
+		}
+		methods[base] = true
+		fmt.Fprintf(&b, `func(c *Client)%s(ctx context.Context,subject,expectedRevision,key string,in %sInput)(%sResult,error){
+ raw,err:=json.Marshal(in)
+ if err!=nil{return %sResult{},connect.ErrInvalid}
+ out,err:=c.source.Execute(ctx,connect.Command{Operation:%q,Subject:subject,ExpectedRevision:expectedRevision,IdempotencyKey:key,Input:raw})
+ if err!=nil{return %sResult{},err}
+ return decode%sResult(out.Row)
+ }
+`, base, base, base, base, o.ID, base, base)
+	}
 	return format.Source(b.Bytes())
+}
+
+func genStruct(b *bytes.Buffer, name string, cols []Column, input bool) error {
+	fmt.Fprintf(b, "type %s struct {\n", name)
+	used := map[string]bool{}
+	for _, c := range cols {
+		if !safeName.MatchString(c.Name) {
+			return fmt.Errorf("unsupported column %q", c.Name)
+		}
+		field := goName(c.Name)
+		if field == "" || field[0] < 'A' || field[0] > 'Z' || used[field] {
+			return fmt.Errorf("ambiguous column %q", c.Name)
+		}
+		used[field] = true
+		tag := strconv.Quote(c.Name)
+		if input && c.Optional {
+			tag = strconv.Quote(c.Name + ",omitempty")
+		}
+		fmt.Fprintf(b, "%s %s %s\n", field, goType(c), "`json:"+tag+"`")
+	}
+	b.WriteString("}\n")
+	return nil
+}
+
+func genDecode(b *bytes.Buffer, fn, typ string, cols []Column) {
+	fmt.Fprintf(b, `func %s(raw json.RawMessage)(%s,error){
+ var fields map[string]json.RawMessage
+ if err:=json.Unmarshal(raw,&fields); err!=nil || fields==nil{return %s{},connect.ErrSchema}
+ var row %s
+`, fn, typ, typ, typ)
+	for _, c := range cols {
+		if c.Optional {
+			fmt.Fprintf(b, "if _,ok:=fields[%q];ok{\n", c.Name)
+		}
+		fmt.Fprintf(b, "if err:=connect.DecodeField(fields,%q,%t,&row.%s);err!=nil{return %s{},err}\n", c.Name, c.Nullable, goName(c.Name), typ)
+		if c.Optional {
+			b.WriteString("}\n")
+		}
+	}
+	b.WriteString("return row,nil\n}\n")
 }

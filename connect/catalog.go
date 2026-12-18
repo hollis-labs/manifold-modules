@@ -33,7 +33,7 @@ func (d Descriptor) Validate() error {
 		}
 		actions[a.ID] = true
 	}
-	return nil
+	return d.validateOperations(actions)
 }
 
 func (c Catalog) Validate() error {
@@ -143,6 +143,9 @@ func (c Catalog) Diff(next Catalog) ([]Change, error) {
 		for _, name := range slices.Sorted(maps.Keys(acts)) {
 			add("action added: "+name, false)
 		}
+		for _, detail := range diffOperations(before, now) {
+			add(detail.text, detail.breaking)
+		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(after)) {
 		changes = append(changes, Change{id, "source added", false})
@@ -183,6 +186,16 @@ func NewRegistry(sources ...*Source) (*Registry, error) {
 			return nil, fmt.Errorf("%w: duplicate source %s", ErrInvalid, id)
 		}
 		r.byID[id] = s
+	}
+	// A write that cannot retire a related view would leave it stale.
+	for _, s := range r.byID {
+		for _, op := range s.Describe().Operations {
+			for _, rel := range op.Invalidates.Related {
+				if r.byID[rel] == nil {
+					return nil, fmt.Errorf("%w: operation %s.%s invalidates unregistered source %q", ErrInvalid, s.desc.ID, op.ID, rel)
+				}
+			}
+		}
 	}
 	return r, r.Catalog().Validate()
 }

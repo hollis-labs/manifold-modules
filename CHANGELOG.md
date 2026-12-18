@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Manifold Connect** adds typed write operations (`Operation`, `EnableOperations`, `Execute`): opt-in, source-scoped, revision-checked, idempotency-keyed writes with typed conflict, denial and unknown-outcome errors, no blind retry, scoped cache invalidation, catalog diffing and generated client methods. Existing `Action` / `Mutation` are unchanged. See `connect/WRITES.md`.
+
 ## [0.6.0] - 2026-12-18
 
 - **Connections** adds a browser setup module. The host supplies a connection manager. Users can pair, stage credentials, test and activate a binding.
