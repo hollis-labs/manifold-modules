@@ -28,6 +28,9 @@ func (s *Service) Handler() http.Handler {
 			out["name"] = d.Service.Name
 			out["audience"] = d.Service.Audience
 			out["scopes"] = d.Service.Scopes
+			if d.Service.Pairing != nil {
+				out["pairing"] = d.Service.Pairing
+			}
 		}
 		respond(w, out, err)
 	})
@@ -109,11 +112,13 @@ func (s *Service) Handler() http.Handler {
 		state, cred, err := s.Pair(r.Context(), r.PathValue("name"), rev, body.Code)
 		var refused *connect.HTTPError
 		switch {
-		case errors.Is(err, profiles.ErrKeyStorage):
+		case errors.Is(err, profiles.ErrKeyStorage), errors.Is(err, profiles.ErrPairing) && cred.ID != "":
 			// The provider issued a key that was not kept: name it for revocation.
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(409)
 			json.NewEncoder(w).Encode(map[string]any{"error": "pairing_unsaved", "credential": cred})
+		case errors.Is(err, profiles.ErrPairing):
+			failure(w, 422, "pairing_requirements")
 		case errors.As(err, &refused) && refused.Status >= 400 && refused.Status < 500:
 			failure(w, 422, "pairing_refused")
 		default:

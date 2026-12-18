@@ -29,6 +29,7 @@ func main() {
 }
 
 func run() error {
+	bootstrap := flag.Bool("bootstrap", false, "initialize declared aliases on startup (requires -state)")
 	settings := flag.String("state", "", "app-private connection settings file")
 	configs := map[string]profiles.Config{}
 	flag.Func("target", "trusted alias=profile.json (repeatable)", func(pair string) error {
@@ -53,7 +54,16 @@ func run() error {
 	defaults := connect.Policy{TTL: 30 * time.Second, StaleIfError: 2 * time.Minute, MaxEntries: 32}
 	var svc *management.Service
 	var err error
-	if *settings == "" {
+	if *bootstrap {
+		if *settings == "" {
+			return errors.New("-bootstrap requires -state")
+		}
+		var issues []management.StartupIssue
+		svc, issues, err = management.Bootstrap(context.Background(), configs, defaults, management.FileStore(*settings))
+		for _, issue := range issues {
+			fmt.Fprintf(os.Stderr, "connection %q: %s (credential ID %q)\n", issue.Name, issue.Reason, issue.CredentialID)
+		}
+	} else if *settings == "" {
 		svc, err = management.New(configs, defaults)
 	} else {
 		svc, err = management.Open(context.Background(), configs, defaults, management.FileStore(*settings))

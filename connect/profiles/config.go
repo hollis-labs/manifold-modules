@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,23 +29,27 @@ type Config struct {
 	KeySource   KeySource `json:"-"`
 	// KeyWriter replaces the credential at LocalKeyRef after a staged key passes
 	// activation. Required with KeySource. Without both, WriteKeyFile is used.
-	KeyWriter    KeyWriter   `json:"-"`
-	Sources      []string    `json:"sources,omitempty"`
-	Version      string      `json:"version"`
-	Provider     string      `json:"provider"`
-	URLVar       string      `json:"url_env"`
-	TokenVar     string      `json:"bearer_env,omitempty"`
-	TokenFileVar string      `json:"bearer_file_env,omitempty"`
-	Audience     string      `json:"audience,omitempty"`
-	Relation     string      `json:"relation,omitempty"`
-	Spec         string      `json:"spec,omitempty"`
-	REST         *wire.REST  `json:"rest,omitempty"`
-	Graph        *wire.Graph `json:"graphql,omitempty"`
-	TTL          string      `json:"ttl,omitempty"`
-	Stale        string      `json:"stale_if_error,omitempty"`
-	Refresh      string      `json:"stale_while_revalidate,omitempty"`
-	Retries      *int        `json:"retries,omitempty"`
-	Concurrency  int         `json:"max_concurrent,omitempty"`
+	KeyWriter    KeyWriter `json:"-"`
+	Sources      []string  `json:"sources,omitempty"`
+	Version      string    `json:"version"`
+	Provider     string    `json:"provider"`
+	URLVar       string    `json:"url_env"`
+	TokenVar     string    `json:"bearer_env,omitempty"`
+	TokenFileVar string    `json:"bearer_file_env,omitempty"`
+	// PairCodeFileVar is used only by management.Bootstrap for initial pairing.
+	PairCodeFileVar string `json:"pair_code_file_env,omitempty"`
+	// PairScopes requires an exact match when exchanging a code.
+	PairScopes  []string    `json:"pair_scopes,omitempty"`
+	Audience    string      `json:"audience,omitempty"`
+	Relation    string      `json:"relation,omitempty"`
+	Spec        string      `json:"spec,omitempty"`
+	REST        *wire.REST  `json:"rest,omitempty"`
+	Graph       *wire.Graph `json:"graphql,omitempty"`
+	TTL         string      `json:"ttl,omitempty"`
+	Stale       string      `json:"stale_if_error,omitempty"`
+	Refresh     string      `json:"stale_while_revalidate,omitempty"`
+	Retries     *int        `json:"retries,omitempty"`
+	Concurrency int         `json:"max_concurrent,omitempty"`
 }
 
 func readFile(path string, dst any) error {
@@ -113,6 +118,21 @@ func (c Config) validate(p *connect.Policy) error {
 	}
 	if c.LocalKeyRef != "" && (c.TokenVar != "" || c.TokenFileVar != "" || c.Provider == "postgres" || c.KeySource == nil && !variable.MatchString(c.LocalKeyRef)) {
 		return errors.New("select a single local key reference for an HTTP provider")
+	}
+	if c.PairCodeFileVar != "" && (!variable.MatchString(c.PairCodeFileVar) || len(c.PairScopes) == 0 || c.KeySource != nil || c.KeyWriter != nil) {
+		return connect.ErrInvalid
+	}
+	if c.PairScopes != nil {
+		if c.LocalKeyRef == "" || c.Audience == "" || len(c.PairScopes) == 0 {
+			return connect.ErrInvalid
+		}
+		seen := map[string]bool{}
+		for _, scope := range c.PairScopes {
+			if scope == "" || seen[scope] || strings.ContainsAny(scope, " \t\r\n*") {
+				return connect.ErrInvalid
+			}
+			seen[scope] = true
+		}
 	}
 	if c.TokenVar != "" && c.TokenFileVar != "" {
 		return errors.New("select either bearer_env or bearer_file_env")
@@ -259,7 +279,7 @@ func (c Config) open(ctx context.Context, base string, p connect.Policy) ([]*con
 		sources, e := connect.Reporting(ctx, h, p)
 		return sources, noop, e
 	case "torque":
-		s = connect.Torque(h, p, c.LocalKeyRef != "")
+		s = connect.Torque(h, p, c.LocalKeyRef != "" && (len(c.PairScopes) == 0 || slices.Contains(c.PairScopes, "torque.write")))
 	case "openapi":
 		spec, e := os.ReadFile(c.Spec)
 		if e != nil {

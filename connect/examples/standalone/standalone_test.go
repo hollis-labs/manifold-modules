@@ -57,7 +57,7 @@ func target(base, ref string) profiles.Config {
 func TestStandalone(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
-	cfg := fmt.Sprintf(`{"database":{"sqlite":{"path":%q}},"auth":{"mode":"enforce"},"identity":{"key_file":%q,"bcrypt_cost":4,"setup":"http"}}`, filepath.Join(dir, "provider.db"), filepath.Join(dir, "identity.key"))
+	cfg := fmt.Sprintf(`{"httphost":{"publish_service":true},"database":{"sqlite":{"path":%q}},"auth":{"mode":"enforce"},"identity":{"key_file":%q,"bcrypt_cost":4,"setup":"http"}}`, filepath.Join(dir, "provider.db"), filepath.Join(dir, "identity.key"))
 	host, err := boot.Start(t.Context(), "torque", []string{"health", "logging", "auth", "database", "httphost", "identity"}, cfg)
 	check(t, err)
 	defer host.Stop(context.Background())
@@ -145,6 +145,72 @@ func TestStandalone(t *testing.T) {
 		}
 		return meta
 	}
+	if os.Getenv("CONNECT_TEST_SCOPED_PAIRING") == "1" {
+		t.Run("scoped pairing", func(t *testing.T) {
+			w := post("/api/identity/pairing-codes", map[string]any{"name": "viewer", "scopes": []string{"torque.read"}}, owner, 201)
+			var data struct{ Code string }
+			check(t, json.Unmarshal(w.Body.Bytes(), &data))
+			dir := t.TempDir()
+			codeFile := filepath.Join(dir, "pair-code")
+			check(t, os.WriteFile(codeFile, []byte(data.Code), 0600))
+			t.Setenv("APP_PAIR_FILE", codeFile)
+			t.Setenv("APP_KEY_FILE", filepath.Join(dir, "key"))
+			run, err := boot.Start(t.Context(), "viewer", nil, `{"viewer":{"connect":{"tasks":{"version":"manifold.connect/v1","provider":"torque","url_env":"TEST_PROVIDER","local_key_ref":"APP_KEY_FILE","audience":"torque","pair_code_file_env":"APP_PAIR_FILE","pair_scopes":["torque.read"],"sources":["torque.tasks"]}}}}`)
+			check(t, err)
+			defer run.Stop(context.Background())
+			state := management.FileStore(filepath.Join(dir, "state"))
+			bootAndRead := func() {
+				svc, issues, err := StartConnections(t.Context(), run.App, state)
+				check(t, err)
+				defer svc.Close()
+				if len(issues) != 0 {
+					t.Fatal(issues)
+				}
+				check(t, svc.Use("tasks", func(reg *connect.Registry) error {
+					src, err := reg.Lookup(tasks.SourceID)
+					if err != nil {
+						return err
+					}
+					if len(src.Describe().Actions) != 0 {
+						return errors.New("read pairing advertised writes")
+					}
+					_, err = src.Read(t.Context(), connect.Query{Limit: 1}, true)
+					return err
+				}))
+			}
+			bootAndRead()
+			check(t, os.Remove(codeFile))
+			bootAndRead()
+		})
+	}
+	t.Run("configured consumer boot", func(t *testing.T) {
+		secret, _, err := id.CreateKey(t.Context(), identity.KeyInput{Name: "viewer", Scopes: []string{"torque.read"}})
+		check(t, err)
+		file := filepath.Join(t.TempDir(), "provider-key")
+		check(t, os.WriteFile(file, []byte(secret), 0600))
+		t.Setenv("APP_VIEWER_KEY_FILE", file)
+		run, err := boot.Start(t.Context(), "viewer", nil, `{"viewer":{"connect":{"tasks":{"version":"manifold.connect/v1","provider":"torque","url_env":"TEST_PROVIDER","bearer_file_env":"APP_VIEWER_KEY_FILE","sources":["torque.tasks"]}}}}`)
+		check(t, err)
+		defer run.Stop(context.Background())
+		state := management.FileStore(filepath.Join(t.TempDir(), "state.json"))
+		svc, issues, err := StartConnections(t.Context(), run.App, state)
+		check(t, err)
+		defer svc.Close()
+		if len(issues) != 0 {
+			t.Fatal(issues)
+		}
+		check(t, svc.Use("tasks", func(reg *connect.Registry) error {
+			src, err := reg.Lookup(tasks.SourceID)
+			if err != nil {
+				return err
+			}
+			if len(src.Describe().Actions) != 0 {
+				t.Fatal("viewer advertised writes")
+			}
+			_, err = src.Read(t.Context(), connect.Query{Limit: 1}, true)
+			return err
+		}))
+	})
 	one, two := targets(base)
 	key := pair(one)
 	file := management.FileStore(filepath.Join(dir, "settings.json"))

@@ -17,12 +17,18 @@ import (
 // Service mirrors Manifold connections.Descriptor on the wire so the standalone
 // SDK does not import the application framework. Advertised links are hints.
 type Service struct {
-	Name      string  `json:"name"`
-	Audience  string  `json:"audience"`
-	BaseURL   string  `json:"base_url"`
-	PublicURL string  `json:"public_url"`
-	OpenAPI   *string `json:"openapi"`
-	Scopes    []Scope `json:"scopes"`
+	Pairing   *Pairing `json:"pairing,omitempty"`
+	Name      string   `json:"name"`
+	Audience  string   `json:"audience"`
+	BaseURL   string   `json:"base_url"`
+	PublicURL string   `json:"public_url"`
+	OpenAPI   *string  `json:"openapi"`
+	Scopes    []Scope  `json:"scopes"`
+}
+
+// Pairing describes the fixed POST /api/pair exchange on the configured mount.
+type Pairing struct {
+	ExpectedScopes bool `json:"expected_scopes"`
 }
 
 type Scope struct {
