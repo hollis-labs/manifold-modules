@@ -14,9 +14,9 @@ using this collection requires no running Registry service.
 
 ## Use from an app
 
-Collection v0.2.0 requires Surface v0.30.0. Pin the collection and Surface in the
-app's `go.mod`, use the matching 0.30.0 Surface npm packages and install registry
-items from the v0.30.0 tag. For example, importing
+Collection v0.6.0 requires at least Surface v0.34.1. Pin the collection and Surface in the
+app's `go.mod`, match all six Surface npm packages to that SDK and install registry
+items from the same Surface tag. For example, importing
 `github.com/hollis-labs/manifold-modules/modules/notes` registers Notes. Unselected
 modules are not imported into the app binary. Preserve app-local modules and
 settings when adopting shared modules.
@@ -39,6 +39,15 @@ Workflow developer samples intentionally compose Align/Trackers views. Select
 those backends in a developer sample app. They are optional composition, not a
 core dependency. Module extraction preserves existing behavior and provider
 defaults; it does not change runtime/schema protocols.
+
+## Connect to remote providers
+
+Select `connections` for the setup UI and supply the management handler in the host.
+For Go provider access add the independent dependency
+`go get github.com/hollis-labs/manifold-modules/connect@v0.1.0`.
+A collection upgrade alone does not install the SDK. The [Connect guide](connect/README.md)
+and [control example](connect/examples/control/README.md) are in the repository checkout.
+Nested modules are omitted from the parent Go download.
 
 ## Develop a module
 
