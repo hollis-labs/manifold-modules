@@ -33,6 +33,8 @@ Access depends on sign-in:
 - **Sign-in off:** the app's one local owner can use them.
 - **`Backend.Allow`:** replaces both rules with your own.
 
+Every route refuses a request the browser marks `Sec-Fetch-Site: cross-site` (403 `cross_site`), and every POST must be `Content-Type: application/json` (415 `expected_json`). A page on another site cannot drive the screen with a form or a "simple" request that skips the CORS preflight.
+
 ## Routes
 
 Paths are relative to `/api/m/connections/`. Each route forwards to the management handler. Every POST body is JSON and takes only the fields that its action names. The module turns `revision` into `If-Match` before forwarding.

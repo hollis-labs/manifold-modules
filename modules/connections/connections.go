@@ -25,6 +25,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"regexp"
 	"sync"
@@ -170,6 +171,18 @@ func forward(w http.ResponseWriter, r *http.Request, b Backend, method, path, re
 
 func guard(next func(http.ResponseWriter, *http.Request, Backend)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A page on another site must not drive this screen: refuse what a browser marks as
+		// cross-site, and a POST that is not JSON (a "simple" request needs no CORS preflight).
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			fail(w, http.StatusForbidden, "cross_site")
+			return
+		}
+		if r.Method == http.MethodPost {
+			if typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || typ != "application/json" {
+				fail(w, http.StatusUnsupportedMediaType, "expected_json")
+				return
+			}
+		}
 		b := backend()
 		if !allowed(r, b) {
 			fail(w, http.StatusForbidden, "forbidden")

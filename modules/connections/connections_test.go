@@ -71,7 +71,7 @@ func TestRoutesRefuseMalformedActions(t *testing.T) {
 	h := moduletest.Start(t, &mod{})
 
 	for _, c := range []struct{ path, body string }{
-		{"/connections/tasks/key", `{"key":"k"}`},                          // no revision
+		{"/connections/tasks/key", `{"key":"k"}`},                           // no revision
 		{"/connections/tasks/key", `{"revision":"r","code":"c","key":"k"}`}, // a field the action does not take
 		{"/connections/tasks/pair", `{"revision":"r"}`},                     // no code
 		{"/connections/tasks/create", `{"target":"hub","revision":"r"}`},    // create takes no revision
@@ -124,4 +124,52 @@ func TestNotMountedAndAccess(t *testing.T) {
 	if call(&module.User{Kind: "service", Scopes: []string{"app.connections"}}) != 200 || call(nil) != 403 {
 		t.Fatal("app Allow not applied")
 	}
+}
+
+func TestRoutesRefuseCrossSiteRequests(t *testing.T) {
+	rc := &recorder{}
+	Mount(Backend{Manage: rc})
+	t.Cleanup(func() { Mount(Backend{}) })
+	h := moduletest.Start(t, &mod{})
+	call := func(method, path, ctype, site, body string) int {
+		req := httptest.NewRequest(method, "/api/m/connections"+path, strings.NewReader(body))
+		if ctype != "" {
+			req.Header.Set("Content-Type", ctype)
+		}
+		if site != "" {
+			req.Header.Set("Sec-Fetch-Site", site)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Code
+	}
+	t.Run("text/plain POST is refused", func(t *testing.T) {
+		for _, ctype := range []string{"text/plain", "text/plain;charset=UTF-8", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", ""} {
+			if code := call("POST", "/connections/tasks/create", ctype, "", `{"target":"hub"}`); code != 415 {
+				t.Errorf("Content-Type %q: %d, want 415", ctype, code)
+			}
+		}
+	})
+	t.Run("cross-site request is refused", func(t *testing.T) {
+		if code := call("POST", "/connections/tasks/create", "application/json", "cross-site", `{"target":"hub"}`); code != 403 {
+			t.Errorf("cross-site POST: %d, want 403", code)
+		}
+		if code := call("GET", "/connections", "", "cross-site", ""); code != 403 {
+			t.Errorf("cross-site GET: %d, want 403", code)
+		}
+	})
+	if len(rc.seen) != 0 {
+		t.Fatal("a refused request reached management", rc.seen)
+	}
+	t.Run("same-origin JSON request works", func(t *testing.T) {
+		if code := call("POST", "/connections/tasks/create", "application/json; charset=utf-8", "same-origin", `{"target":"hub"}`); code != 200 {
+			t.Errorf("same-origin JSON POST: %d, want 200", code)
+		}
+		if code := call("GET", "/connections", "", "same-origin", ""); code != 200 {
+			t.Errorf("same-origin GET: %d, want 200", code)
+		}
+		if rc.last() != "GET /connections  " {
+			t.Errorf("management saw %q", rc.last())
+		}
+	})
 }
