@@ -1,0 +1,11 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "fleet",
+  "url_env": "FLEET_URL",
+  "local_key_ref": "FLEET_KEY_FILE",
+  "sources": [
+    "fleet.presence"
+  ],
+  "ttl": "10s",
+  "stale_if_error": "0s"
+}

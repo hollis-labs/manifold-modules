@@ -20,6 +20,8 @@ In a consuming Go module run `go get github.com/hollis-labs/manifold-modules/con
 The release tag in this repository is `connect/v0.1.0`. Use a full repository checkout for
 the examples that need the parent collection or their own Go modules.
 
+See [service profiles and offline generation](PROVIDERS.md) for the read-only operational adapters, their access requirements and test commands.
+
 Try the [three-provider control surface](examples/control/README.md) for an editable Torque task queue, Reporting daily costs and Cerberus resource status. It runs locally with sample data or explicit provider profiles.
 
 Run these commands from this directory. They use disposable Reporting, Torque and Cerberus HTTP fixtures. Each CLI invocation starts with fresh fixture data.

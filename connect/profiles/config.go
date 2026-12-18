@@ -138,9 +138,11 @@ func (c Config) validate(p *connect.Policy) error {
 		if c.REST == nil || c.Spec == "" {
 			return errors.New("select a REST operation and a local OpenAPI spec in the profile")
 		}
-	case "torque", "reporting", "cerberus":
+	case "torque", "reporting":
 	default:
-		return fmt.Errorf("unknown provider %q", c.Provider)
+		if _, ok := services[c.Provider]; !ok {
+			return fmt.Errorf("unknown provider %q", c.Provider)
+		}
 	}
 	if c.Provider != "postgres" && c.Relation != "" ||
 		c.Provider != "graphql" && c.Graph != nil ||
@@ -256,8 +258,6 @@ func (c Config) open(ctx context.Context, base string, p connect.Policy) ([]*con
 	case "reporting":
 		sources, e := connect.Reporting(ctx, h, p)
 		return sources, noop, e
-	case "cerberus":
-		s = connect.Cerberus(h, p)
 	case "torque":
 		s = connect.Torque(h, p, c.LocalKeyRef != "")
 	case "openapi":
@@ -269,7 +269,15 @@ func (c Config) open(ctx context.Context, base string, p connect.Policy) ([]*con
 	case "graphql":
 		s, err = wire.GraphQL(ctx, h, *c.Graph, p)
 	default:
-		return nil, noop, fmt.Errorf("unknown provider %q", c.Provider)
+		adapters, ok := services[c.Provider]
+		if !ok {
+			return nil, noop, fmt.Errorf("unknown provider %q", c.Provider)
+		}
+		sources := make([]*connect.Source, 0, len(adapters))
+		for _, makeSource := range adapters {
+			sources = append(sources, makeSource(h, p))
+		}
+		return sources, noop, nil
 	}
 	if err != nil {
 		return nil, noop, err

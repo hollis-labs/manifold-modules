@@ -1,0 +1,11 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "model-intel",
+  "url_env": "MODEL_INTEL_URL",
+  "local_key_ref": "MODEL_INTEL_KEY_FILE",
+  "sources": [
+    "model-intel.offerings"
+  ],
+  "ttl": "5m",
+  "stale_if_error": "0s"
+}

@@ -1,0 +1,12 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "usage-monitor",
+  "url_env": "USAGE_MONITOR_URL",
+  "local_key_ref": "USAGE_MONITOR_KEY_FILE",
+  "sources": [
+    "usage-monitor.capacity",
+    "usage-monitor.sources"
+  ],
+  "ttl": "30s",
+  "stale_if_error": "0s"
+}

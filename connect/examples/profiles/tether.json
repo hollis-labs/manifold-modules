@@ -1,0 +1,11 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "tether",
+  "url_env": "TETHER_URL",
+  "local_key_ref": "TETHER_KEY_FILE",
+  "sources": [
+    "tether.sessions"
+  ],
+  "ttl": "10s",
+  "stale_if_error": "0s"
+}

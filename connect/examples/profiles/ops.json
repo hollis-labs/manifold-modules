@@ -1,0 +1,11 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "ops",
+  "url_env": "OPS_URL",
+  "bearer_file_env": "OPS_TOKEN_FILE",
+  "sources": [
+    "ops.items"
+  ],
+  "ttl": "30s",
+  "stale_if_error": "0s"
+}

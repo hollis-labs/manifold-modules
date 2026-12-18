@@ -1,0 +1,12 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "tesseract",
+  "url_env": "TESSERACT_URL",
+  "local_key_ref": "TESSERACT_KEY_FILE",
+  "sources": [
+    "tesseract.namespaces",
+    "tesseract.queue"
+  ],
+  "ttl": "30s",
+  "stale_if_error": "0s"
+}
