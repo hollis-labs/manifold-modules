@@ -46,16 +46,20 @@ func (d Descriptor) clone() Descriptor {
 }
 
 type Query struct {
-	ID     string `json:"id,omitempty"`
-	Cursor string `json:"cursor,omitempty"`
-	From   string `json:"from,omitempty"`
-	To     string `json:"to,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
+	WorkstreamID string `json:"workstream_id,omitempty"`
+	ID           string `json:"id,omitempty"`
+	Cursor       string `json:"cursor,omitempty"`
+	From         string `json:"from,omitempty"`
+	To           string `json:"to,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
 }
 type Page[T any] struct {
-	Rows       []T    `json:"rows"`
-	NextCursor string `json:"next_cursor,omitempty"`
-	Truncated  bool   `json:"truncated"`
+	// ResumeCursor checkpoints an incremental feed even when caught up.
+	// Only NextCursor indicates that another page is immediately available.
+	ResumeCursor string `json:"resume_cursor,omitempty"`
+	Rows         []T    `json:"rows"`
+	NextCursor   string `json:"next_cursor,omitempty"`
+	Truncated    bool   `json:"truncated"`
 }
 type RawPage = Page[json.RawMessage]
 type Snapshot[T any] struct {
@@ -135,6 +139,9 @@ func copyResult(r Result) Result {
 func (s *Source) Read(ctx context.Context, q Query, refresh bool) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
+	}
+	if q.WorkstreamID != "" && (!slices.Contains(s.desc.Filters, "workstream_id") || len(q.WorkstreamID) > 256) {
+		return Result{}, ErrInvalid
 	}
 	if q.Limit == 0 {
 		q.Limit = 50

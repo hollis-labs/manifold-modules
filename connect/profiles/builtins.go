@@ -13,6 +13,7 @@ var services = map[string][]readAdapter{
 	"registry":          {connect.RegistryRecords},
 	"ops":               {connect.OpsItems},
 	"tether":            {connect.TetherSessions},
+	"events":            {connect.EventsActivity},
 	"fleet":             {connect.FleetPresence},
 	"pipeline":          {connect.PipelineItems},
 	"tesseract":         {connect.TesseractNamespaces, connect.TesseractQueue},

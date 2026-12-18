@@ -66,3 +66,22 @@ The first column links to the matching profile. The scopes describe provider beh
 - Follow `NextCursor` with the same filters, identity and limit. `Truncated` without a cursor is a partial result. Some services return the entire list before Connect applies a local limit. The response limit is 8 MiB. For Registry, Ops or MCP Gateway use `-id` to select one row.
 - Transcript statistics default to sessions active over seven UTC calendar days through today. `-from` and `-to` select inclusive days. Groups use the session start day, which can precede the window. A full 200-group result is conservatively marked partial.
 - Diff Service computes comparisons on demand. For approved text, call `connect.CompareText(ctx, h, before, after)` with an app-configured `connect.HTTP`. Both UTF-8 inputs are sent to `/v1/compare`. Connect limits each to 1 MiB and the service may impose tighter limits. This returns counts, a newline-only indicator and a fallback flag. It bypasses the catalog and Connect cache. Provisioning never submits text or publishes an artifact.
+
+## Shared Events for workstream activity
+
+Use the [Events profile](examples/profiles/events.json) to pull the shared runtime log from `GET /v1/events`. The `events.activity` provider is independent of the in-process cache invalidator in `events.go`. It reads event metadata, summaries and selected scope identifiers. It omits payloads, private messages and arbitrary envelope fields. This is a pull adapter. It does not publish, open SSE streams or join comments to workstreams.
+
+Have the provider owner issue a dedicated named read key for the installation (`events key create` with `--read`, without write or operator privileges). Set `EVENTS_URL` to the HTTPS service mount and `EVENTS_READER_KEY_FILE` to its protected 0600 file. A named reader needs no Warden exchange. Keep this credential separate from the Ops service key. The provider controls visibility. A workstream filter selects data within that visibility and is not an access boundary.
+
+```sh
+go run ./cmd/connect -builtins generate events.activity
+go run ./cmd/connect -config examples/profiles/events.json test events.activity
+go run ./cmd/connect -config examples/profiles/events.json -workstream-id "${WORKSTREAM_ID:?required}" -limit 25 read events.activity
+```
+
+Use the exact `scope.workstream_id` the publisher stamped. With no filter the source reads every event visible to the credential. A task-only event needs separate correlation data to appear in a workstream. An empty filtered page alone says nothing about whether a workstream is active.
+
+1. Read `source.Read(ctx, connect.Query{WorkstreamID: id, Limit: 25}, false)`. The first page starts at the oldest retained event. Each request reads at most 50 events and is subject to Connect's response byte limit. Reduce the limit for unusually large events.
+2. Apply rows in order and deduplicate by event ID. Save `ResumeCursor` per installation and workstream only after the page is applied, including empty filtered pages. Keep opaque cursors separate when switching providers or filters.
+3. When `NextCursor` is present, set `Query.Cursor` to it and continue immediately. At the head, poll later using the saved `ResumeCursor` in `Query.Cursor`. Read with refresh for an immediate poll. The example profile caches each query for five seconds.
+4. Use `errors.As` with `*connect.EventGap` for pruned history, a cursor ahead of the log or a replaced epoch. Mark the view incomplete and reconcile before adopting the suggested `ResumeCursor`. Clear the cursor to deliberately replay retained history. Surface denials separately from quiet periods.
