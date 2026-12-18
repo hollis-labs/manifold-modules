@@ -129,3 +129,23 @@ func TestCerberusOperationValidation(t *testing.T) {
 		t.Fatal("accepted cross-provider operation")
 	}
 }
+
+func TestCerberusTokenScopes(t *testing.T) {
+	cfg := Config{Version: connect.CatalogVersion, Provider: "cerberus", URLVar: "API_URL",
+		CerberusOperations: []cerberus.Operation{cerberus.PatchHostsByName},
+		Warden:             &WardenConfig{URLVar: "WARDEN_URL", ParentFileVar: "APP_PARENT_FILE", Audience: "cerberus", Scopes: []string{"cerberus.read"}}}
+	if cfg.Validate(connect.Policy{}) == nil {
+		t.Fatal("admin operation with read-only Warden token")
+	}
+	cfg.Warden = nil
+	cfg.LocalKeyRef, cfg.Audience = "KEY_FILE", "cerberus"
+	cfg.PairScopes = []string{"cerberus.admin", "cerberus.read"}
+	cfg.SubstrateToken = &SubstrateTokenConfig{Scopes: []string{"cerberus.read"}}
+	if cfg.Validate(connect.Policy{}) == nil {
+		t.Fatal("admin operation with downscoped token")
+	}
+	cfg.CerberusOperations = []cerberus.Operation{cerberus.GetHosts}
+	if err := cfg.Validate(connect.Policy{}); err != nil {
+		t.Fatal(err)
+	}
+}

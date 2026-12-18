@@ -45,7 +45,7 @@ defaults; it does not change runtime/schema protocols.
 Select `connections` for the setup UI and supply the management handler in the host.
 For Go provider access add the independent dependency
 `go get github.com/hollis-labs/manifold-modules/connect@v0.1.0`.
-A collection upgrade alone does not install the SDK. The [Connect guide](connect/README.md)
+For renewable credentials and the additional service adapters, follow the [candidate installation steps](connect/README.md#quick-start). A collection upgrade alone does not install the SDK. The [Connect guide](connect/README.md)
 and [control example](connect/examples/control/README.md) are in the repository checkout.
 Nested modules are omitted from the parent Go download.
 

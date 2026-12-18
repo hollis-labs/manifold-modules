@@ -45,11 +45,11 @@ type Client struct {
 }
 
 // Validate rejects unknown, duplicate and out-of-scope selections. A nil
-// scope list means the key was provisioned outside the pairing flow.
-func Validate(ops []Operation, pairScopes []string) error {
+// scope list means the credential has no scope declaration.
+func Validate(ops []Operation, grantedScopes []string) error {
 	seen := make(map[Operation]bool)
 	for _, op := range ops {
-		if op.Scope() == "" || seen[op] || pairScopes != nil && !slices.Contains(pairScopes, op.Scope()) {
+		if op.Scope() == "" || seen[op] || grantedScopes != nil && !slices.Contains(grantedScopes, op.Scope()) {
 			return connect.ErrInvalid
 		}
 		seen[op] = true
@@ -168,6 +168,12 @@ func (c *Client) Do(ctx context.Context, op Operation, in Request, out any) erro
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if errors.Is(err, connect.ErrDenied) {
+			if method == http.MethodGet && c.invalidate != nil {
+				c.invalidate()
+			}
+			return connect.ErrDenied
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

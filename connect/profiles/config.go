@@ -170,7 +170,7 @@ func (c Config) validate(p *connect.Policy) error {
 		}
 	}
 	if c.CerberusOperations != nil {
-		if c.Provider != "cerberus" || len(c.CerberusOperations) == 0 || cerberus.Validate(c.CerberusOperations, c.PairScopes) != nil {
+		if c.Provider != "cerberus" || len(c.CerberusOperations) == 0 || cerberus.Validate(c.CerberusOperations, c.grantedScopes()) != nil {
 			return errors.New("expected explicit Cerberus operations within the configured scopes")
 		}
 	}
