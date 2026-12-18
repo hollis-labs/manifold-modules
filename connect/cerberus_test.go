@@ -107,3 +107,43 @@ func TestMalformedHosts(t *testing.T) {
 		}
 	}
 }
+
+func TestCerberusFleetSnapshot(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/mount/api/hosts/_fleet_snapshot" {
+			t.Error("expected stored snapshot")
+		}
+		switch r.URL.Query().Get("offset") {
+		case "0":
+			fmt.Fprint(w, `{"schema":"cerberus.fleet.snapshot.v1","next_offset":1,"hosts":[{"name":"node","roles":["build"],"stale":false,"reachable":true,"latest":{"cpu_percent":0,"private":"secret"},"series":[{"memory_used":32,"sample_at":null,"private":"secret"}],"unknown":"secret"}]}`)
+		case "1":
+			fmt.Fprint(w, `{"schema":"cerberus.fleet.snapshot.v1","hosts":[{"name":"idle","stale":true,"reachable":null,"latest":null,"metrics_gap":{"code":"probe_outdated","detail":"upgrade"}}]}`)
+		case "2":
+			fmt.Fprint(w, `{"schema":"cerberus.fleet.snapshot.v1","hosts":[],"next_offset":2}`)
+		default:
+			t.Error("unexpected offset")
+		}
+	}))
+	defer srv.Close()
+	s := CerberusFleetSnapshot(HTTP{Base: srv.URL + "/mount", Client: srv.Client()}, Policy{})
+	page, err := s.Read(t.Context(), Query{Limit: 1}, false)
+	if err != nil || !page.Truncated || page.NextCursor != "1" {
+		t.Fatal(err, page.NextCursor)
+	}
+	row := string(page.Rows[0])
+	if strings.Contains(row, "secret") || !strings.Contains(row, `"cpu_percent":0`) || !strings.Contains(row, `"memory_used":32`) {
+		t.Fatal(row)
+	}
+	for _, q := range []Query{{Cursor: page.NextCursor}, {Limit: 2}} {
+		p, err := s.Read(t.Context(), q, false)
+		if err != nil || p.Truncated || !strings.Contains(string(p.Rows[len(p.Rows)-1]), `"latest":null`) {
+			t.Fatal(err, p)
+		}
+	}
+	if _, err := s.Read(t.Context(), Query{Cursor: "2"}, false); !errors.Is(err, ErrSchema) {
+		t.Fatal(err)
+	}
+	if _, err := s.Read(t.Context(), Query{Cursor: "-1"}, false); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+}
