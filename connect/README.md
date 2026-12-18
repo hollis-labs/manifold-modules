@@ -27,6 +27,8 @@ the examples that need the parent collection or their own Go modules.
 
 For automatic setup, see [named keys, pairing and renewable Warden tokens](management/README.md#automatic-setup).
 
+See [typed write operations](WRITES.md) for opt-in writes with revisions, idempotency and cache invalidation.
+
 See [service profiles and offline generation](PROVIDERS.md) for the read-only operational adapters, their access requirements and test commands.
 
 Try the [three-provider control surface](examples/control/README.md) for an editable Torque task queue, Reporting daily costs and Cerberus resource status. It runs locally with sample data or explicit provider profiles.
