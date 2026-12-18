@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [connect/v0.2.0] - 2026-12-18
+
+- Declare app connections at startup with dedicated keys or scoped Substrate pairing. Restore working connections after restart and isolate setup failures per provider.
+- Opt into renewable Warden bearers or exchange a Substrate key for a narrower short-lived token. Hosts can supply a custom token source. A 401 can retry a bodyless GET once. Writes are never replayed by the credential transport.
+- Generate clients offline from built-in provider profiles. Read Cerberus inventory and stored fleet metrics, select server-side Cerberus operations explicitly, and resume shared Events activity by workstream.
+- Upgrade the independent Connect Go module with Go 1.26.12 or newer. The standalone example uses Substrate v0.2.0. Existing direct key profiles continue to work.
+
 ## [0.6.0] - 2026-12-18
 
 - **Connections** adds a browser setup module. The host supplies a connection manager. Users can pair, stage credentials, test and activate a binding.

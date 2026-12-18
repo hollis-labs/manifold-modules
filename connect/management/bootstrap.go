@@ -56,6 +56,36 @@ func Bootstrap(ctx context.Context, targets map[string]profiles.Config, defaults
 		paths[path] = true
 		paths[path+".lock"] = true
 	}
+	// A single rotating parent can serve several audiences at one issuer.
+	// Reserve its rotation files before considering any other key paths.
+	parents := map[string]string{}
+	for _, c := range targets {
+		if c.Warden == nil {
+			continue
+		}
+		parent := os.Getenv(c.Warden.ParentFileVar)
+		if parent == "" {
+			continue
+		}
+		path, err := filepath.Abs(parent)
+		if err != nil {
+			return nil, nil, connect.ErrInvalid
+		}
+		issuer := os.Getenv(c.Warden.URLVar)
+		if prior, ok := parents[path]; ok {
+			if prior != issuer {
+				return nil, nil, connect.ErrInvalid
+			}
+			continue
+		}
+		for _, file := range []string{path, path + ".lock", path + ".inflight"} {
+			if paths[file] {
+				return nil, nil, connect.ErrInvalid
+			}
+			paths[file] = true
+		}
+		parents[path] = issuer
+	}
 	for _, c := range targets {
 		if c.Provider == "reporting" && len(c.Sources) == 0 {
 			return nil, nil, connect.ErrInvalid

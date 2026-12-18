@@ -42,6 +42,63 @@ The CLI example uses `REGISTRY_KEY_FILE` as declared in that template.
 Repeat `-target` for additional providers. Without `-bootstrap` the command
 continues to wait for explicit setup of new connections.
 
+### Renewable Warden tokens
+
+Use this mode when the provider already accepts Warden tokens and the
+consumer has an enrolled app identity. Have the issuer administrator grant
+that app the exact audience and scopes it needs. The provider verifies the
+token and enforces its own permissions. For a provider that accepts a
+Substrate key, use the dedicated key above or one-time pairing below.
+
+In the example above, replace `local_key_ref` with this block at the same
+indentation. The [complete JSON profile](../examples/profiles/registry-warden.json)
+works with the same CLI and bootstrap flow.
+
+```yaml
+warden:
+  url_env: WARDEN_URL
+  parent_file_env: APP_PARENT_FILE
+  audience: registry
+  scopes: [registry.read]
+  ttl: 10m
+```
+
+1. Set `REGISTRY_URL` and `WARDEN_URL` to the trusted service mounts.
+   Both require HTTPS or numeric loopback HTTP. Redirects are disabled.
+   If using top-level `audience` to check the service manifest, it must
+   match `warden.audience`. Omit it for services without that manifest.
+2. Set `APP_PARENT_FILE` to the path of the app's rotating parent credential
+   (0600) in a writable private directory on persistent storage. Keep one
+   authoritative file per parent. Never copy a spent parent between replicas.
+   Several targets for the same issuer can use that file. Reserve the file,
+   its `.lock` and its `.inflight` sibling exclusively for the Warden client.
+3. Start the app. Activation probes the selected reads. The Warden client
+   exchanges and rotates the parent under lock, including during verification.
+   Only the short-lived bearer reaches the provider. Connect checks the
+   returned audience, exact scopes and expiry. It keeps the bearer in memory
+   per binding and shares a renewal among concurrent requests.
+4. On failure, check the mounts, grant, clocks and file permissions. Leave
+   any in-flight marker intact so Warden can retry an interrupted exchange.
+   If the issuer cannot settle the rotation, follow its recovery procedure.
+   Reopen the connection after replacing its identity or grant.
+
+The optional nested `ttl` requests a token lifetime in whole seconds. Omit
+it for the issuer default. Connect renews on demand before the returned
+expiry. The outer `ttl` controls data freshness independently. A cache hit
+can return data without contacting the provider. Disable caching and stale
+reads for operations that must recheck access on every request. A 401
+discards the bearer. Only a bodyless GET can retry once with a fresh token.
+A 403 or a failed recovery never permits stale fallback for that read.
+
+For another issuer, assign `profiles.Config.TokenSource` in Go before
+calling `management.Bootstrap`. Return `profiles.AccessToken` with an
+absolute expiry for the configured mount. Keep the app identity and grant
+stable for that binding. The hook owns any exchange, refresh credentials
+and issuer-specific policy. Return `connect.ErrUnavailable` only for
+transient failures. Other issuer errors become a generic refusal. This
+server-only hook cannot be provisioned as JSON. Each target uses one
+credential mode.
+
 ### One-time pairing
 
 If the provider supports scoped Substrate pairing, enable
@@ -73,6 +130,26 @@ pair_code_file_env: VIEWER_PAIR_CODE_FILE
    on every open. For providers without scoped pairing use a pre-issued key
    and omit the three pairing fields.
 
+### Short-lived tokens between Substrate apps
+
+For a provider with Substrate identity and service discovery, keep
+`local_key_ref` and `audience` on the target and add the following block.
+It works with either an existing named key or one-time pairing.
+
+```yaml
+substrate_token:
+  scopes: [registry.read]
+  ttl: 5m
+```
+
+Connect sends the named key only to `POST /api/token` on that mount and
+uses the returned bearer for provider operations. Each requested scope
+must be covered by the key. When pairing, request a subset of
+`pair_scopes` or the same set. The token's audience and scope set must
+match the request exactly. Renewal and 401 handling follow the Warden
+rules above. Failure never falls back to sending the key to the data API.
+Omit `substrate_token` to continue using a key directly.
+
 ### Startup and recovery
 
 - On success, retain the service for the app lifetime. Use `svc.Use(alias, fn)`
@@ -97,12 +174,10 @@ pair_code_file_env: VIEWER_PAIR_CODE_FILE
   alias while keeping it declared requests fresh setup on the next boot.
   Remove the host declaration too when retiring an integration.
 
-To exercise scoped exchange with a compatible Substrate checkout, include
-that checkout, `connect` and `connect/examples/standalone` in an external
-temporary Go workspace. In `examples/standalone` run
-`CONNECT_TEST_SCOPED_PAIRING=1 go test -race -count=1 -run TestStandalone .`
-with `GOWORK` pointing at its `go.work`. The pinned example dependency predates
-scoped exchange. Its default tests cover pre-issued keys and ordinary pairing.
+Run `go test -race -count=1 -run TestStandalone .` in
+`examples/standalone` to exercise scoped pairing with a provider and a
+consumer on Substrate v0.2.0. The test covers direct keys, a read-only
+token derived from a broader key and restart after removing the code.
 
 ## Run locally
 
