@@ -89,7 +89,7 @@ func TestToolErrorEnvelopes(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"result":{"structuredContent":null}}`:                                                    ErrSchema,
 		`{"jsonrpc":"2.0","id":1,"result":{"isError":true,"structuredContent":{"error":{"code":"backend_unavailable"}}}}`: ErrUnavailable,
 	} {
-		if err := decodeToolResponse([]byte(body), new(any)); !errors.Is(err, want) {
+		if err := decodeToolResponse([]byte(body), new(any), nil); !errors.Is(err, want) {
 			t.Errorf("got %v want %v", err, want)
 		}
 	}
