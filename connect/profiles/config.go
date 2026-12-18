@@ -23,6 +23,9 @@ import (
 // Config describes an app-owned binding. Endpoint and bearer fields name
 // environment variables. Spec is a local path to a trusted OpenAPI document.
 type Config struct {
+	SubstrateToken *SubstrateTokenConfig `json:"substrate_token,omitempty"`
+	Warden         *WardenConfig         `json:"warden,omitempty"`
+	TokenSource    TokenSource           `json:"-"`
 	// LocalKeyRef is a named credential for this installation. With no KeySource,
 	// it names the environment variable holding the protected key file path.
 	LocalKeyRef string    `json:"local_key_ref,omitempty"`
@@ -116,6 +119,26 @@ func (c Config) validate(p *connect.Policy) error {
 	if c.Sources != nil && len(c.Sources) == 0 {
 		return errors.New("empty source selection")
 	}
+	if sub := c.SubstrateToken; sub != nil {
+		if c.LocalKeyRef == "" || validateTokenRequest(c.Audience, sub.Scopes, sub.TTL) != nil {
+			return connect.ErrInvalid
+		}
+		for _, scope := range sub.Scopes {
+			if c.PairScopes != nil && !slices.Contains(c.PairScopes, scope) {
+				return connect.ErrInvalid
+			}
+		}
+	}
+	if c.Warden != nil || c.TokenSource != nil {
+		if c.Provider == "postgres" || c.LocalKeyRef != "" || c.TokenVar != "" || c.TokenFileVar != "" || c.KeySource != nil || c.KeyWriter != nil || c.PairCodeFileVar != "" || c.PairScopes != nil {
+			return errors.New("select a single HTTP credential source")
+		}
+		if w := c.Warden; w != nil {
+			if c.TokenSource != nil || w.validate() != nil || w.ParentFileVar == c.URLVar || c.Audience != "" && c.Audience != w.Audience {
+				return connect.ErrInvalid
+			}
+		}
+	}
 	if c.LocalKeyRef != "" && (c.TokenVar != "" || c.TokenFileVar != "" || c.Provider == "postgres" || c.KeySource == nil && !variable.MatchString(c.LocalKeyRef)) {
 		return errors.New("select a single local key reference for an HTTP provider")
 	}
@@ -170,6 +193,18 @@ func (c Config) validate(p *connect.Policy) error {
 		return errors.New("profile contains settings for a different provider")
 	}
 	return nil
+}
+
+// grantedScopes describes the token on data requests, which may be
+// narrower than the original pairing.
+func (c Config) grantedScopes() []string {
+	if c.SubstrateToken != nil {
+		return c.SubstrateToken.Scopes
+	}
+	if c.Warden != nil {
+		return c.Warden.Scopes
+	}
+	return c.PairScopes
 }
 
 func (c Config) bearer(ctx context.Context, base string) (string, error) {
@@ -262,7 +297,19 @@ func (c Config) open(ctx context.Context, base string, p connect.Policy) ([]*con
 		}
 	}
 	client := httpClient()
-	if c.TokenVar != "" || c.TokenFileVar != "" || c.LocalKeyRef != "" {
+	if c.Warden != nil || c.TokenSource != nil {
+		if !protected(u) {
+			return nil, noop, errors.New("renewable credentials require HTTPS or loopback")
+		}
+		mint := c.TokenSource
+		if c.Warden != nil {
+			mint, err = c.Warden.source()
+			if err != nil {
+				return nil, noop, err
+			}
+		}
+		client.Transport = &renewingTransport{base: base, mint: mint, now: time.Now}
+	} else if c.TokenVar != "" || c.TokenFileVar != "" || c.LocalKeyRef != "" {
 		if !protected(u) {
 			return nil, noop, errors.New("bearer token requires HTTPS or loopback")
 		}
@@ -270,7 +317,11 @@ func (c Config) open(ctx context.Context, base string, p connect.Policy) ([]*con
 		if err != nil {
 			return nil, noop, err
 		}
-		client.Transport = bearerTransport{token}
+		if c.SubstrateToken != nil {
+			client.Transport = &renewingTransport{base: base, mint: c.SubstrateToken.source(token, c.Audience), now: time.Now}
+		} else {
+			client.Transport = bearerTransport{token}
+		}
 	}
 	h := connect.HTTP{Base: base, Client: client}
 	var s *connect.Source
@@ -279,7 +330,8 @@ func (c Config) open(ctx context.Context, base string, p connect.Policy) ([]*con
 		sources, e := connect.Reporting(ctx, h, p)
 		return sources, noop, e
 	case "torque":
-		s = connect.Torque(h, p, c.LocalKeyRef != "" && (len(c.PairScopes) == 0 || slices.Contains(c.PairScopes, "torque.write")))
+		scopes := c.grantedScopes()
+		s = connect.Torque(h, p, c.LocalKeyRef != "" && len(scopes) == 0 || slices.Contains(scopes, "torque.write"))
 	case "openapi":
 		spec, e := os.ReadFile(c.Spec)
 		if e != nil {

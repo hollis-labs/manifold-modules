@@ -12,13 +12,15 @@
 > `profiles.WriteKeyFile`) and the lifecycle proof below were added in
 > CW-20261218-0004. It is not part of the module collection under `modules/`.
 
-An isolated Go SDK for binding an application to provider operations. The same bound source feeds a generated Go client, a runtime browser and a Surface module. The core requires Go 1.25 or newer and runs without an agent or Studio. The import path is `github.com/hollis-labs/manifold-modules/connect`.
+An isolated Go SDK for binding an application to provider operations. The same bound source feeds a generated Go client, a runtime browser and a Surface module. The core requires Go 1.26.12 or newer and runs without an agent or Studio. The import path is `github.com/hollis-labs/manifold-modules/connect`.
 
 ## Quick start
 
 In a consuming Go module run `go get github.com/hollis-labs/manifold-modules/connect@v0.1.0`.
 The release tag in this repository is `connect/v0.1.0`. Use a full repository checkout for
 the examples that need the parent collection or their own Go modules.
+
+For automatic setup, see [named keys, pairing and renewable Warden tokens](management/README.md#automatic-setup). The Warden profiles and host token hook require this checkout and postdate `connect/v0.1.0`.
 
 See [service profiles and offline generation](PROVIDERS.md) for the read-only operational adapters, their access requirements and test commands.
 
@@ -93,7 +95,7 @@ go run ./cmd/connect -config examples/profiles/openapi.json provision inventory.
 
 ### Lifecycle verified
 
-`TestConnectionLifecycle` in [examples/standalone/lifecycle_test.go](examples/standalone/lifecycle_test.go) runs two independent Substrate apps in one process. A is the consumer, with Connect management behind its own owner session. B is the provider, with real Substrate identity at hollis-labs/substrate d054c67, which adds key rotation and revokes JWTs minted from a revoked key. Each step is a subtest and depends on the previous one.
+`TestConnectionLifecycle` in [examples/standalone/lifecycle_test.go](examples/standalone/lifecycle_test.go) runs two independent Substrate apps in one process. A is the consumer, with Connect management behind its own owner session. B is the provider, with real Substrate identity from hollis-labs/substrate v0.2.0, which adds key rotation and revokes JWTs minted from a revoked key. Each step is a subtest and depends on the previous one.
 
 | Step | Subtest | What it checks |
 |---|---|---|
@@ -101,7 +103,7 @@ go run ./cmd/connect -config examples/profiles/openapi.json provision inventory.
 | b. Restart | `b_restart` | A new `Service` over the same settings file restores the connection without re-pairing and keeps working. |
 | c. Rotation | `c_rotation` | B rotates the key with an overlap. Both keys work inside it. A stages, tests and activates the successor, which atomically replaces the key file (new inode). After the overlap only the successor works, and A keeps working, also after a restart. |
 | d. Failed replacement | `d_failed_replacement` | Empty and malformed keys are refused at staging. A key B never issued and the retired predecessor fail test and activation. The binding, the key file and a restart stay on the last working key. |
-| e. Explicit revoke | `e_explicit_revoke` | After B revokes A's key, A's next read, cached read and write fail with `connect.ErrDenied` wrapping HTTP 401. Every request A sent presented only the revoked key. A restart leaves `restore_pending` with `provider_denied` and no binding. A JWT minted from the key before the revoke is refused. Connect does not call `/api/token`, so this checks B's side of the contract. |
+| e. Explicit revoke | `e_explicit_revoke` | After B revokes A's key, A's next read, cached read and write fail with `connect.ErrDenied` wrapping HTTP 401. Every request A sent presented only the revoked key. A restart leaves `restore_pending` with `provider_denied` and no binding. A JWT minted from the key before the revoke is refused. This direct-key scenario checks revocation at B. The scoped pairing tests also exercise Connect’s optional `substrate_token` exchange. |
 | f. Rollback | `f_rollback` | Re-pairing stages the new key through `StageKey`. Activation makes A work again, also after a restart. |
 | g. Two copies | `g_two_copies` | A second copy of A with its own settings and key file pairs under another name. B rotates its key through `POST /api/identity/keys/{id}/rotate`. Revoking the first copy's key leaves the second copy working and attributed to its own key. |
 

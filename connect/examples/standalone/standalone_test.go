@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/hollis-labs/libs/security/secrets"
@@ -69,9 +70,15 @@ func TestStandalone(t *testing.T) {
 	defer fixture.Close()
 	var mu sync.Mutex
 	var lastWriter string
+	var tokenOnly atomic.Bool
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/") {
 			auth.ServeHTTP(w, r)
+			return
+		}
+		if tokenOnly.Load() && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer key_") {
+			t.Error("long-lived key reached the data API")
+			w.WriteHeader(401)
 			return
 		}
 		principal, err := id.Verify(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
@@ -82,6 +89,11 @@ func TestStandalone(t *testing.T) {
 		scope := "torque.read"
 		if r.Method != "GET" {
 			scope = "torque.write"
+		}
+		if tokenOnly.Load() && principal.HasScope("torque.write") {
+			t.Error("data token retained the parent's write authority")
+			w.WriteHeader(403)
+			return
 		}
 		if !principal.HasScope(scope) {
 			w.WriteHeader(403)
@@ -145,9 +157,17 @@ func TestStandalone(t *testing.T) {
 		}
 		return meta
 	}
-	if os.Getenv("CONNECT_TEST_SCOPED_PAIRING") == "1" {
-		t.Run("scoped pairing", func(t *testing.T) {
-			w := post("/api/identity/pairing-codes", map[string]any{"name": "viewer", "scopes": []string{"torque.read"}}, owner, 201)
+	for _, exchange := range []bool{false, true} {
+		t.Run(fmt.Sprintf("scoped pairing exchange=%t", exchange), func(t *testing.T) {
+			tokenOnly.Store(exchange)
+			defer tokenOnly.Store(false)
+			var sub *profiles.SubstrateTokenConfig
+			scopes := []string{"torque.read"}
+			if exchange {
+				sub = &profiles.SubstrateTokenConfig{Scopes: []string{"torque.read"}, TTL: "5m"}
+				scopes = append(scopes, "torque.write")
+			}
+			w := post("/api/identity/pairing-codes", map[string]any{"name": "viewer", "scopes": scopes}, owner, 201)
 			var data struct{ Code string }
 			check(t, json.Unmarshal(w.Body.Bytes(), &data))
 			dir := t.TempDir()
@@ -155,7 +175,13 @@ func TestStandalone(t *testing.T) {
 			check(t, os.WriteFile(codeFile, []byte(data.Code), 0600))
 			t.Setenv("APP_PAIR_FILE", codeFile)
 			t.Setenv("APP_KEY_FILE", filepath.Join(dir, "key"))
-			run, err := boot.Start(t.Context(), "viewer", nil, `{"viewer":{"connect":{"tasks":{"version":"manifold.connect/v1","provider":"torque","url_env":"TEST_PROVIDER","local_key_ref":"APP_KEY_FILE","audience":"torque","pair_code_file_env":"APP_PAIR_FILE","pair_scopes":["torque.read"],"sources":["torque.tasks"]}}}}`)
+			target := profiles.Config{
+				Version: connect.CatalogVersion, Provider: "torque", URLVar: "TEST_PROVIDER", LocalKeyRef: "APP_KEY_FILE",
+				Audience: "torque", PairCodeFileVar: "APP_PAIR_FILE", PairScopes: scopes, SubstrateToken: sub, Sources: []string{"torque.tasks"},
+			}
+			cfg, err := json.Marshal(map[string]any{"viewer": map[string]any{"connect": map[string]any{"tasks": target}}})
+			check(t, err)
+			run, err := boot.Start(t.Context(), "viewer", nil, string(cfg))
 			check(t, err)
 			defer run.Stop(context.Background())
 			state := management.FileStore(filepath.Join(dir, "state"))

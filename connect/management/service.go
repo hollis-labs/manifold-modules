@@ -113,6 +113,7 @@ func New(targets map[string]profiles.Config, defaults connect.Policy) (*Service,
 		return nil, err
 	}
 	for name, c := range s.targets {
+		c.TokenSource = targets[name].TokenSource
 		c.KeySource = targets[name].KeySource
 		c.KeyWriter = targets[name].KeyWriter
 		s.targets[name] = c

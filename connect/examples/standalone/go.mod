@@ -5,7 +5,7 @@ go 1.26.12
 require (
 	github.com/hollis-labs/libs/security/secrets v0.1.0
 	github.com/hollis-labs/manifold-modules/connect v0.0.0
-	github.com/hollis-labs/substrate v0.1.1-0.20261218013135-d054c67b365c
+	github.com/hollis-labs/substrate v0.2.0
 )
 
 require (
@@ -30,6 +30,7 @@ require (
 	github.com/hollis-labs/libs/security/auth v0.4.0 // indirect
 	github.com/hollis-labs/libs/security/redact v0.2.0 // indirect
 	github.com/hollis-labs/libs/ui/ui-go v0.5.0 // indirect
+	github.com/hollis-labs/warden v0.2.1-0.20261216163742-b832a08d9aba // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
