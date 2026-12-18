@@ -23,6 +23,11 @@ func (h HTTP) callTool(ctx context.Context, name string, args any, out any) erro
 		return err
 	}
 	defer resp.Body.Close()
+	return readToolReply(resp, out, nil)
+}
+
+// readToolReply decodes one bounded tool reply, JSON or event stream.
+func readToolReply(resp *http.Response, out any, classify errorClassifier) error {
 	body := &io.LimitedReader{R: resp.Body, N: maxResponseBytes + 1}
 	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if media != "text/event-stream" {
@@ -30,7 +35,7 @@ func (h HTTP) callTool(ctx context.Context, name string, args any, out any) erro
 		if err != nil || body.N <= 0 {
 			return ErrSchema
 		}
-		return decodeToolResponse(b, out)
+		return decodeToolResponse(b, out, classify)
 	}
 
 	// Some providers send a priming event or progress notification before
@@ -57,7 +62,7 @@ func (h HTTP) callTool(ctx context.Context, name string, args any, out any) erro
 					return ErrSchema
 				}
 				if msg.Method == "" || msg.ID != nil {
-					return decodeToolResponse(data, out)
+					return decodeToolResponse(data, out, classify)
 				}
 			}
 			data = data[:0]
@@ -68,7 +73,11 @@ func (h HTTP) callTool(ctx context.Context, name string, args any, out any) erro
 	}
 }
 
-func decodeToolResponse(b []byte, out any) error {
+// errorClassifier lets a write adapter read a provider error envelope (code
+// and structured content) before the default read classification applies.
+type errorClassifier func(code string, structured json.RawMessage) error
+
+func decodeToolResponse(b []byte, out any, classify errorClassifier) error {
 	var msg struct {
 		JSONRPC string
 		ID      int
@@ -87,6 +96,9 @@ func decodeToolResponse(b []byte, out any) error {
 		return ErrSchema
 	}
 	if status.Error != nil {
+		if classify != nil {
+			return classify(status.Error.Code, raw)
+		}
 		switch status.Error.Code {
 		case "unauthorized", "forbidden", "scope_required", "access_denied":
 			return ErrDenied
@@ -100,4 +112,25 @@ func decodeToolResponse(b []byte, out any) error {
 		return ErrSchema
 	}
 	return nil
+}
+
+// writeTool sends one tool call exactly once (no retry). classify maps the
+// provider's error code; anything it does not claim, and any 5xx, timeout or
+// malformed reply, is returned as an ordinary error so the SDK reports an
+// unknown outcome. Provider text is never read.
+func (h HTTP) writeTool(ctx context.Context, name string, args any, out any, classify errorClassifier) error {
+	req := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": name, "arguments": args}}
+	resp, err := h.exchange(ctx, http.MethodPost, "/mcp", "application/json, text/event-stream", req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return ErrDenied
+	case resp.StatusCode != http.StatusOK:
+		return &HTTPError{Status: resp.StatusCode}
+	}
+	return readToolReply(resp, out, classify)
 }
