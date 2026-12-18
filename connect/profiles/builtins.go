@@ -12,7 +12,7 @@ var services = map[string][]readAdapter{
 	"cerberus":          {connect.Cerberus, connect.CerberusHosts, connect.CerberusFleetSnapshot},
 	"registry":          {connect.RegistryRecords},
 	"ops":               {connect.OpsItems},
-	"tether":            {connect.TetherSessions},
+	"tether":            {connect.TetherSessions, connect.TetherSeats, connect.TetherSession, connect.TetherEvents},
 	"events":            {connect.EventsActivity},
 	"fleet":             {connect.FleetPresence},
 	"pipeline":          {connect.PipelineItems},
