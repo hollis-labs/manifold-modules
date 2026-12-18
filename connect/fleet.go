@@ -9,14 +9,16 @@ import (
 
 // FleetPresence reads Registry's fleet snapshot in online, stale, offline
 // order. A record can have several sessions. Session IDs, addresses, hosts,
-// notes and handoffs are intentionally omitted.
+// notes and handoffs are intentionally omitted. It needs the presence-only
+// scope registry.fleet.read. Typed lifecycle writes (login, heartbeat, logout of
+// the caller's own session) are opt-in; see EnableFleetWrites and FLEET.md.
 func FleetPresence(h HTTP, p Policy) *Source {
 	d := Descriptor{ID: "fleet.presence", Label: "Fleet presence",
 		Columns: []Column{
 			{Name: "record_id", Type: "text"}, {Name: "runtime", Type: "text"}, {Name: "state", Type: "text"},
 			{Name: "login_at", Type: "timestamptz"}, {Name: "last_seen", Type: "timestamptz"},
 			{Name: "logout_at", Type: "timestamptz", Optional: true},
-		}}
+		}, Operations: fleetOperations()}
 	return Bind(d, p, func(ctx context.Context, q Query) (RawPage, error) {
 		var who struct {
 			Online  []json.RawMessage `json:"online"`
