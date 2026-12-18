@@ -97,7 +97,7 @@ func run() error {
 		if e != nil {
 			return e
 		}
-		registry, err = connect.NewRegistry(append(sources, connect.Torque(h, p, true))...)
+		registry, err = connect.NewRegistry(append(sources, connect.Torque(h, p, true), connect.Cerberus(h, p))...)
 		if err != nil {
 			return err
 		}

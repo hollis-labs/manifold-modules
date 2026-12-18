@@ -138,7 +138,7 @@ func (c Config) validate(p *connect.Policy) error {
 		if c.REST == nil || c.Spec == "" {
 			return errors.New("select a REST operation and a local OpenAPI spec in the profile")
 		}
-	case "torque", "reporting":
+	case "torque", "reporting", "cerberus":
 	default:
 		return fmt.Errorf("unknown provider %q", c.Provider)
 	}
@@ -256,6 +256,8 @@ func (c Config) open(ctx context.Context, base string, p connect.Policy) ([]*con
 	case "reporting":
 		sources, e := connect.Reporting(ctx, h, p)
 		return sources, noop, e
+	case "cerberus":
+		s = connect.Cerberus(h, p)
 	case "torque":
 		s = connect.Torque(h, p, c.LocalKeyRef != "")
 	case "openapi":

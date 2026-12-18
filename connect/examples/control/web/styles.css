@@ -1,0 +1,12 @@
+@import "tailwindcss" source(none);
+@import "./src/components/surface.css";
+@source "./src/components/ui";
+@source "./*.tsx";
+@source "./index.html";
+
+.dark {
+  color-scheme: dark;
+}
+.light {
+  color-scheme: light;
+}
