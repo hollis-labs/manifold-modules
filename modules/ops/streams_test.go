@@ -374,3 +374,29 @@ func TestActivityRowKeepsAnUnknownSource(t *testing.T) {
 		t.Fatalf("known source = %+v", k)
 	}
 }
+
+// A tracker with a slug of its own is found by its title, and one that calls its items tasks is read.
+func TestTrackerByTitleAndTasks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"workstream_id":"fleet-cleanup","title":"Fleet cleanup","coordination":"CW-20990101-0002",
+			"tasks":[{"id":"CW-20990101-0003","title":"One","status":"done"},{"id":"CW-20990101-0004","title":"Two","status":"blocked"}]}`))
+	}))
+	defer srv.Close()
+	got, err := (&services{client: srv.Client()}).tracker(t.Context(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 2 || got.Tasks != nil {
+		t.Fatalf("tasks not read as items: %+v", got)
+	}
+	if p := got.progress(); p.Total != 2 || p.Done != 1 || p.Blocked != 1 {
+		t.Fatalf("progress = %+v", p)
+	}
+	all := []StreamTracker{got}
+	if trackerOf(all, streamA, "Fleet cleanup") == nil {
+		t.Fatal("not found by its title")
+	}
+	if trackerOf(all, streamA, "Other") != nil || trackerOf(all, streamA, "") != nil {
+		t.Fatal("found for another workstream")
+	}
+}

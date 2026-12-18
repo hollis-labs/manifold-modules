@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Activity finds more trackers.** A tracker whose `workstream_id` is a slug of its own is matched to its workstream by its title (the Registry name), and a tracker that lists its rows under `tasks` is read as `items`.
 - **The Activity window reads the Ops `activity` verb (S23c).** Each workstream's rows now come from the Ops service's `activity(workstream)`, asked by the Registry workstream id: status posts, the comments of the tasks linked to the workstream and its launch records together, one channel by workstream. The view no longer reads Tesseract or Torque itself or matches names, ids and coordination tasks. Needs `ops.ops_service_url` (the Ops `/mcp`) beside the shared services settings; an activity source the service could not read whole is named in the view's errors, never shown as an empty workstream.
 - **Operations over the shared services.** With `ops.warden_url` and `ops.warden_credential_file`, Operations reads Torque, Tesseract and the ops service directly with the app's own Warden identity, read-only, without Tether. Activity then also shows recent fleet-wide tasks and status entries that no workstream holds. Apps that use the Tether settings are unchanged.
 - Operations reads `ops/v2` items as workstreams.
