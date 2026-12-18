@@ -14,6 +14,8 @@
 
 An isolated Go SDK for binding an application to provider operations. The same bound source feeds a generated Go client, a runtime browser and a Surface module. The core requires Go 1.25 or newer and runs without an agent or Studio. The import path is `github.com/hollis-labs/manifold-modules/connect`.
 
+Start with the [integration runbook](RUNBOOK.md) for a working API-to-client example, provider configuration, app setup and troubleshooting.
+
 ## Quick start
 
 In a consuming Go module run `go get github.com/hollis-labs/manifold-modules/connect@v0.1.0`.
@@ -46,7 +48,7 @@ For the approved private homelab setup, use a named provider key per caller and 
 (cd examples/standalone && go test -count=1 -race ./...)
 ```
 
-The [proof](examples/standalone/standalone_test.go) simulates the destination's owner browser session and verifies the named key at the provider. It reads, renames, transitions and restores a task, repeats in a fresh consumer process, rotates credentials with an overlap and exercises revocation. Only test traffic uses numeric loopback. The actual Tachyon v2 deployment and live Torque provider still need their own integration proof.
+The [proof](examples/standalone/standalone_test.go) simulates the destination's owner browser session and verifies the named key at the provider. It reads, renames, transitions and restores a task, repeats in a fresh consumer process, rotates credentials with an overlap and exercises revocation. Only test traffic uses numeric loopback. Verify each deployed consumer with its own provider credential.
 
 ### Pair or supply a provider key
 
@@ -106,6 +108,8 @@ Run it with `(cd examples/standalone && go test -race -count=3 -run TestConnecti
 ### Manage connections through the API
 
 The [connection management API](management/README.md) lets a host register trusted target profiles and expose setup operations to a GUI or CLI. Users can inspect a target, select sources, adjust cache settings, test a draft and activate it. Apps read through the active registry. The standalone `cmd/connect-admin` host runs the same handler on a private Unix socket for development.
+
+For a ready-made setup screen, mount the [Connections module](../modules/connections/README.md) with this handler. It supports pairing, staging keys, testing, activation and recovery. Use the host to register targets and the management API to narrow source selections.
 
 ### Live settings in Go
 
@@ -222,6 +226,10 @@ sh verify-postgres.sh
 
 The optional Surface example follows its SDK's Go 1.26.12 pin. The PostgreSQL script needs `initdb`, `pg_ctl` and `psql`. It creates a disposable socket-only local cluster, runs read and pagination checks, compiles a client, exercises a temporary-table edit and shuts down the cluster.
 
-This isolated project covers the initial POC (CW-20261217-0018), core (CW-20261217-0020) and connection setup (CW-20261217-0026). Tests use local fixtures, a local GraphQL execution engine and disposable PostgreSQL. The separate live validation in CW-20261217-0024 exercised authenticated Torque reads, pagination, edits and cache invalidation on a dedicated task. Reporting was read through its loopback HTTP API on a private host with a temporary SSH transport and a read-only dashboard credential. The daily cost client and isolated Surface module both received live data. The dashboard query key identifies grouping dimensions within a day. Include the day when distinguishing rows across dates. No remote credentials are needed for the local suite. Published package paths, direct routing to Reporting from a developer machine, persistent or shared cache storage, durable event delivery, production browser pairing UI and Studio integration remain outside this build.
+The SDK and the Connections UI have separate release tags. Data caches and event deduplication are process-local. The host supplies network routing, persistent event delivery when needed and any Studio integration.
+
+### Historical validation
+
+This isolated project covers the initial POC (CW-20261217-0018), core (CW-20261217-0020) and connection setup (CW-20261217-0026). Tests use local fixtures, a local GraphQL execution engine and disposable PostgreSQL. The separate live validation in CW-20261217-0024 exercised authenticated Torque reads, pagination, edits and cache invalidation on a dedicated task. Reporting was read through its loopback HTTP API on a private host with a temporary SSH transport and a read-only dashboard credential. The daily cost client and isolated Surface module both received live data. The dashboard query key identifies grouping dimensions within a day. Include the day when distinguishing rows across dates. No remote credentials are needed for the local suite.
 
 On 2026-12-17 the Torque hub returned HTML at the discovery path and supported explicit authenticated provisioning. Reporting returned 404 for discovery and 200 for local health on that private host at `127.0.0.1:8996`. The tailnet shared-services host routed `/pipeline/*` only in its shared-services block. `/reporting/healthz` returned 404. Provisioning and live activation of the daily cost query passed using a temporary SSH transport with the dashboard key on that host. No SSH transport is installed by Connect.
