@@ -42,7 +42,7 @@ The first column links to the matching profile. The scopes describe provider beh
 | Profile | Source and operation | Provider access |
 |---|---|---|
 | [cerberus](examples/profiles/cerberus-inventory.json) | `cerberus.hosts` lists machines and reads a host by name. `cerberus.resources` lists resources and reads status by ID. See the [Cerberus runbook](cerberus/README.md) for the backend API client. | `cerberus.read` for all projections |
-| [registry](examples/profiles/registry.json) | `registry.records` lists `/v1/records` and looks up an exact ID at `/v1/record`. Cursor, up to 200 per page. | `registry.read` |
+| [registry](examples/profiles/registry.json) | `registry.records` lists `/v1/records` and looks up an exact ID at `/v1/record`. Cursor, up to 200 per page. | `registry.read` (writes: `registry.write`, host-enabled; see [REGISTRY.md](REGISTRY.md)) |
 | [ops](examples/profiles/ops.json) | `ops.items` lists items or reads one ID using `item_list` and `item_get` at `/mcp`. Partial if the store skipped unreadable items. | Named `ops.items.read` key or direct Warden `ops.read` |
 | [tether](examples/profiles/tether.json) | `tether.sessions` reads Tether v2 open sessions, state, queue and liveness from `/presence/v1/sessions`. No terminal content or launch actions. | `tether.presence` |
 | [fleet](examples/profiles/fleet.json) | `fleet.presence` reads online, stale and offline sessions from Registry's `/v1/fleet/who`. A record can have several sessions. | `registry.fleet.read` |
