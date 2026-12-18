@@ -1,0 +1,11 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "transcripts",
+  "url_env": "TRANSCRIPTS_URL",
+  "bearer_file_env": "TRANSCRIPTS_TOKEN_FILE",
+  "sources": [
+    "transcripts.stats"
+  ],
+  "ttl": "1m",
+  "stale_if_error": "0s"
+}

@@ -1,0 +1,11 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "diff-service",
+  "url_env": "DIFF_SERVICE_URL",
+  "bearer_file_env": "DIFF_SERVICE_TOKEN_FILE",
+  "sources": [
+    "diff-service.capabilities"
+  ],
+  "ttl": "5m",
+  "stale_if_error": "0s"
+}

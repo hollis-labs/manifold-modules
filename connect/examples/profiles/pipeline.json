@@ -1,0 +1,11 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "pipeline",
+  "url_env": "PIPELINE_URL",
+  "local_key_ref": "PIPELINE_KEY_FILE",
+  "sources": [
+    "pipeline.items"
+  ],
+  "ttl": "30s",
+  "stale_if_error": "0s"
+}

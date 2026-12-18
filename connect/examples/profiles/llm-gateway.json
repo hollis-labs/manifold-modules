@@ -1,0 +1,12 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "llm-gateway",
+  "url_env": "LLM_GATEWAY_URL",
+  "local_key_ref": "LLM_GATEWAY_KEY_FILE",
+  "sources": [
+    "llm-gateway.revisions",
+    "llm-gateway.status"
+  ],
+  "ttl": "30s",
+  "stale_if_error": "0s"
+}

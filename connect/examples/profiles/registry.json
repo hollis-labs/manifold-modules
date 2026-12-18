@@ -1,0 +1,11 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "registry",
+  "url_env": "REGISTRY_URL",
+  "local_key_ref": "REGISTRY_KEY_FILE",
+  "sources": [
+    "registry.records"
+  ],
+  "ttl": "1m",
+  "stale_if_error": "0s"
+}

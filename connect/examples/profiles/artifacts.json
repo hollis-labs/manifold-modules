@@ -1,0 +1,10 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "artifacts",
+  "url_env": "ARTIFACTS_URL",
+  "sources": [
+    "artifacts.recent"
+  ],
+  "ttl": "30s",
+  "stale_if_error": "0s"
+}

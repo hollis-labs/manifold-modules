@@ -34,15 +34,18 @@ type HTTP struct {
 	Client *http.Client
 }
 
-// DoJSON performs a single bounded request for a JSON operation returning HTTP 200.
-func (h HTTP) DoJSON(ctx context.Context, method, path string, in, out any) error {
+const maxResponseBytes = 8 << 20
+
+// request shares status mapping across JSON endpoints and fixed MCP reads.
+// The caller owns the body of a successful response.
+func (h HTTP) request(ctx context.Context, method, path, accept string, in any) (*http.Response, error) {
 	if h.Client == nil {
-		return fmt.Errorf("%w: missing HTTP client", ErrInvalid)
+		return nil, fmt.Errorf("%w: missing HTTP client", ErrInvalid)
 	}
 	var buf bytes.Buffer
 	if in != nil {
 		if err := json.NewEncoder(&buf).Encode(in); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	endpoint := h.Base
@@ -51,32 +54,42 @@ func (h HTTP) DoJSON(ctx context.Context, method, path string, in, out any) erro
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, &buf)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", accept)
 	resp, err := h.Client.Do(req)
 	if err != nil {
 		if errors.Is(err, ErrDenied) {
-			return ErrDenied
+			return nil, ErrDenied
 		}
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
-	defer resp.Body.Close()
+
 	if resp.StatusCode != 200 {
-		return &HTTPError{resp.StatusCode}
+		resp.Body.Close()
+		return nil, &HTTPError{resp.StatusCode}
 	}
-	const maxBody = 8 << 20
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	return resp, nil
+}
+
+// DoJSON performs a single bounded request for a JSON operation returning HTTP 200.
+func (h HTTP) DoJSON(ctx context.Context, method, path string, in, out any) error {
+	resp, err := h.request(ctx, method, path, "application/json", in)
 	if err != nil {
 		return err
 	}
-	if len(b) > maxBody {
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(b) > maxResponseBytes {
 		return errors.New("response over 8 MiB")
 	}
 	if err := json.Unmarshal(b, out); err != nil {

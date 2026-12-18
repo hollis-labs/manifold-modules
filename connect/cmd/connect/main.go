@@ -30,6 +30,7 @@ func main() {
 func run() error {
 	setup := setupOptions()
 	config := flag.String("config", "", "connector JSON profile")
+	builtins := flag.Bool("builtins", false, "use offline read-only service contracts for inspect, catalog, generate or diff")
 	offline := flag.String("catalog", "", "offline catalog snapshot")
 	record := flag.String("id", "", "fetch a single record from a source supporting ID lookup")
 	cursor := flag.String("cursor", "", "provider continuation")
@@ -54,6 +55,9 @@ func run() error {
 		return nil
 	}
 	selected := 0
+	if *builtins {
+		selected++
+	}
 	for _, v := range []string{*config, *offline, *pg, *reporting} {
 		if v != "" {
 			selected++
@@ -67,7 +71,7 @@ func run() error {
 	defer cancel()
 	preview := flag.Arg(0) == "inspect" && *setup != (setupFlags{})
 	if flag.Arg(0) == "discover" || flag.Arg(0) == "provision" || preview {
-		if *pg != "" || *reporting != "" || *offline != "" {
+		if *builtins || *pg != "" || *reporting != "" || *offline != "" {
 			return connect.ErrInvalid
 		}
 		return setup.run(ctx, *config, p)
@@ -79,8 +83,12 @@ func run() error {
 	var registry *connect.Registry
 	var err error
 	mode := "Local fixtures"
-	if *offline != "" {
-		contract, err = profiles.ReadCatalog(*offline)
+	if *builtins || *offline != "" {
+		if *builtins {
+			contract, err = profiles.BuiltinCatalog()
+		} else {
+			contract, err = profiles.ReadCatalog(*offline)
+		}
 		if err != nil {
 			return err
 		}

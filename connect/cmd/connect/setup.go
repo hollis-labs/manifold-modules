@@ -19,7 +19,7 @@ type setupFlags struct {
 
 func setupOptions() *setupFlags {
 	var f setupFlags
-	flag.StringVar(&f.provider, "provider", "", "inspect or provision torque, reporting, cerberus or postgres directly")
+	flag.StringVar(&f.provider, "provider", "", "inspect or provision a service (see -builtins inspect), torque, reporting or postgres")
 	flag.StringVar(&f.endpoint, "url-env", "", "environment variable naming the service URL or DSN")
 	flag.StringVar(&f.token, "bearer-env", "", "environment variable holding the bearer token")
 	flag.StringVar(&f.tokenFile, "bearer-file-env", "", "environment variable holding the token file path")

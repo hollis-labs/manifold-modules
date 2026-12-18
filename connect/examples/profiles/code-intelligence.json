@@ -1,0 +1,11 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "code-intelligence",
+  "url_env": "CODE_INTELLIGENCE_URL",
+  "local_key_ref": "CODE_INTELLIGENCE_KEY_FILE",
+  "sources": [
+    "code-intelligence.repos"
+  ],
+  "ttl": "1m",
+  "stale_if_error": "0s"
+}
