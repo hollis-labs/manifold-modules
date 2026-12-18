@@ -209,10 +209,10 @@ function PairForm({
             value={name}
             autoComplete="off"
             spellCheck={false}
-            placeholder="tasks"
             aria-invalid={name !== "" && !nameOk}
             onChange={(e) => setName(e.target.value)}
           />
+          {name !== "" && !nameOk && <FieldDescription>{errorText("invalid_name")}</FieldDescription>}
           {existing && !conflict && <FieldDescription>Pairs again into the existing connection.</FieldDescription>}
           {conflict && <FieldDescription>That connection uses provider {existing?.draft.target}.</FieldDescription>}
         </Field>
@@ -320,9 +320,9 @@ function ConnectionRow({
     onNote(null)
     try {
       const v = (await run("test")) as { sources?: string[] }
-      onCheck({ revision: c.revision, ok: true, sources: v?.sources ?? [] })
+      onCheck({ revision: c.revision, staged: Boolean(c.key_staged), ok: true, sources: v?.sources ?? [] })
     } catch (e) {
-      onCheck({ revision: c.revision, ok: false, error: codeOf(e) })
+      onCheck({ revision: c.revision, staged: Boolean(c.key_staged), ok: false, error: codeOf(e) })
     }
   }
   const confirmThen = async (title: string, message: string, label: string, then: () => Promise<void>) => {

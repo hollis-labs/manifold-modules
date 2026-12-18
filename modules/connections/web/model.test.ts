@@ -26,13 +26,22 @@ test("status follows the active and pending plans", () => {
 
 test("Activate waits for a passing test of the same revision", () => {
   assert.equal(canActivate(draft, undefined), false)
-  assert.equal(canActivate(draft, { revision: "r1", ok: false, error: "provider_denied" }), false)
-  assert.equal(canActivate(draft, { revision: "r0", ok: true }), false, "a test of an older revision does not count")
-  assert.equal(canActivate(draft, { revision: "r1", ok: true }), true)
+  assert.equal(canActivate(draft, { revision: "r1", staged: false, ok: false, error: "provider_denied" }), false)
+  assert.equal(canActivate(draft, { revision: "r0", staged: false, ok: true }), false, "an older revision")
+  assert.equal(canActivate(draft, { revision: "r1", staged: false, ok: true }), true)
   // Staging a new key makes a new revision, so the earlier pass no longer counts.
   const staged = { ...draft, revision: "r3", key_staged: true }
-  assert.equal(canActivate(staged, { revision: "r1", ok: true }), false)
-  assert.equal(currentCheck(staged, { revision: "r1", ok: true }), undefined)
+  assert.equal(canActivate(staged, { revision: "r1", staged: false, ok: true }), false)
+  assert.equal(currentCheck(staged, { revision: "r1", staged: false, ok: true }), undefined)
+  assert.equal(canActivate(staged, { revision: "r3", staged: true, ok: true }), true)
+})
+
+test("a refused activation voids the test of the discarded key", () => {
+  // The service discards the staged key and keeps the revision.
+  const after = { ...active, revision: "r3", key_staged: false }
+  const passed = { revision: "r3", staged: true, ok: true }
+  assert.equal(currentCheck(after, passed), undefined)
+  assert.equal(canActivate(after, passed), false)
 })
 
 test("the key is only ever described by its state", () => {

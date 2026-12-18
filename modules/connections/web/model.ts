@@ -27,9 +27,11 @@ export interface Target {
   sources?: string[]
 }
 
-/** The last test of a connection, tied to the revision it tested. */
+/** The last test of a connection, tied to the revision it tested and whether a key was staged. */
 export interface Check {
   revision: string
+  /** A refused activation discards the staged key without a new revision; the test no longer applies. */
+  staged: boolean
   ok: boolean
   /** The error code, when the test failed. */
   error?: string
@@ -57,17 +59,17 @@ export function keyLine(c: Connection): string {
   if (c.key_staged) return "A new key is staged (hidden). Test it, then activate to start using it."
   if (c.active) return "Using the stored key."
   if (c.restore_pending) return "The stored key is kept. Restore retries the last activation."
-  return "No key staged. Pair with a code or stage a key."
+  return "Not in use. Test and activate it, or pair with a code or stage a key to replace its stored key."
 }
 
-/** Activate is offered only after a passing test of this exact revision. */
-export function canActivate(c: Connection, check: Check | undefined): boolean {
-  return Boolean(check?.ok && check.revision === c.revision)
-}
-
-/** A check is shown only while it describes the connection's current revision. */
+/** A check describes the connection only while its revision and staged key are unchanged. */
 export function currentCheck(c: Connection, check: Check | undefined): Check | undefined {
-  return check && check.revision === c.revision ? check : undefined
+  return check && check.revision === c.revision && check.staged === Boolean(c.key_staged) ? check : undefined
+}
+
+/** Activate is offered only after a passing test of exactly what would be activated. */
+export function canActivate(c: Connection, check: Check | undefined): boolean {
+  return Boolean(currentCheck(c, check)?.ok)
 }
 
 const ERRORS: Record<string, string> = {
