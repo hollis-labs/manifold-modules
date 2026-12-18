@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hollis-labs/manifold-modules/connect"
+	"github.com/hollis-labs/manifold-modules/connect/cerberus"
 	"github.com/hollis-labs/manifold-modules/connect/internal/demo"
 	"github.com/hollis-labs/manifold-modules/connect/profiles"
 )
@@ -30,7 +31,7 @@ func main() {
 func run() error {
 	setup := setupOptions()
 	config := flag.String("config", "", "connector JSON profile")
-	builtins := flag.Bool("builtins", false, "use offline read-only service contracts for inspect, catalog, generate or diff")
+	builtins := flag.Bool("builtins", false, "use offline service contracts for inspect, operations, catalog, generate or diff")
 	offline := flag.String("catalog", "", "offline catalog snapshot")
 	record := flag.String("id", "", "fetch a single record from a source supporting ID lookup")
 	cursor := flag.String("cursor", "", "provider continuation")
@@ -46,7 +47,7 @@ func run() error {
 	from := flag.String("from", "", "inclusive start day")
 	to := flag.String("to", "", "inclusive end day")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "connect [flags] discover | provision OUTPUT | inspect | catalog | diff FILE | read ID | walk ID | generate ID | test ID | serve")
+		fmt.Fprintln(os.Stderr, "connect [flags] discover | provision OUTPUT | inspect | operations cerberus | catalog | diff FILE | read ID | walk ID | generate ID | test ID | serve")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -78,6 +79,36 @@ func run() error {
 	}
 	if *setup != (setupFlags{}) {
 		return errors.New("setup flags require discover, inspect or provision")
+	}
+	if flag.Arg(0) == "operations" {
+		if flag.NArg() != 2 || flag.Arg(1) != "cerberus" || !*builtins && *config == "" {
+			return connect.ErrInvalid
+		}
+		ops := cerberus.Operations()
+		if *config != "" {
+			cfg, err := profiles.Load(*config)
+			if err != nil {
+				return err
+			}
+			if cfg.Provider != "cerberus" {
+				return connect.ErrInvalid
+			}
+			if err := cfg.Validate(p); err != nil {
+				return err
+			}
+			ops = cfg.CerberusOperations
+		}
+		type entry struct {
+			Operation cerberus.Operation `json:"operation"`
+			Scope     string             `json:"scope"`
+		}
+		list := make([]entry, 0, len(ops))
+		for _, op := range ops {
+			list = append(list, entry{op, op.Scope()})
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(list)
 	}
 	var contract connect.Catalog
 	var registry *connect.Registry

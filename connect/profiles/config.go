@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/hollis-labs/manifold-modules/connect"
+	"github.com/hollis-labs/manifold-modules/connect/cerberus"
 	"github.com/hollis-labs/manifold-modules/connect/wire"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -32,13 +33,16 @@ type Config struct {
 	KeySource   KeySource `json:"-"`
 	// KeyWriter replaces the credential at LocalKeyRef after a staged key passes
 	// activation. Required with KeySource. Without both, WriteKeyFile is used.
-	KeyWriter    KeyWriter `json:"-"`
-	Sources      []string  `json:"sources,omitempty"`
-	Version      string    `json:"version"`
-	Provider     string    `json:"provider"`
-	URLVar       string    `json:"url_env"`
-	TokenVar     string    `json:"bearer_env,omitempty"`
-	TokenFileVar string    `json:"bearer_file_env,omitempty"`
+	KeyWriter KeyWriter `json:"-"`
+	// CerberusOperations selects uncached server-side operations separately
+	// from the read projections. Setup never executes these operations.
+	CerberusOperations []cerberus.Operation `json:"cerberus_operations,omitempty"`
+	Sources            []string             `json:"sources,omitempty"`
+	Version            string               `json:"version"`
+	Provider           string               `json:"provider"`
+	URLVar             string               `json:"url_env"`
+	TokenVar           string               `json:"bearer_env,omitempty"`
+	TokenFileVar       string               `json:"bearer_file_env,omitempty"`
 	// PairCodeFileVar is used only by management.Bootstrap for initial pairing.
 	PairCodeFileVar string `json:"pair_code_file_env,omitempty"`
 	// PairScopes requires an exact match when exchanging a code.
@@ -165,6 +169,11 @@ func (c Config) validate(p *connect.Policy) error {
 			return errors.New("expected a bearer environment variable name")
 		}
 	}
+	if c.CerberusOperations != nil {
+		if c.Provider != "cerberus" || len(c.CerberusOperations) == 0 || cerberus.Validate(c.CerberusOperations, c.PairScopes) != nil {
+			return errors.New("expected explicit Cerberus operations within the configured scopes")
+		}
+	}
 	switch c.Provider {
 	case "postgres":
 		if c.Audience != "" || c.TokenVar != "" || c.TokenFileVar != "" {
@@ -259,7 +268,7 @@ func (t bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-func (c Config) open(ctx context.Context, base string, p connect.Policy) ([]*connect.Source, func(), error) {
+func (c Config) open(ctx context.Context, base string, p connect.Policy, conn *Connection) ([]*connect.Source, func(), error) {
 	if c.URLVar != "" {
 		base = os.Getenv(c.URLVar)
 	}
@@ -349,6 +358,16 @@ func (c Config) open(ctx context.Context, base string, p connect.Policy) ([]*con
 		for _, makeSource := range adapters {
 			sources = append(sources, makeSource(h, p))
 		}
+		if len(c.CerberusOperations) > 0 {
+			conn.Cerberus, err = cerberus.New(h, c.CerberusOperations, func() {
+				for _, s := range sources {
+					s.Invalidate()
+				}
+			})
+			if err != nil {
+				return nil, noop, err
+			}
+		}
 		return sources, noop, nil
 	}
 	if err != nil {
@@ -361,6 +380,7 @@ func (c Config) open(ctx context.Context, base string, p connect.Policy) ([]*con
 // Close it after serving the last user of the registry.
 type Connection struct {
 	*connect.Registry
+	Cerberus *cerberus.Client `json:"-"`
 	Provider string
 	Policy   connect.Policy
 	Close    func()
@@ -390,7 +410,8 @@ func Postgres(ctx context.Context, relation string, p connect.Policy) (*Connecti
 	return (Config{Provider: "postgres", Relation: relation, URLVar: "CONNECT_DATABASE_URL"}).bind(ctx, "", p)
 }
 func (c Config) bind(ctx context.Context, base string, p connect.Policy) (*Connection, error) {
-	sources, closeFn, err := c.open(ctx, base, p)
+	conn := &Connection{Provider: c.Provider, Policy: p}
+	sources, closeFn, err := c.open(ctx, base, p, conn)
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +436,8 @@ func (c Config) bind(ctx context.Context, base string, p connect.Policy) (*Conne
 			return nil, err
 		}
 	}
-	return &Connection{Registry: r, Provider: c.Provider, Policy: p, Close: closeFn}, nil
+	conn.Registry, conn.Close = r, closeFn
+	return conn, nil
 }
 
 // ReadCatalog loads a saved snapshot without touching the provider.

@@ -1,0 +1,8 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "cerberus",
+  "url_env": "CERBERUS_URL",
+  "local_key_ref": "CERBERUS_KEY_FILE",
+  "sources": ["cerberus.hosts", "cerberus.resources"],
+  "ttl": "30s"
+}

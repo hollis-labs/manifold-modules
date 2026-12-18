@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/hollis-labs/manifold-modules/connect"
+	"github.com/hollis-labs/manifold-modules/connect/cerberus"
 	"github.com/hollis-labs/manifold-modules/connect/profiles"
 )
 
@@ -440,3 +441,9 @@ func (s *Service) Use(name string, fn func(*connect.Registry) error) error {
 
 // Close after stopping the management handler.
 func (s *Service) Close() { s.live.Close() }
+
+// UseCerberus leases an active backend client. The management HTTP API
+// cannot select or execute these operations.
+func (s *Service) UseCerberus(name string, fn func(*cerberus.Client) error) error {
+	return s.live.UseCerberus(name, fn)
+}
