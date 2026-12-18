@@ -88,6 +88,16 @@ type Progress struct {
 }
 
 // StreamTracker is a workstream's tracker/1 document, as far as it is shown.
+// TrackerItem is one row of a tracker.
+type TrackerItem struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Status    string `json:"status"`
+	Summary   string `json:"summary,omitempty"`
+	Next      string `json:"next,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+}
+
 type StreamTracker struct {
 	URL          string `json:"url"`
 	WorkstreamID string `json:"workstream_id"`
@@ -98,14 +108,9 @@ type StreamTracker struct {
 	Lead         struct {
 		Handle string `json:"handle,omitempty"`
 	} `json:"lead"`
-	Items []struct {
-		ID        string `json:"id"`
-		Title     string `json:"title"`
-		Status    string `json:"status"`
-		Summary   string `json:"summary,omitempty"`
-		Next      string `json:"next,omitempty"`
-		UpdatedAt string `json:"updated_at,omitempty"`
-	} `json:"items"`
+	Items []TrackerItem `json:"items"`
+	// Tasks is what some trackers call their items; read as Items.
+	Tasks    []TrackerItem `json:"tasks,omitempty"`
 	Blockers []struct {
 		ID         string `json:"id"`
 		Item       string `json:"item,omitempty"`
@@ -324,6 +329,10 @@ func (s *services) tracker(ctx context.Context, u string) (t StreamTracker, err 
 	if json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(&t) != nil || t.WorkstreamID == "" {
 		return StreamTracker{}, errors.New("is not a tracker/1 document")
 	}
+	if len(t.Items) == 0 {
+		t.Items = t.Tasks
+	}
+	t.Tasks = nil
 	t.URL = u
 	t.Coordination = strings.TrimPrefix(t.Coordination, "torque:")
 	return t, nil
@@ -332,7 +341,8 @@ func (s *services) tracker(ctx context.Context, u string) (t StreamTracker, err 
 // trackerOf is the tracker of a workstream, named in it by id or by name.
 func trackerOf(all []StreamTracker, id, name string) *StreamTracker {
 	for i := range all {
-		if w := bareStream(all[i].WorkstreamID); w == id || w == name {
+		// Some trackers give a slug of their own, so their title (the Registry name) counts too.
+		if w := bareStream(all[i].WorkstreamID); w == id || w == name || (name != "" && all[i].Title == name) {
 			return &all[i]
 		}
 	}
