@@ -33,6 +33,7 @@ func run() error {
 	builtins := flag.Bool("builtins", false, "use offline read-only service contracts for inspect, catalog, generate or diff")
 	offline := flag.String("catalog", "", "offline catalog snapshot")
 	record := flag.String("id", "", "fetch a single record from a source supporting ID lookup")
+	workstream := flag.String("workstream-id", "", "exact published workstream scope for an activity feed")
 	cursor := flag.String("cursor", "", "provider continuation")
 	pages := flag.Int("pages", 10, "maximum pages for walk")
 	retries := flag.Int("retries", 0, "transient read retries, 0–5")
@@ -140,7 +141,7 @@ func run() error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 
-	q := connect.Query{ID: *record, Limit: *limit, Cursor: *cursor, From: *from, To: *to}
+	q := connect.Query{WorkstreamID: *workstream, ID: *record, Limit: *limit, Cursor: *cursor, From: *from, To: *to}
 	switch flag.Arg(0) {
 	case "catalog":
 		return enc.Encode(contract)
@@ -258,7 +259,7 @@ func browser(addr, mode string, catalog []connect.Descriptor, sources *connect.R
 					return
 				}
 			}
-			result, err = s.Read(ctx, connect.Query{Limit: limit, Cursor: q.Get("cursor"), From: q.Get("from"), To: q.Get("to")}, q.Get("refresh") == "1")
+			result, err = s.Read(ctx, connect.Query{WorkstreamID: q.Get("workstream_id"), Limit: limit, Cursor: q.Get("cursor"), From: q.Get("from"), To: q.Get("to")}, q.Get("refresh") == "1")
 		case "POST /run":
 			if r.Header.Get("Origin") != "http://"+addr || r.Header.Get("Content-Type") != "application/json" {
 				http.Error(w, "expected local JSON request", 403)

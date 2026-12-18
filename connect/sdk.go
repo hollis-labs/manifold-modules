@@ -36,7 +36,7 @@ func BindClient[T any](d Descriptor, p Policy, ops ClientOps[T]) (*Source, error
 		if err != nil {
 			return RawPage{}, err
 		}
-		out := RawPage{Truncated: r.Truncated, NextCursor: r.NextCursor}
+		out := RawPage{ResumeCursor: r.ResumeCursor, Truncated: r.Truncated, NextCursor: r.NextCursor}
 		for _, row := range r.Rows {
 			raw, err := json.Marshal(row)
 			if err != nil {
