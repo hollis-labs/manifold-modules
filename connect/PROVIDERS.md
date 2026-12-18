@@ -4,7 +4,7 @@ Use one profile per backend installation. Select only the sources the app needs.
 
 ## Generate a client offline
 
-Run from the `connect/` directory of a checkout containing these adapters. The `connect/v0.1.0` release predates the adapters and the `-builtins` flag. A generated client uses the existing SDK interfaces. Its host must supply a matching source.
+Run from the `connect/` directory of a `connect/v0.2.0` checkout. A generated client uses the existing SDK interfaces. Its host must supply a matching source.
 
 ```sh
 work=$(mktemp -d)

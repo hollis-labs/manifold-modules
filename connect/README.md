@@ -16,13 +16,16 @@ An isolated Go SDK for binding an application to provider operations. The same b
 
 ## Quick start
 
-To try this candidate before tagging, run
-`go get github.com/hollis-labs/manifold-modules/connect@<commit>`
-in a consuming module, substituting the reviewed commit SHA.
-The nested release tag will be `connect/v0.2.0`. Use a full repository checkout for
+In the consuming Go module, run
+
+```sh
+go get github.com/hollis-labs/manifold-modules/connect@v0.2.0
+```
+
+The repository tag is `connect/v0.2.0`. Use a full repository checkout for
 the examples that need the parent collection or their own Go modules.
 
-For automatic setup, see [named keys, pairing and renewable Warden tokens](management/README.md#automatic-setup). These features postdate `connect/v0.1.0`.
+For automatic setup, see [named keys, pairing and renewable Warden tokens](management/README.md#automatic-setup).
 
 See [service profiles and offline generation](PROVIDERS.md) for the read-only operational adapters, their access requirements and test commands.
 

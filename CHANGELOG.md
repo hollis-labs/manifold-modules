@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### Connect v0.2.0 candidate
+## [connect/v0.2.0] - 2026-12-18
 
 - Declare app connections at startup with dedicated keys or scoped Substrate pairing. Restore working connections after restart and isolate setup failures per provider.
 - Opt into renewable Warden bearers or exchange a Substrate key for a narrower short-lived token. Hosts can supply a custom token source. A 401 can retry a bodyless GET once. Writes are never replayed by the credential transport.
