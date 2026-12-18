@@ -1,4 +1,4 @@
-// Package demo provides disposable loopback HTTP fixtures for both client paths.
+// Package demo provides disposable loopback HTTP fixtures for Connect clients.
 package demo
 
 import (
@@ -45,7 +45,12 @@ func New() *httptest.Server {
 		{"id": "DEMO-41", "title": "Review the reporting catalog", "priority": 1, "status": "review"},
 		{"id": "DEMO-42", "title": "Connect the daily cost chart", "priority": 2, "status": "doing"},
 		{"id": "DEMO-43", "title": "Check the deployment log", "priority": 2, "status": "todo"},
-		{"id": "DEMO-44", "title": "Select dashboard sources", "priority": 3, "status": "done"}}
+		{"id": "DEMO-44", "title": "Select dashboard sources", "priority": 3, "status": "done"},
+		{"id": "DEMO-45", "title": "Verify the hourly export", "priority": 1, "status": "doing"},
+		{"id": "DEMO-46", "title": "Group resources by project", "priority": 3, "status": "todo"},
+		{"id": "DEMO-47", "title": "Test key rotation on staging", "priority": 2, "status": "review"},
+		{"id": "DEMO-48", "title": "Update the runbook", "priority": 3, "status": "done"},
+	}
 	var mu sync.Mutex
 	mux.HandleFunc("GET /api/v1/tasks", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -101,5 +106,23 @@ func New() *httptest.Server {
 	}
 	mux.HandleFunc("PUT /api/v1/tasks/{id}", update)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/transition", update)
+	resources := []map[string]any{
+		{"id": "demo-reports", "name": "Reporting", "project": "shared-services", "type": "process", "connector": "local", "status": "running", "supervisor": "systemd"},
+		{"id": "demo-tasks", "name": "Torque", "project": "work", "type": "process", "connector": "local", "status": "running", "supervisor": "systemd"},
+		{"id": "demo-sync", "name": "Sync worker", "project": "pipeline", "type": "process", "connector": "local", "status": "stopped", "operator_stopped": true, "supervisor": "systemd"},
+		{"id": "demo-events", "name": "Event relay", "project": "shared-services", "type": "process", "connector": "local", "status": "running", "supervisor": "systemd"},
+		{"id": "demo-assets", "name": "Asset store", "project": "artifacts", "type": "process", "connector": "local", "status": "running", "supervisor": "systemd"},
+		{"id": "demo-node", "name": "Build host", "project": "infrastructure", "type": "server", "connector": "ssh", "status": "unsupervised"},
+	}
+	mux.HandleFunc("GET /api/resources", func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(resources) })
+	mux.HandleFunc("GET /api/resources/{id}/status", func(w http.ResponseWriter, r *http.Request) {
+		for _, resource := range resources {
+			if resource["id"] == r.PathValue("id") {
+				json.NewEncoder(w).Encode(resource)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
 	return httptest.NewServer(mux)
 }

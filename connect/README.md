@@ -15,7 +15,9 @@ An isolated Go SDK for binding an application to provider operations. The same b
 
 ## Quick start
 
-Run these commands from this directory. They use disposable Reporting and Torque HTTP fixtures. Each CLI invocation starts with fresh fixture data.
+Try the [three-provider control surface](examples/control/README.md) for an editable Torque task queue, Reporting daily costs and Cerberus resource status. It runs locally with sample data or explicit provider profiles.
+
+Run these commands from this directory. They use disposable Reporting, Torque and Cerberus HTTP fixtures. Each CLI invocation starts with fresh fixture data.
 
 ```sh
 go run ./cmd/connect inspect
@@ -132,6 +134,7 @@ The `test` command performs a bounded read and prints freshness metadata without
 |---|---|---|
 | Reporting | Discover tables and queries, skip PII-marked entries, support available date filters and row limits | Reads only. Queued ingest has separate receipt semantics. |
 | Torque | Task list with opaque cursor and exact GET by ID, both using the same four-field projection | Explicit editable binding for title and status. The provider decides which transitions are legal. |
+| Cerberus | Bounded resource inventory and exact status by ID using `cerberus.resources` | Read only. Excludes logs, URLs and executable paths. |
 | PostgreSQL | Inspect one table or view. A single integer primary key enables ordered keyset pagination. Other relations provide bounded previews. | `PostgresTable` permits explicitly mapped text edits by integer key. Use only for app-owned data where direct updates are valid. No general SQL endpoint. |
 | GraphQL | Inspect a selected root list or a connection with `first`, `after`, `nodes` and `pageInfo`. Select scalar or enum fields. | `wire.Graph.Mutations` maps a named mutation taking an ID and one string argument and returning the selected object. Partial GraphQL errors fail the operation. |
 | REST | Load a local OpenAPI 3 JSON or YAML file with internal references. Select a static GET returning a JSON array or a named array envelope. Optional `limit`, `cursor` and top-level next token. | Use a provider SDK for bespoke operations. The spec supplies metadata and the connection supplies the actual base URL. |
@@ -158,6 +161,7 @@ Regenerate each example in its own package. Review changes before adopting a new
 ```sh
 go run ./cmd/connect generate reporting.queries.q_llm_cost_daily > examples/costs/client.go
 go run ./cmd/connect generate torque.tasks > examples/tasks/client.go
+go run ./cmd/connect generate cerberus.resources > examples/resources/client.go
 ```
 
 ## Application composition
