@@ -33,10 +33,11 @@ type snapshot struct {
 	Connections []record `json:"connections"`
 }
 type record struct {
-	Name     string `json:"name"`
-	Revision string `json:"revision"`
-	Draft    Plan   `json:"draft"`
-	Active   *Plan  `json:"active,omitempty"`
+	Initializing bool   `json:"initializing,omitempty"`
+	Name         string `json:"name"`
+	Revision     string `json:"revision"`
+	Draft        Plan   `json:"draft"`
+	Active       *Plan  `json:"active,omitempty"`
 }
 
 // Open loads settings and independently rechecks each last activation.
@@ -70,7 +71,10 @@ func Open(ctx context.Context, targets map[string]profiles.Config, defaults conn
 		if _, exists := s.states[r.Name]; exists {
 			return nil, ErrStore
 		}
-		s.states[r.Name] = State{Name: r.Name, Revision: r.Revision, Draft: r.Draft, Pending: r.Active}
+		if r.Initializing && (r.Active != nil || r.Draft.Target != r.Name) {
+			return nil, ErrStore
+		}
+		s.states[r.Name] = State{Initializing: r.Initializing, Name: r.Name, Revision: r.Revision, Draft: r.Draft, Pending: r.Active}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.states)) {
 		state := s.states[name]
@@ -139,7 +143,7 @@ func (s *Service) persist(name string, next *State) error {
 		if active == nil {
 			active = v.Pending
 		}
-		snap.Connections = append(snap.Connections, record{Name: v.Name, Revision: v.Revision, Draft: v.Draft, Active: active})
+		snap.Connections = append(snap.Connections, record{Initializing: v.Initializing, Name: v.Name, Revision: v.Revision, Draft: v.Draft, Active: active})
 	}
 	b, err := json.Marshal(snap)
 	if err != nil {

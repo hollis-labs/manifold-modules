@@ -35,6 +35,16 @@ func ReadKey(r io.Reader) (string, error) {
 // sees the previous key or the new one. The directory must exist. A
 // non-regular file at the path is refused rather than replaced.
 func WriteKeyFile(ctx context.Context, _ string, ref string, secret io.Reader) error {
+	return putKeyFile(ctx, ref, secret, true)
+}
+
+// CreateKeyFile installs the first key without replacing a file another
+// writer supplied during pairing. Requires hard links in the key directory.
+func CreateKeyFile(ctx context.Context, _ string, ref string, secret io.Reader) error {
+	return putKeyFile(ctx, ref, secret, false)
+}
+
+func putKeyFile(ctx context.Context, ref string, secret io.Reader, replace bool) error {
 	if !variable.MatchString(ref) {
 		return connect.ErrInvalid
 	}
@@ -71,7 +81,15 @@ func WriteKeyFile(ctx context.Context, _ string, ref string, secret io.Reader) e
 	if err != nil {
 		return err
 	}
-	if err = os.Rename(tmp.Name(), path); err != nil {
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if replace {
+		err = os.Rename(tmp.Name(), path)
+	} else {
+		err = os.Link(tmp.Name(), path)
+	}
+	if err != nil {
 		return err
 	}
 	if d, err := os.Open(dir); err == nil {

@@ -2,6 +2,108 @@
 
 A **target** is a trusted provider profile registered by the host. A **connection** is an app alias such as `tasks` that selects a target, source IDs and cache settings. A connection has an editable draft and, once activated, a working binding. Its readers keep using the last successful activation while someone edits or tests the draft.
 
+## Automatic setup
+
+A Substrate app can declare targets in its own config block. Call
+[StartConnections](../examples/standalone/bootstrap.go) once after boot and
+before accepting requests. It decodes the app's `connect` block with
+`management.TargetsFromConfig` and calls `management.Bootstrap`. Provide a
+`management.FileStore` path inside a private, persistent app directory or an
+equivalent store. This example uses an existing dedicated key.
+
+```yaml
+config:
+  viewer:
+    connect:
+      records:
+        version: manifold.connect/v1
+        provider: registry
+        url_env: REGISTRY_URL
+        local_key_ref: VIEWER_REGISTRY_KEY_FILE
+        sources: [registry.records]
+        ttl: 30s
+        stale_if_error: 0s
+```
+
+Here `viewer` is the app name and `records` is both the trusted target and
+initial connection alias. Bind the environment variables to the trusted
+service mount and a private key path. Use a different path per installation.
+Keep credentials and setup codes out of manifests. The target block is
+trusted host configuration. Its contents must never come from browser input.
+
+The same flow runs from the SDK root without a UI.
+
+```sh
+go run ./cmd/connect-admin -bootstrap -state ./viewer-settings.json \
+  -target records=examples/profiles/registry.json
+```
+
+The CLI example uses `REGISTRY_KEY_FILE` as declared in that template.
+Repeat `-target` for additional providers. Without `-bootstrap` the command
+continues to wait for explicit setup of new connections.
+
+### One-time pairing
+
+If the provider supports scoped Substrate pairing, enable
+`httphost.publish_service` there after reviewing the routes it will expose.
+Set the provider's public URL including any path prefix. The provider owner
+creates a single-use code for this installation and the exact scopes it needs.
+On the consumer, set these additional fields inside the target profile.
+
+```yaml
+audience: registry
+pair_scopes: [registry.read]
+pair_code_file_env: VIEWER_PAIR_CODE_FILE
+```
+
+1. Configure the private destination key path, with its directory already
+   present. Put the code in a separate mode 0600 file and point
+   `VIEWER_PAIR_CODE_FILE` at it. Use a trusted HTTPS mount or numeric loopback
+   for development. Keep paths and environment bindings stable during startup.
+2. For a new alias with no destination key, Connect checks the audience and
+   `pairing.expected_scopes` in the anonymous service manifest. It sends the
+   code and expected scopes to `POST /api/pair` on the configured mount only.
+   It checks the returned scope set and probes each selected read. Only after
+   success does it install the key with mode 0600 and activate the connection.
+   Initial installation uses a hard link in the key directory to avoid
+   overwriting a concurrently supplied key.
+3. Remove the code file after success. Keep the destination key and settings
+   file. A pre-existing key always wins, even when the provider rejects it.
+   Rotation stays explicit. A configured audience still requires discovery
+   on every open. For providers without scoped pairing use a pre-issued key
+   and omit the three pairing fields.
+
+### Startup and recovery
+
+- On success, retain the service for the app lifetime. Use `svc.Use(alias, fn)`
+  for data and mount `svc.Handler()` behind the app's administrative checks.
+  Call `svc.Close()` after draining requests. The GUI can read the existing
+  state API. Discovery now also reports `pairing` when advertised.
+- A provider outage leaves other aliases usable. Inspect the returned
+  `StartupIssue` values even when the top-level error is nil. Invalid host
+  configuration or a settings conflict can fail startup. Each initial probe
+  has up to 30 seconds, bounded by the caller's context.
+- A failed initial read with a supplied credential is retried at next boot
+  while `initializing` is true. Editing, staging a key or deactivating cancels
+  that retry. Previously active connections restore their last verified plan.
+  Pending restores can be retried through the management API.
+- `pairing_input` means the local paths or code file need attention. No code
+  was submitted. Once the exchange begins, the alias is saved as a draft.
+  A failed or interrupted exchange is never automatically replayed. For
+  `pairing_failed` or `activation_failed`, check issuance at the provider.
+  Inspect any returned credential ID and revoke an unused key before pairing
+  again manually. A timeout can leave issuance unknown.
+- Startup preserves inactive aliases and edited drafts. Removing a saved
+  alias while keeping it declared requests fresh setup on the next boot.
+  Remove the host declaration too when retiring an integration.
+
+To exercise scoped exchange with a compatible Substrate checkout, include
+that checkout, `connect` and `connect/examples/standalone` in an external
+temporary Go workspace. In `examples/standalone` run
+`CONNECT_TEST_SCOPED_PAIRING=1 go test -race -count=1 -run TestStandalone .`
+with `GOWORK` pointing at its `go.work`. The pinned example dependency predates
+scoped exchange. Its default tests cover pre-issued keys and ordinary pairing.
+
 ## Run locally
 
 From the SDK root, use an app-owned target such as the [dedicated key example](../README.md#pair-or-supply-a-provider-key). Supply `TORQUE_URL` and `TACHYON_TORQUE_KEY_FILE` through the trusted host environment. Choose a private settings path per app instance.

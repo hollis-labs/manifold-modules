@@ -78,3 +78,53 @@ func TestLocalKeyFile(t *testing.T) {
 		t.Fatal("silently fell back to a file")
 	}
 }
+
+func TestExpectedScopesPairing(t *testing.T) {
+	for _, tc := range []struct {
+		name, audience, pairing string
+		redeemed                bool
+	}{
+		{"wrong audience", "other", `,"pairing":{"expected_scopes":true}`, false},
+		{"legacy", "work", "", false},
+		{"overbroad key", "work", `,"pairing":{"expected_scopes":true}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/.well-known/service.json" {
+					io.WriteString(w, `{"name":"work","audience":"`+tc.audience+`","base_url":"https://example.invalid","public_url":"https://example.invalid","openapi":"","scopes":[]`+tc.pairing+`}`)
+					return
+				}
+				if !tc.redeemed || r.URL.Path != "/api/pair" {
+					t.Error("unexpected redemption")
+				}
+				w.WriteHeader(201)
+				io.WriteString(w, `{"key":"fixture","credential":{"name":"viewer","id":"cleanup","scopes":["work.read","work.write"]}}`)
+			}))
+			defer srv.Close()
+			t.Setenv("ENDPOINT", srv.URL)
+			cfg := Config{Version: connect.CatalogVersion, Provider: "torque", URLVar: "ENDPOINT", LocalKeyRef: "LOCAL", Audience: "work", PairScopes: []string{"work.read"}}
+			cred, err := cfg.Pair(t.Context(), "code", func(context.Context, string, string, io.Reader) error {
+				t.Error("unexpected credential storage")
+				return nil
+			})
+			if !errors.Is(err, ErrPairing) || tc.redeemed != (cred.ID == "cleanup") {
+				t.Fatalf("credential=%v err=%v", cred, err)
+			}
+		})
+	}
+}
+
+func TestCreateKeyFileNeverClobbersExistingKey(t *testing.T) {
+	t.Setenv("NEW_KEY_FILE", filepath.Join(t.TempDir(), "key"))
+	if err := CreateKeyFile(t.Context(), "", "NEW_KEY_FILE", strings.NewReader("first")); err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateKeyFile(t.Context(), "", "NEW_KEY_FILE", strings.NewReader("second")); !errors.Is(err, os.ErrExist) {
+		t.Fatal(err)
+	}
+	c := Config{LocalKeyRef: "NEW_KEY_FILE"}
+	got, err := c.bearer(t.Context(), "")
+	if err != nil || got != "first" {
+		t.Fatal("lost key during provisioning race", err)
+	}
+}

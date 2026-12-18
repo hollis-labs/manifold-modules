@@ -40,6 +40,8 @@ The browser is a disposable development aid with no user sign-in. Use it on a tr
 
 ## Discover and provision a connection
 
+For app startup, see [automatic setup, one-time pairing and recovery](management/README.md#automatic-setup).
+
 For the approved private homelab setup, use a named provider key per caller and installation. The app supplies the trusted private HTTPS base including any path prefix. Connect sends the bearer directly to that provider. Access works without an issuer, Registry, MCP gateway or an agent. Warden and other existing integrations can still supply configured transports. External providers keep their own authentication requirements.
 
 **Standalone proof** — from the SDK root, run the following to exercise real Substrate identity, its one-use code exchange and the shared secrets library against disposable Torque-compatible task operations.

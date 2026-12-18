@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,8 @@ type Credential struct {
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
 }
 
+var ErrPairing = errors.New("provider does not match pairing requirements")
+
 var ErrKeyStorage = errors.New("key issued but storage failed; revoke the issued credential at the provider")
 
 // Pair exchanges a single-use Substrate code on the configured mount. The
@@ -48,7 +51,22 @@ func (c Config) Pair(ctx context.Context, code string, save KeyWriter) (Credenti
 	if err != nil || !protected(u) {
 		return Credential{}, connect.ErrInvalid
 	}
-	data, err := json.Marshal(map[string]string{"code": strings.TrimSpace(code)})
+	if c.Audience != "" {
+		d, err := Discover(ctx, base)
+		if err != nil {
+			return Credential{}, err
+		}
+		if d.Service == nil || d.Service.Audience != c.Audience {
+			return Credential{}, ErrPairing
+		}
+		if len(c.PairScopes) > 0 && (d.Service.Pairing == nil || !d.Service.Pairing.ExpectedScopes) {
+			return Credential{}, ErrPairing
+		}
+	}
+	data, err := json.Marshal(struct {
+		Code     string   `json:"code"`
+		Expected []string `json:"expected_scopes,omitempty"`
+	}{strings.TrimSpace(code), c.PairScopes})
 	if err != nil {
 		return Credential{}, connect.ErrInvalid
 	}
@@ -74,17 +92,29 @@ func (c Config) Pair(ctx context.Context, code string, save KeyWriter) (Credenti
 	if err != nil {
 		return Credential{}, connect.ErrUnavailable
 	}
-	var out struct {
-		Key        string     `json:"key"`
-		Credential Credential `json:"credential"`
+	type issued struct {
+		Credential
+		Scopes []string `json:"scopes"`
 	}
-	if len(b) > max || json.Unmarshal(b, &out) != nil || out.Credential.ID == "" || out.Credential.Name == "" || !validKey(out.Key) {
+	var out struct {
+		Key    string `json:"key"`
+		Issued issued `json:"credential"`
+	}
+	if len(b) > max || json.Unmarshal(b, &out) != nil || out.Issued.ID == "" || out.Issued.Name == "" || !validKey(out.Key) {
 		return Credential{}, connect.ErrSchema
 	}
-	if err = save(ctx, base, c.LocalKeyRef, strings.NewReader(out.Key)); err != nil {
-		return out.Credential, ErrKeyStorage
+	if len(c.PairScopes) > 0 {
+		want := slices.Clone(c.PairScopes)
+		slices.Sort(want)
+		slices.Sort(out.Issued.Scopes)
+		if !slices.Equal(out.Issued.Scopes, want) {
+			return out.Issued.Credential, ErrPairing
+		}
 	}
-	return out.Credential, nil
+	if err = save(ctx, base, c.LocalKeyRef, strings.NewReader(out.Key)); err != nil {
+		return out.Issued.Credential, ErrKeyStorage
+	}
+	return out.Issued.Credential, nil
 }
 
 func validKey(key string) bool {

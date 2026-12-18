@@ -58,6 +58,8 @@ type State struct {
 	// KeyStaged reports a replacement credential waiting for activation. The
 	// key itself is held in memory only and is never returned or persisted.
 	KeyStaged bool `json:"key_staged,omitempty"`
+	// Initializing allows another startup read probe. Manual changes cancel it.
+	Initializing bool `json:"initializing,omitempty"`
 }
 
 func (s State) clone() State {
@@ -219,6 +221,9 @@ func (s *Service) publish(state State) {
 
 // Configure stages an edit without provider I/O. Use an empty revision to create.
 func (s *Service) Configure(name, revision string, p Plan) (State, error) {
+	return s.configure(name, revision, p, false)
+}
+func (s *Service) configure(name, revision string, p Plan, initializing bool) (State, error) {
 	s.change.Lock()
 	defer s.change.Unlock()
 	if !validName.MatchString(name) {
@@ -235,6 +240,7 @@ func (s *Service) Configure(name, revision string, p Plan) (State, error) {
 		return State{}, connect.ErrInvalid
 	}
 	state.Name = name
+	state.Initializing = initializing
 	if state.Draft.Target != p.Target {
 		state.KeyStaged = false // a staged key belongs to the target it was staged for
 	}
@@ -281,6 +287,7 @@ func (s *Service) StageKey(name, revision string, key io.Reader) (State, error) 
 	if err != nil {
 		return State{}, err
 	}
+	state.Initializing = false
 	state.KeyStaged = true
 	state.Revision = rand.Text()
 	if err := s.persist(name, &state); err != nil {
@@ -295,7 +302,7 @@ func (s *Service) StageKey(name, revision string, key io.Reader) (State, error) 
 
 // candidate resolves the draft, substituting a staged key for the stored one.
 // save is non-nil when a staged key must replace the stored credential.
-func (s *Service) candidate(name, revision string) (State, profiles.Config, func(context.Context) error, error) {
+func (s *Service) candidate(name, revision string, initial bool) (State, profiles.Config, func(context.Context) error, error) {
 	s.mu.RLock()
 	state, ok := s.states[name]
 	secret, staged := s.staged[name]
@@ -312,10 +319,13 @@ func (s *Service) candidate(name, revision string) (State, profiles.Config, func
 		return state, c, nil, err
 	}
 	writer := c.KeyWriter
-	if writer == nil {
+	if initial {
+		writer = profiles.CreateKeyFile
+	} else if writer == nil {
 		writer = profiles.WriteKeyFile
 	}
 	base, ref := os.Getenv(c.URLVar), c.LocalKeyRef
+	c.PairCodeFileVar = "" // The probe uses only the staged credential.
 	c.KeySource = func(context.Context, string, string) (string, error) { return secret, nil }
 	save := func(ctx context.Context) error { return writer(ctx, base, ref, strings.NewReader(secret)) }
 	return state, c, save, nil
@@ -323,7 +333,7 @@ func (s *Service) candidate(name, revision string) (State, profiles.Config, func
 
 // Test checks a snapshot of the supplied revision without affecting live readers.
 func (s *Service) Test(ctx context.Context, name, revision string) (profiles.Verification, error) {
-	_, c, _, err := s.candidate(name, revision)
+	_, c, _, err := s.candidate(name, revision, false)
 	if err != nil {
 		return profiles.Verification{}, err
 	}
@@ -332,9 +342,13 @@ func (s *Service) Test(ctx context.Context, name, revision string) (profiles.Ver
 
 // Activate always rechecks the provider, even after a successful test.
 func (s *Service) Activate(ctx context.Context, name, revision string) (State, error) {
+	return s.activate(ctx, name, revision, false)
+}
+
+func (s *Service) activate(ctx context.Context, name, revision string, initial bool) (State, error) {
 	s.change.Lock()
 	defer s.change.Unlock()
-	state, c, save, err := s.candidate(name, revision)
+	state, c, save, err := s.candidate(name, revision, initial)
 	if err != nil {
 		return State{}, err
 	}
@@ -355,6 +369,7 @@ func (s *Service) Activate(ctx context.Context, name, revision string) (State, e
 			Retries:     &v.Policy.Retries,
 			Concurrency: v.Policy.MaxConcurrent,
 		}
+		state.Initializing = false
 		state.Active = &active
 		state.Pending = nil
 		state.RestoreIssue = ""
@@ -385,6 +400,7 @@ func (s *Service) Deactivate(name, revision string) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
+	state.Initializing = false
 	state.Active, state.Pending, state.RestoreIssue, state.KeyStaged = nil, nil, "", false
 	state.Revision = rand.Text()
 	if err := s.persist(name, &state); err != nil {
