@@ -31,6 +31,9 @@ type Descriptor struct {
 	Key     []string `json:"key,omitempty"`
 	Cursor  bool     `json:"cursor,omitempty"`
 	Actions []Action `json:"actions,omitempty"`
+	// Operations are typed writes. A source publishes only the operations an
+	// app has enabled with EnableOperations; Bind keeps the rest as declared.
+	Operations []Operation `json:"operations,omitempty"`
 }
 
 // A binding owns its operation definitions, including nested option lists.
@@ -41,6 +44,10 @@ func (d Descriptor) clone() Descriptor {
 	d.Actions = slices.Clone(d.Actions)
 	for i := range d.Actions {
 		d.Actions[i].Options = slices.Clone(d.Actions[i].Options)
+	}
+	d.Operations = slices.Clone(d.Operations)
+	for i := range d.Operations {
+		d.Operations[i] = d.Operations[i].clone()
 	}
 	return d
 }
@@ -100,6 +107,7 @@ type Source struct {
 	entries map[Query]Result
 	running map[Query]*flight
 	slots   chan struct{}
+	writes  writeState
 }
 
 func Bind(d Descriptor, p Policy, fetch Fetch, apply Apply) *Source {
@@ -109,6 +117,8 @@ func Bind(d Descriptor, p Policy, fetch Fetch, apply Apply) *Source {
 	if apply == nil {
 		d.Actions = nil
 	}
+	declared := d.Operations
+	d.Operations = nil
 	if p.MaxConcurrent <= 0 {
 		p.MaxConcurrent = 8
 	}
@@ -119,10 +129,18 @@ func Bind(d Descriptor, p Policy, fetch Fetch, apply Apply) *Source {
 		p.Backoff = 100 * time.Millisecond
 	}
 	p.Retries = max(0, min(5, p.Retries))
-	return &Source{slots: make(chan struct{}, p.MaxConcurrent), desc: d.clone(), policy: p, fetch: fetch, apply: apply, now: time.Now, entries: make(map[Query]Result), running: make(map[Query]*flight)}
+	s := &Source{slots: make(chan struct{}, p.MaxConcurrent), desc: d.clone(), policy: p, fetch: fetch, apply: apply, now: time.Now, entries: make(map[Query]Result), running: make(map[Query]*flight)}
+	s.writes.declared = Descriptor{Operations: declared}.clone().Operations
+	return s
 }
-func (s *Source) Describe() Descriptor { return s.desc.clone() }
-func (s *Source) CachePolicy() Policy  { return s.policy }
+
+// Describe returns the published definition. Operations appear only while enabled.
+func (s *Source) Describe() Descriptor {
+	d := s.desc.clone()
+	d.Operations = s.enabledOperations()
+	return d
+}
+func (s *Source) CachePolicy() Policy { return s.policy }
 func copyResult(r Result) Result {
 	rows := make([]json.RawMessage, len(r.Rows))
 	for i, v := range r.Rows {
