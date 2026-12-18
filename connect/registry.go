@@ -8,13 +8,16 @@ import (
 )
 
 // RegistryRecords lists published catalog records or looks up an exact opaque
-// ID. Registry binds each cursor to the caller, query and page size.
+// ID. The optional version column is the revision a write must send.
+// Typed writes stay disabled until EnableRegistryWrites. Registry binds each cursor to the caller, query and page size.
 func RegistryRecords(h HTTP, p Policy) *Source {
 	d := Descriptor{ID: "registry.records", Label: "Registry records", Key: []string{"id"}, Filters: []string{"id"}, Cursor: true,
 		Columns: []Column{
 			{Name: "id", Type: "text"}, {Name: "kind", Type: "text"}, {Name: "schema", Type: "text"},
 			{Name: "lifecycle", Type: "text"}, {Name: "publication", Type: "text"}, {Name: "updated_at", Type: "timestamptz"},
-		}}
+			{Name: registryVersion, Type: "text", Optional: true},
+		},
+		Operations: registryOperations()}
 	return Bind(d, p, func(ctx context.Context, q Query) (RawPage, error) {
 		if q.ID != "" {
 			var row json.RawMessage

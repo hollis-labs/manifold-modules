@@ -39,6 +39,21 @@ const maxResponseBytes = 8 << 20
 // request shares status mapping across JSON endpoints and fixed MCP reads.
 // The caller owns the body of a successful response.
 func (h HTTP) request(ctx context.Context, method, path, accept string, in any) (*http.Response, error) {
+	resp, err := h.exchange(ctx, method, path, accept, in)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != 200 {
+		resp.Body.Close()
+		return nil, &HTTPError{resp.StatusCode}
+	}
+	return resp, nil
+}
+
+// exchange sends one request and returns the response whatever its status,
+// so a caller can read a provider's error envelope. Transport failures map to
+// ErrDenied, ErrUnavailable or the context error.
+func (h HTTP) exchange(ctx context.Context, method, path, accept string, in any) (*http.Response, error) {
 	if h.Client == nil {
 		return nil, fmt.Errorf("%w: missing HTTP client", ErrInvalid)
 	}
@@ -69,11 +84,6 @@ func (h HTTP) request(ctx context.Context, method, path, accept string, in any) 
 			return nil, ctx.Err()
 		}
 		return nil, ErrUnavailable
-	}
-
-	if resp.StatusCode != 200 {
-		resp.Body.Close()
-		return nil, &HTTPError{resp.StatusCode}
 	}
 	return resp, nil
 }

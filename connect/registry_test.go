@@ -11,7 +11,7 @@ import (
 )
 
 func TestRegistryRecords(t *testing.T) {
-	const record = `{"id":"service:one/a+b&c","kind":"service","schema":"service/1","lifecycle":"active","publication":"published","updated_at":"2026-01-01T00:00:00Z","payload":{"data":"private"},"owner":"private","version_token":"private"}`
+	const record = `{"id":"service:one/a+b&c","kind":"service","schema":"service/1","lifecycle":"active","publication":"published","updated_at":"2026-01-01T00:00:00Z","payload":{"data":"private"},"owner":"private"}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		v := r.URL.Query()
 		switch r.Method + " " + r.URL.Path {
