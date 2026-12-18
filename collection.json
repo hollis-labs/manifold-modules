@@ -140,6 +140,22 @@
       ]
     },
     {
+      "id": "connections",
+      "package": "github.com/hollis-labs/manifold-modules/modules/connections",
+      "web": "modules/connections/web/index.tsx",
+      "registryItems": [
+        "badge",
+        "button",
+        "empty",
+        "field",
+        "input",
+        "meta-line",
+        "select",
+        "text",
+        "view-header"
+      ]
+    },
+    {
       "id": "design",
       "package": "github.com/hollis-labs/manifold-modules/modules/design",
       "web": "modules/design/web/index.tsx",
