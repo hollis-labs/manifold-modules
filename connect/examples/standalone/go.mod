@@ -5,7 +5,7 @@ go 1.26.12
 require (
 	github.com/hollis-labs/libs/security/secrets v0.1.0
 	github.com/hollis-labs/manifold-modules/connect v0.0.0
-	github.com/hollis-labs/substrate v0.1.1-0.20261214200432-9eba5761aa52
+	github.com/hollis-labs/substrate v0.1.1-0.20261218013135-d054c67b365c
 )
 
 require (

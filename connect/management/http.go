@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hollis-labs/manifold-modules/connect"
@@ -62,6 +63,28 @@ func (s *Service) Handler() http.Handler {
 			return
 		}
 		state, err := s.Configure(r.PathValue("name"), revision, p)
+		respond(w, state, err)
+	})
+	mux.HandleFunc("POST /connections/{name}/key", func(w http.ResponseWriter, r *http.Request) {
+		typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || typ != "application/json" {
+			failure(w, 415, "expected_json")
+			return
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+		dec.DisallowUnknownFields()
+		var body struct {
+			Key string `json:"key"`
+		}
+		if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF {
+			failure(w, 400, "invalid_key")
+			return
+		}
+		rev, ok := match(w, r, false)
+		if !ok {
+			return
+		}
+		state, err := s.StageKey(r.PathValue("name"), rev, strings.NewReader(body.Key))
 		respond(w, state, err)
 	})
 	for _, action := range []string{"test", "activate", "restore", "deactivate"} {

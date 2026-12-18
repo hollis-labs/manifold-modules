@@ -24,8 +24,11 @@ import (
 type Config struct {
 	// LocalKeyRef is a named credential for this installation. With no KeySource,
 	// it names the environment variable holding the protected key file path.
-	LocalKeyRef  string      `json:"local_key_ref,omitempty"`
-	KeySource    KeySource   `json:"-"`
+	LocalKeyRef string    `json:"local_key_ref,omitempty"`
+	KeySource   KeySource `json:"-"`
+	// KeyWriter replaces the credential at LocalKeyRef after a staged key passes
+	// activation. Required with KeySource. Without both, WriteKeyFile is used.
+	KeyWriter    KeyWriter   `json:"-"`
 	Sources      []string    `json:"sources,omitempty"`
 	Version      string      `json:"version"`
 	Provider     string      `json:"provider"`

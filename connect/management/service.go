@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/hollis-labs/manifold-modules/connect"
@@ -53,6 +55,9 @@ type State struct {
 	Active       *Plan  `json:"active,omitempty"`
 	Pending      *Plan  `json:"restore_pending,omitempty"`
 	RestoreIssue string `json:"restore_error,omitempty"`
+	// KeyStaged reports a replacement credential waiting for activation. The
+	// key itself is held in memory only and is never returned or persisted.
+	KeyStaged bool `json:"key_staged,omitempty"`
 }
 
 func (s State) clone() State {
@@ -83,6 +88,7 @@ type Service struct {
 	change   sync.Mutex // serialize updates without blocking reads during a probe
 	mu       sync.RWMutex
 	states   map[string]State
+	staged   map[string]string // replacement keys by connection, guarded by mu
 }
 
 // New snapshots the app's profiles without contacting providers.
@@ -100,12 +106,13 @@ func New(targets map[string]profiles.Config, defaults connect.Policy) (*Service,
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{defaults: defaults, states: make(map[string]State)}
+	s := &Service{defaults: defaults, states: make(map[string]State), staged: make(map[string]string)}
 	if err = json.Unmarshal(data, &s.targets); err != nil {
 		return nil, err
 	}
 	for name, c := range s.targets {
 		c.KeySource = targets[name].KeySource
+		c.KeyWriter = targets[name].KeyWriter
 		s.targets[name] = c
 	}
 	return s, nil
@@ -204,6 +211,9 @@ func (s *Service) Get(name string) (State, error) {
 func (s *Service) publish(state State) {
 	s.mu.Lock()
 	s.states[state.Name] = state
+	if !state.KeyStaged {
+		delete(s.staged, state.Name)
+	}
 	s.mu.Unlock()
 }
 
@@ -225,6 +235,9 @@ func (s *Service) Configure(name, revision string, p Plan) (State, error) {
 		return State{}, connect.ErrInvalid
 	}
 	state.Name = name
+	if state.Draft.Target != p.Target {
+		state.KeyStaged = false // a staged key belongs to the target it was staged for
+	}
 	state.Draft = p.clone()
 	state.Revision = rand.Text()
 	if err := s.persist(name, &state); err != nil {
@@ -245,21 +258,12 @@ func (s *Service) current(name, revision string) (State, error) {
 	return state, nil
 }
 
-// Test checks a snapshot of the supplied revision without affecting live readers.
-func (s *Service) Test(ctx context.Context, name, revision string) (profiles.Verification, error) {
-	state, err := s.current(name, revision)
-	if err != nil {
-		return profiles.Verification{}, err
-	}
-	c, err := s.resolve(state.Draft)
-	if err != nil {
-		return profiles.Verification{}, err
-	}
-	return c.Verify(ctx, s.defaults)
-}
-
-// Activate always rechecks the provider, even after a successful test.
-func (s *Service) Activate(ctx context.Context, name, revision string) (State, error) {
+// StageKey holds a replacement provider key for the draft's local-key target.
+// The key stays in memory until the next Activate, which verifies it against
+// the provider and only then replaces the stored credential through the
+// target's KeyWriter (WriteKeyFile for a key-file target). Until then readers
+// and a restart keep the last working key. A failed activation discards it.
+func (s *Service) StageKey(name, revision string, key io.Reader) (State, error) {
 	s.change.Lock()
 	defer s.change.Unlock()
 	state, err := s.current(name, revision)
@@ -270,7 +274,78 @@ func (s *Service) Activate(ctx context.Context, name, revision string) (State, e
 	if err != nil {
 		return State{}, err
 	}
+	if c.LocalKeyRef == "" || c.KeySource != nil && c.KeyWriter == nil {
+		return State{}, connect.ErrInvalid
+	}
+	secret, err := profiles.ReadKey(key)
+	if err != nil {
+		return State{}, err
+	}
+	state.KeyStaged = true
+	state.Revision = rand.Text()
+	if err := s.persist(name, &state); err != nil {
+		return State{}, err
+	}
+	s.mu.Lock()
+	s.staged[name] = secret
+	s.states[name] = state
+	s.mu.Unlock()
+	return state.clone(), nil
+}
+
+// candidate resolves the draft, substituting a staged key for the stored one.
+// save is non-nil when a staged key must replace the stored credential.
+func (s *Service) candidate(name, revision string) (State, profiles.Config, func(context.Context) error, error) {
+	s.mu.RLock()
+	state, ok := s.states[name]
+	secret, staged := s.staged[name]
+	s.mu.RUnlock()
+	if !ok {
+		return State{}, profiles.Config{}, nil, ErrMissing
+	}
+	if state.Revision != revision {
+		return State{}, profiles.Config{}, nil, ErrConflict
+	}
+	state = state.clone()
+	c, err := s.resolve(state.Draft)
+	if err != nil || !state.KeyStaged || !staged {
+		return state, c, nil, err
+	}
+	writer := c.KeyWriter
+	if writer == nil {
+		writer = profiles.WriteKeyFile
+	}
+	base, ref := os.Getenv(c.URLVar), c.LocalKeyRef
+	c.KeySource = func(context.Context, string, string) (string, error) { return secret, nil }
+	save := func(ctx context.Context) error { return writer(ctx, base, ref, strings.NewReader(secret)) }
+	return state, c, save, nil
+}
+
+// Test checks a snapshot of the supplied revision without affecting live readers.
+func (s *Service) Test(ctx context.Context, name, revision string) (profiles.Verification, error) {
+	_, c, _, err := s.candidate(name, revision)
+	if err != nil {
+		return profiles.Verification{}, err
+	}
+	return c.Verify(ctx, s.defaults)
+}
+
+// Activate always rechecks the provider, even after a successful test.
+func (s *Service) Activate(ctx context.Context, name, revision string) (State, error) {
+	s.change.Lock()
+	defer s.change.Unlock()
+	state, c, save, err := s.candidate(name, revision)
+	if err != nil {
+		return State{}, err
+	}
 	_, err = s.live.ApplyWithCommit(ctx, name, c, s.defaults, func(v profiles.Verification) error {
+		// Replace the stored key only after the provider accepted it. A
+		// failure here leaves the previous key and binding in place.
+		if save != nil {
+			if err := save(ctx); err != nil {
+				return fmt.Errorf("%w: %w", ErrStore, err)
+			}
+		}
 		active := Plan{
 			Target:      state.Draft.Target,
 			Sources:     v.Sources,
@@ -283,10 +358,20 @@ func (s *Service) Activate(ctx context.Context, name, revision string) (State, e
 		state.Active = &active
 		state.Pending = nil
 		state.RestoreIssue = ""
+		state.KeyStaged = false
 		state.Revision = rand.Text()
 		return s.persist(name, &state)
 	})
 	if err != nil {
+		if save != nil {
+			s.mu.Lock()
+			if cur, ok := s.states[name]; ok && cur.Revision == revision {
+				cur.KeyStaged = false // discard a key that failed activation
+				s.states[name] = cur
+				delete(s.staged, name)
+			}
+			s.mu.Unlock()
+		}
 		return State{}, err
 	}
 	s.publish(state)
@@ -300,7 +385,7 @@ func (s *Service) Deactivate(name, revision string) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	state.Active, state.Pending, state.RestoreIssue = nil, nil, ""
+	state.Active, state.Pending, state.RestoreIssue, state.KeyStaged = nil, nil, "", false
 	state.Revision = rand.Text()
 	if err := s.persist(name, &state); err != nil {
 		return State{}, err
@@ -326,6 +411,7 @@ func (s *Service) Delete(name, revision string) error {
 	}
 	s.mu.Lock()
 	delete(s.states, name)
+	delete(s.staged, name)
 	s.mu.Unlock()
 	return nil
 }
