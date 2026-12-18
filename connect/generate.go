@@ -91,7 +91,11 @@ func(c *Client) List(ctx context.Context,q connect.Query,refresh bool)(connect.S
  page.AsOf,page.State=r.AsOf,r.State
  page.Truncated=r.Truncated
  page.NextCursor=r.NextCursor
- page.Rows=make([]Row,0,len(r.Rows))
+`)
+	if d.Cursor {
+		b.WriteString(" page.ResumeCursor=r.ResumeCursor\n")
+	}
+	b.WriteString(` page.Rows=make([]Row,0,len(r.Rows))
  for _,raw:=range r.Rows{
  row,err:=decode(raw)
  if err!=nil{return connect.Snapshot[Row]{},err}

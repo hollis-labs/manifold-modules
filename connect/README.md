@@ -12,13 +12,20 @@
 > `profiles.WriteKeyFile`) and the lifecycle proof below were added in
 > CW-20261218-0004. It is not part of the module collection under `modules/`.
 
-An isolated Go SDK for binding an application to provider operations. The same bound source feeds a generated Go client, a runtime browser and a Surface module. The core requires Go 1.25 or newer and runs without an agent or Studio. The import path is `github.com/hollis-labs/manifold-modules/connect`.
+An isolated Go SDK for binding an application to provider operations. The same bound source feeds a generated Go client, a runtime browser and a Surface module. The core requires Go 1.26.12 or newer and runs without an agent or Studio. The import path is `github.com/hollis-labs/manifold-modules/connect`.
 
 ## Quick start
 
-In a consuming Go module run `go get github.com/hollis-labs/manifold-modules/connect@v0.1.0`.
-The release tag in this repository is `connect/v0.1.0`. Use a full repository checkout for
+In the consuming Go module, run
+
+```sh
+go get github.com/hollis-labs/manifold-modules/connect@v0.2.0
+```
+
+The repository tag is `connect/v0.2.0`. Use a full repository checkout for
 the examples that need the parent collection or their own Go modules.
+
+For automatic setup, see [named keys, pairing and renewable Warden tokens](management/README.md#automatic-setup).
 
 See [typed write operations](WRITES.md) for opt-in writes with revisions, idempotency and cache invalidation.
 
@@ -95,7 +102,7 @@ go run ./cmd/connect -config examples/profiles/openapi.json provision inventory.
 
 ### Lifecycle verified
 
-`TestConnectionLifecycle` in [examples/standalone/lifecycle_test.go](examples/standalone/lifecycle_test.go) runs two independent Substrate apps in one process. A is the consumer, with Connect management behind its own owner session. B is the provider, with real Substrate identity at hollis-labs/substrate d054c67, which adds key rotation and revokes JWTs minted from a revoked key. Each step is a subtest and depends on the previous one.
+`TestConnectionLifecycle` in [examples/standalone/lifecycle_test.go](examples/standalone/lifecycle_test.go) runs two independent Substrate apps in one process. A is the consumer, with Connect management behind its own owner session. B is the provider, with real Substrate identity from hollis-labs/substrate v0.2.0, which adds key rotation and revokes JWTs minted from a revoked key. Each step is a subtest and depends on the previous one.
 
 | Step | Subtest | What it checks |
 |---|---|---|
@@ -103,7 +110,7 @@ go run ./cmd/connect -config examples/profiles/openapi.json provision inventory.
 | b. Restart | `b_restart` | A new `Service` over the same settings file restores the connection without re-pairing and keeps working. |
 | c. Rotation | `c_rotation` | B rotates the key with an overlap. Both keys work inside it. A stages, tests and activates the successor, which atomically replaces the key file (new inode). After the overlap only the successor works, and A keeps working, also after a restart. |
 | d. Failed replacement | `d_failed_replacement` | Empty and malformed keys are refused at staging. A key B never issued and the retired predecessor fail test and activation. The binding, the key file and a restart stay on the last working key. |
-| e. Explicit revoke | `e_explicit_revoke` | After B revokes A's key, A's next read, cached read and write fail with `connect.ErrDenied` wrapping HTTP 401. Every request A sent presented only the revoked key. A restart leaves `restore_pending` with `provider_denied` and no binding. A JWT minted from the key before the revoke is refused. Connect does not call `/api/token`, so this checks B's side of the contract. |
+| e. Explicit revoke | `e_explicit_revoke` | After B revokes A's key, A's next read, cached read and write fail with `connect.ErrDenied` wrapping HTTP 401. Every request A sent presented only the revoked key. A restart leaves `restore_pending` with `provider_denied` and no binding. A JWT minted from the key before the revoke is refused. This direct-key scenario checks revocation at B. The scoped pairing tests also exercise Connect’s optional `substrate_token` exchange. |
 | f. Rollback | `f_rollback` | Re-pairing stages the new key through `StageKey`. Activation makes A work again, also after a restart. |
 | g. Two copies | `g_two_copies` | A second copy of A with its own settings and key file pairs under another name. B rotates its key through `POST /api/identity/keys/{id}/rotate`. Revoking the first copy's key leaves the second copy working and attributed to its own key. |
 
@@ -161,7 +168,7 @@ The `test` command performs a bounded read and prints freshness metadata without
 |---|---|---|
 | Reporting | Discover tables and queries, skip PII-marked entries, support available date filters and row limits | Reads only. Queued ingest has separate receipt semantics. |
 | Torque | Task list with opaque cursor and exact GET by ID, both using the same four-field projection | Explicit editable binding for title and status. The provider decides which transitions are legal. |
-| Cerberus | Bounded resource inventory and exact status by ID using `cerberus.resources` | Read only. Excludes logs, URLs and executable paths. |
+| [Cerberus](cerberus/README.md) | Cached `cerberus.hosts` and `cerberus.resources` inventory with exact lookups. Generated operation catalog for the provider API. | Projections are read-only. Backends can select individual JSON operations, including conditional writes. |
 | PostgreSQL | Inspect one table or view. A single integer primary key enables ordered keyset pagination. Other relations provide bounded previews. | `PostgresTable` permits explicitly mapped text edits by integer key. Use only for app-owned data where direct updates are valid. No general SQL endpoint. |
 | GraphQL | Inspect a selected root list or a connection with `first`, `after`, `nodes` and `pageInfo`. Select scalar or enum fields. | `wire.Graph.Mutations` maps a named mutation taking an ID and one string argument and returning the selected object. Partial GraphQL errors fail the operation. |
 | REST | Load a local OpenAPI 3 JSON or YAML file with internal references. Select a static GET returning a JSON array or a named array envelope. Optional `limit`, `cursor` and top-level next token. | Use a provider SDK for bespoke operations. The spec supplies metadata and the connection supplies the actual base URL. |

@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/hollis-labs/manifold-modules/connect"
+	"github.com/hollis-labs/manifold-modules/connect/cerberus"
 )
 
 // Manager is an app-local set of named connections. Its zero value is ready.
@@ -75,6 +76,21 @@ func (b *binding) release() {
 // Use keeps the binding alive for the callback. Do not retain sources or
 // generated clients beyond the call.
 func (m *Manager) Use(name string, fn func(*connect.Registry) error) error {
+	return m.use(name, func(c *Connection) error { return fn(c.Registry) })
+}
+
+// UseCerberus leases only the operations explicitly selected by the host.
+// Do not retain the client beyond the callback.
+func (m *Manager) UseCerberus(name string, fn func(*cerberus.Client) error) error {
+	return m.use(name, func(c *Connection) error {
+		if c.Cerberus == nil {
+			return connect.ErrDenied
+		}
+		return fn(c.Cerberus)
+	})
+}
+
+func (m *Manager) use(name string, fn func(*Connection) error) error {
 	m.mu.Lock()
 	b := m.active[name]
 	if b == nil {
@@ -84,7 +100,7 @@ func (m *Manager) Use(name string, fn func(*connect.Registry) error) error {
 	b.refs.Add(1)
 	m.mu.Unlock()
 	defer b.release()
-	return fn(b.conn.Registry)
+	return fn(b.conn)
 }
 
 // Remove stops new calls immediately and lets existing users finish.

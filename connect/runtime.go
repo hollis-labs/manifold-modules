@@ -78,7 +78,7 @@ func (s *Source) load(ctx context.Context, q Query, f *flight, old Result, ok bo
 				// Retire every cached query and detach in-flight results for this source.
 				clear(s.entries)
 				clear(s.running)
-			} else if current && (errors.Is(err, ErrSchema) || f.background && !errors.Is(err, ErrUnavailable)) {
+			} else if current && (errors.Is(err, ErrSchema) || errors.Is(err, ErrIncomplete) || f.background && !errors.Is(err, ErrUnavailable)) {
 				delete(s.entries, q)
 			}
 		}
@@ -120,6 +120,9 @@ func (s *Source) attempt(ctx context.Context, q Query) (RawPage, error) {
 			return RawPage{}, ctx.Err()
 		}
 		if err == nil {
+			if page.ResumeCursor != "" && (!s.desc.Cursor || len(page.ResumeCursor) > 4096) {
+				return RawPage{}, ErrSchema
+			}
 			if len(page.Rows) > q.Limit || page.NextCursor != "" && (!s.desc.Cursor || page.NextCursor == q.Cursor || len(page.NextCursor) > 4096) {
 				return RawPage{}, fmt.Errorf("%w: unexpected page bounds or cursor", ErrSchema)
 			}

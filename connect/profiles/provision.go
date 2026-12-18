@@ -69,6 +69,9 @@ func (c Config) Verify(ctx context.Context, defaults connect.Policy) (Verificati
 // Choose replace explicitly to change an existing profile. The destination
 // directory must already exist. Relative Config.Spec paths use the caller's cwd.
 func (c Config) Provision(ctx context.Context, path string, defaults connect.Policy, replace bool) (Verification, error) {
+	if c.TokenSource != nil {
+		return Verification{}, errors.New("a runtime token source cannot be saved as a profile")
+	}
 	dir := filepath.Dir(path)
 	if info, err := os.Lstat(path); err == nil {
 		if !replace {

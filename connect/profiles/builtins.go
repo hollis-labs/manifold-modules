@@ -9,10 +9,11 @@ type readAdapter func(connect.HTTP, connect.Policy) *connect.Source
 // Only fixed, read-only schemas belong here. A factory creates a separate
 // source (including its cache) for each provider installation.
 var services = map[string][]readAdapter{
-	"cerberus":          {connect.Cerberus},
+	"cerberus":          {connect.Cerberus, connect.CerberusHosts, connect.CerberusFleetSnapshot},
 	"registry":          {connect.RegistryRecords},
 	"ops":               {connect.OpsItems},
 	"tether":            {connect.TetherSessions},
+	"events":            {connect.EventsActivity},
 	"fleet":             {connect.FleetPresence},
 	"pipeline":          {connect.PipelineItems},
 	"tesseract":         {connect.TesseractNamespaces, connect.TesseractQueue},

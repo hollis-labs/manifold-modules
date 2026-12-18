@@ -7,7 +7,7 @@ import (
 	"github.com/hollis-labs/manifold-modules/connect"
 )
 
-const contract = "{\"version\":\"manifold.connect/v1\",\"sources\":[{\"id\":\"cerberus.resources\",\"label\":\"Resources\",\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false},{\"name\":\"name\",\"type\":\"text\",\"nullable\":false},{\"name\":\"type\",\"type\":\"text\",\"nullable\":false},{\"name\":\"project\",\"type\":\"text\",\"nullable\":false},{\"name\":\"connector\",\"type\":\"text\",\"nullable\":false},{\"name\":\"status\",\"type\":\"text\",\"optional\":true,\"nullable\":false},{\"name\":\"mode\",\"type\":\"text\",\"optional\":true,\"nullable\":false},{\"name\":\"supervisor\",\"type\":\"text\",\"optional\":true,\"nullable\":false},{\"name\":\"operator_stopped\",\"type\":\"bool\",\"optional\":true,\"nullable\":false}],\"filters\":[\"id\"],\"key\":[\"id\"]}]}"
+const contract = "{\"version\":\"manifold.connect/v1\",\"sources\":[{\"id\":\"cerberus.resources\",\"label\":\"Resources\",\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false},{\"name\":\"name\",\"type\":\"text\",\"nullable\":false},{\"name\":\"type\",\"type\":\"text\",\"nullable\":false},{\"name\":\"project\",\"type\":\"text\",\"nullable\":false},{\"name\":\"connector\",\"type\":\"text\",\"nullable\":false},{\"name\":\"host\",\"type\":\"text\",\"optional\":true,\"nullable\":false},{\"name\":\"status\",\"type\":\"text\",\"optional\":true,\"nullable\":false},{\"name\":\"mode\",\"type\":\"text\",\"optional\":true,\"nullable\":false},{\"name\":\"supervisor\",\"type\":\"text\",\"optional\":true,\"nullable\":false},{\"name\":\"operator_stopped\",\"type\":\"bool\",\"optional\":true,\"nullable\":false}],\"filters\":[\"id\"],\"key\":[\"id\"]}]}"
 const SourceID = "cerberus.resources"
 
 type Row struct {
@@ -16,6 +16,7 @@ type Row struct {
 	Type            string  `json:"type"`
 	Project         string  `json:"project"`
 	Connector       string  `json:"connector"`
+	Host            *string `json:"host"`
 	Status          *string `json:"status"`
 	Mode            *string `json:"mode"`
 	Supervisor      *string `json:"supervisor"`
@@ -42,6 +43,11 @@ func decode(raw json.RawMessage) (Row, error) {
 	}
 	if err := connect.DecodeField(fields, "connector", false, &row.Connector); err != nil {
 		return Row{}, err
+	}
+	if _, ok := fields["host"]; ok {
+		if err := connect.DecodeField(fields, "host", false, &row.Host); err != nil {
+			return Row{}, err
+		}
 	}
 	if _, ok := fields["status"]; ok {
 		if err := connect.DecodeField(fields, "status", false, &row.Status); err != nil {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hollis-labs/manifold-modules/connect"
+	"github.com/hollis-labs/manifold-modules/connect/cerberus"
 	"github.com/hollis-labs/manifold-modules/connect/internal/demo"
 	"github.com/hollis-labs/manifold-modules/connect/profiles"
 )
@@ -30,9 +31,10 @@ func main() {
 func run() error {
 	setup := setupOptions()
 	config := flag.String("config", "", "connector JSON profile")
-	builtins := flag.Bool("builtins", false, "use offline read-only service contracts for inspect, catalog, generate or diff")
+	builtins := flag.Bool("builtins", false, "use offline service contracts for inspect, operations, catalog, generate or diff")
 	offline := flag.String("catalog", "", "offline catalog snapshot")
 	record := flag.String("id", "", "fetch a single record from a source supporting ID lookup")
+	workstream := flag.String("workstream-id", "", "exact published workstream scope for an activity feed")
 	cursor := flag.String("cursor", "", "provider continuation")
 	pages := flag.Int("pages", 10, "maximum pages for walk")
 	retries := flag.Int("retries", 0, "transient read retries, 0–5")
@@ -46,7 +48,7 @@ func run() error {
 	from := flag.String("from", "", "inclusive start day")
 	to := flag.String("to", "", "inclusive end day")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "connect [flags] discover | provision OUTPUT | inspect | catalog | diff FILE | read ID | walk ID | generate ID | test ID | serve")
+		fmt.Fprintln(os.Stderr, "connect [flags] discover | provision OUTPUT | inspect | operations cerberus | catalog | diff FILE | read ID | walk ID | generate ID | test ID | serve")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -78,6 +80,36 @@ func run() error {
 	}
 	if *setup != (setupFlags{}) {
 		return errors.New("setup flags require discover, inspect or provision")
+	}
+	if flag.Arg(0) == "operations" {
+		if flag.NArg() != 2 || flag.Arg(1) != "cerberus" || !*builtins && *config == "" {
+			return connect.ErrInvalid
+		}
+		ops := cerberus.Operations()
+		if *config != "" {
+			cfg, err := profiles.Load(*config)
+			if err != nil {
+				return err
+			}
+			if cfg.Provider != "cerberus" {
+				return connect.ErrInvalid
+			}
+			if err := cfg.Validate(p); err != nil {
+				return err
+			}
+			ops = cfg.CerberusOperations
+		}
+		type entry struct {
+			Operation cerberus.Operation `json:"operation"`
+			Scope     string             `json:"scope"`
+		}
+		list := make([]entry, 0, len(ops))
+		for _, op := range ops {
+			list = append(list, entry{op, op.Scope()})
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(list)
 	}
 	var contract connect.Catalog
 	var registry *connect.Registry
@@ -140,7 +172,7 @@ func run() error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 
-	q := connect.Query{ID: *record, Limit: *limit, Cursor: *cursor, From: *from, To: *to}
+	q := connect.Query{WorkstreamID: *workstream, ID: *record, Limit: *limit, Cursor: *cursor, From: *from, To: *to}
 	switch flag.Arg(0) {
 	case "catalog":
 		return enc.Encode(contract)
@@ -258,7 +290,7 @@ func browser(addr, mode string, catalog []connect.Descriptor, sources *connect.R
 					return
 				}
 			}
-			result, err = s.Read(ctx, connect.Query{Limit: limit, Cursor: q.Get("cursor"), From: q.Get("from"), To: q.Get("to")}, q.Get("refresh") == "1")
+			result, err = s.Read(ctx, connect.Query{WorkstreamID: q.Get("workstream_id"), Limit: limit, Cursor: q.Get("cursor"), From: q.Get("from"), To: q.Get("to")}, q.Get("refresh") == "1")
 		case "POST /run":
 			if r.Header.Get("Origin") != "http://"+addr || r.Header.Get("Content-Type") != "application/json" {
 				http.Error(w, "expected local JSON request", 403)

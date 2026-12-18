@@ -1,0 +1,9 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "events",
+  "url_env": "EVENTS_URL",
+  "local_key_ref": "EVENTS_READER_KEY_FILE",
+  "sources": ["events.activity"],
+  "ttl": "5s",
+  "stale_if_error": "0s"
+}
