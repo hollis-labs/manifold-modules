@@ -47,6 +47,7 @@ Paths are relative to the host's administrative mount. Names start with an ASCII
 | GET | `/connections/{name}` | Read current state and revision |
 | PUT | `/connections/{name}` | Create or replace the draft, without provider I/O |
 | POST | `/connections/{name}/key` | Stage a replacement key `{"key":"…"}` for the next activation, without provider I/O |
+| POST | `/connections/{name}/pair` | Exchange a one-time provider pairing code `{"code":"…"}` and stage the issued key |
 | POST | `/connections/{name}/test` | Probe selected reads in an isolated temporary binding |
 | POST | `/connections/{name}/activate` | Recheck the draft and swap the binding on success |
 | GET | `/connections/{name}/catalog` | Inspect the active binding's operation descriptors |
@@ -61,6 +62,10 @@ Create with PUT without `If-Match`. For every later PUT, POST or DELETE send the
 ## Replace a credential
 
 A local-key target can take a replacement key without a new alias. Stage it with `POST /connections/{name}/key` and the current `If-Match`, or `svc.StageKey(name, revision, reader)`. Staging rejects an empty or malformed key with 422 and returns a new revision with `key_staged: true`. The key stays in memory only. It is never returned, persisted in settings or kept across a restart. Test and activate then use the staged key. Activation verifies it at the provider before it replaces the stored credential through the target's `KeyWriter`, or `profiles.WriteKeyFile` for a key-file target. A target with a `KeySource` must also supply a `KeyWriter`. A failed activation discards the staged key and leaves the binding, the stored key and the next restart on the last working credential. Changing the draft's target or deactivating also discards it. A key write failure returns 503 `settings_unavailable`. If the key was written but the settings write then fails, the running binding keeps the previous key and a restart uses the verified new one.
+
+## Pair from a browser
+
+`POST /connections/{name}/pair` with the current `If-Match` takes a single-use code the owner created at the provider (`POST /api/identity/pairing-codes` there). The service exchanges it at the draft target's `POST /api/pair` and stages the issued key exactly as `POST /connections/{name}/key` does, so test and activate then verify and store it. Create the draft first with PUT. The target must be a local-key profile. A code the provider refuses returns 422 `pairing_refused`. If the provider issued a key but the connection changed during the exchange, nothing is kept and the response is 409 `pairing_unsaved` with the issued `credential` ID and name, so the owner can revoke it at the provider and pair again. Neither the code nor the key is returned or persisted. The [Connections module](../../modules/connections/) is a browser screen over these routes.
 
 ## Embed in an app
 

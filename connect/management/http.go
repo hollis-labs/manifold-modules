@@ -87,6 +87,39 @@ func (s *Service) Handler() http.Handler {
 		state, err := s.StageKey(r.PathValue("name"), rev, strings.NewReader(body.Key))
 		respond(w, state, err)
 	})
+	mux.HandleFunc("POST /connections/{name}/pair", func(w http.ResponseWriter, r *http.Request) {
+		typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || typ != "application/json" {
+			failure(w, 415, "expected_json")
+			return
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+		dec.DisallowUnknownFields()
+		var body struct {
+			Code string `json:"code"`
+		}
+		if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF {
+			failure(w, 400, "invalid_code")
+			return
+		}
+		rev, ok := match(w, r, false)
+		if !ok {
+			return
+		}
+		state, cred, err := s.Pair(r.Context(), r.PathValue("name"), rev, body.Code)
+		var refused *connect.HTTPError
+		switch {
+		case errors.Is(err, profiles.ErrKeyStorage):
+			// The provider issued a key that was not kept: name it for revocation.
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(409)
+			json.NewEncoder(w).Encode(map[string]any{"error": "pairing_unsaved", "credential": cred})
+		case errors.As(err, &refused) && refused.Status >= 400 && refused.Status < 500:
+			failure(w, 422, "pairing_refused")
+		default:
+			respond(w, state, err)
+		}
+	})
 	for _, action := range []string{"test", "activate", "restore", "deactivate"} {
 		mux.HandleFunc("POST /connections/{name}/"+action, func(w http.ResponseWriter, r *http.Request) {
 			rev, ok := match(w, r, false)
