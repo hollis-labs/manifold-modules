@@ -46,6 +46,7 @@ Paths are relative to the host's administrative mount. Names start with an ASCII
 | GET | `/connections` | List drafts and active settings |
 | GET | `/connections/{name}` | Read current state and revision |
 | PUT | `/connections/{name}` | Create or replace the draft, without provider I/O |
+| POST | `/connections/{name}/key` | Stage a replacement key `{"key":"…"}` for the next activation, without provider I/O |
 | POST | `/connections/{name}/test` | Probe selected reads in an isolated temporary binding |
 | POST | `/connections/{name}/activate` | Recheck the draft and swap the binding on success |
 | GET | `/connections/{name}/catalog` | Inspect the active binding's operation descriptors |
@@ -56,6 +57,10 @@ Paths are relative to the host's administrative mount. Names start with an ASCII
 Send the whole plan as JSON on PUT. The required field is `target`. Optional fields are `sources`, `ttl`, `stale_if_error`, `stale_while_revalidate`, `retries` and `max_concurrent`. Durations use Go syntax such as `30s` or `5m`. Cache retention can be disabled with `"ttl":"0s"`. Omitted fields inherit from the registered profile and then host defaults. The response separates `draft` from `active`, which includes the verified source IDs and effective cache settings. Provider rows stay on the application's data path.
 
 Create with PUT without `If-Match`. For every later PUT, POST or DELETE send the current quoted `ETag` as `If-Match`. A successful edit, activation or deactivation returns a new revision. Testing preserves the revision. A stale edit returns 412. Reload state before deciding whether to resubmit. Missing action preconditions return 428. Invalid settings return 422. Deleting an active binding returns 409. Provider failures use stable JSON codes such as `provider_denied` with HTTP 502. Upstream error text stays out of the response.
+
+## Replace a credential
+
+A local-key target can take a replacement key without a new alias. Stage it with `POST /connections/{name}/key` and the current `If-Match`, or `svc.StageKey(name, revision, reader)`. Staging rejects an empty or malformed key with 422 and returns a new revision with `key_staged: true`. The key stays in memory only. It is never returned, persisted in settings or kept across a restart. Test and activate then use the staged key. Activation verifies it at the provider before it replaces the stored credential through the target's `KeyWriter`, or `profiles.WriteKeyFile` for a key-file target. A target with a `KeySource` must also supply a `KeyWriter`. A failed activation discards the staged key and leaves the binding, the stored key and the next restart on the last working credential. Changing the draft's target or deactivating also discards it. A key write failure returns 503 `settings_unavailable`. If the key was written but the settings write then fails, the running binding keeps the previous key and a restart uses the verified new one.
 
 ## Embed in an app
 

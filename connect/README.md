@@ -8,8 +8,9 @@
 > own nested Go module). The code was designed and reviewed in Torque
 > CW-20261217-0020, -0024, -0026 and -0027, and imported here unchanged apart
 > from the module path and the removal of private host names (CW-20261218-0004,
-> parent CW-20261218-0001). It is not part of the module collection under
-> `modules/`.
+> parent CW-20261218-0001). Credential replacement (`StageKey`,
+> `profiles.WriteKeyFile`) and the lifecycle proof below were added in
+> CW-20261218-0004. It is not part of the module collection under `modules/`.
 
 An isolated Go SDK for binding an application to provider operations. The same bound source feeds a generated Go client, a runtime browser and a Surface module. The core requires Go 1.25 or newer and runs without an agent or Studio. The import path is `github.com/hollis-labs/manifold-modules/connect`.
 
@@ -44,9 +45,9 @@ The [proof](examples/standalone/standalone_test.go) simulates the destination's 
 ### Pair or supply a provider key
 
 1. In the destination browser session, create a named connection using the provider's `POST /api/identity/pairing-codes`. The provider maps the trusted read/write choice to its operations. The consumer backend calls `cfg.Pair(ctx, code, save)` against the configured mount's `POST /api/pair`. The host binds setup to the initiating session and exact destination. The code is single-use. A conventional provider key can also be supplied directly to the host's store.
-2. Set `Config.LocalKeyRef` to a fresh credential reference. Supply `Config.KeySource` for the app's secret store. The save callback receives the destination, reference and key reader. Persist the secret only in the host's backend. A failed store returns `profiles.ErrKeyStorage` and the provider-issued ID for revocation. Never use the hub bearer, a Warden parent or an owner session as the app key.
+2. Set `Config.LocalKeyRef` to a fresh credential reference. Supply `Config.KeySource` for the app's secret store. The save callback receives the destination, reference and key reader. Persist the secret only in the host's backend. Without a `KeySource`, `LocalKeyRef` names the environment variable holding a private key file path, and `profiles.WriteKeyFile` is a ready save callback that replaces that file atomically with mode 0600. A failed store returns `profiles.ErrKeyStorage` and the provider-issued ID for revocation. Never use the hub bearer, a Warden parent or an owner session as the app key.
 3. Register the trusted target and activate it through [management](management/README.md). The Torque local-key binding exposes task reads, rename and transition. The provider authorizes each request. A successful read probe alone cannot verify write access. Other adapters retain their declared operations.
-4. For rotation, register the replacement under a fresh target alias and secret reference. Test and activate it before revoking the old key. Keep the last working references available until then. Deactivate a connection on known revocation. A provider denial drops cached queries for that source. Without a revocation notification, a cached read can last until refresh. Use `ttl: "0s"` where every call must reach the provider.
+4. To replace a credential in place, for example after the provider rotates it with an overlap or after re-pairing, stage the new key on the connection with `StageKey` (or `POST /connections/{name}/key`), then test and activate it. Activation verifies the staged key at the provider before it replaces the stored credential through the target's `KeyWriter` (`profiles.WriteKeyFile` by default for key files). A refused key leaves the stored key, the binding and a restart on the last working key. To re-pair into the same reference, pass a save callback that calls `StageKey`. Alternatively, register the replacement under a fresh target alias and secret reference. Deactivate a connection on known revocation. A provider denial drops cached queries for that source. Without a revocation notification, a cached read can last until refresh. Use `ttl: "0s"` where every call must reach the provider.
 
 The standalone file-backed example uses the name of an environment variable containing a private key file path when no secret-store callback is configured. Use a distinct provider-issued key in a file with owner-only permissions. The following developer check assumes the environment and credential already exist. Browser setup belongs in the host.
 
@@ -79,6 +80,22 @@ go run ./cmd/connect -provider postgres -url-env CONNECT_DATABASE_URL \
 go run ./cmd/connect -config examples/profiles/graphql.json provision tasks.json
 go run ./cmd/connect -config examples/profiles/openapi.json provision inventory.json
 ```
+
+### Lifecycle verified
+
+`TestConnectionLifecycle` in [examples/standalone/lifecycle_test.go](examples/standalone/lifecycle_test.go) runs two independent Substrate apps in one process. A is the consumer, with Connect management behind its own owner session. B is the provider, with real Substrate identity at hollis-labs/substrate d054c67, which adds key rotation and revokes JWTs minted from a revoked key. Each step is a subtest and depends on the previous one.
+
+| Step | Subtest | What it checks |
+|---|---|---|
+| a. First install | `a_first_install` | A pairs with B through a one-use code. The key exists only in A's 0600 file named by `LocalKeyRef`, not in settings or either database. A read and a reversible write succeed. B attributes both to `key:<id>` with the paired name. |
+| b. Restart | `b_restart` | A new `Service` over the same settings file restores the connection without re-pairing and keeps working. |
+| c. Rotation | `c_rotation` | B rotates the key with an overlap. Both keys work inside it. A stages, tests and activates the successor, which atomically replaces the key file (new inode). After the overlap only the successor works, and A keeps working, also after a restart. |
+| d. Failed replacement | `d_failed_replacement` | Empty and malformed keys are refused at staging. A key B never issued and the retired predecessor fail test and activation. The binding, the key file and a restart stay on the last working key. |
+| e. Explicit revoke | `e_explicit_revoke` | After B revokes A's key, A's next read, cached read and write fail with `connect.ErrDenied` wrapping HTTP 401. Every request A sent presented only the revoked key. A restart leaves `restore_pending` with `provider_denied` and no binding. A JWT minted from the key before the revoke is refused. Connect does not call `/api/token`, so this checks B's side of the contract. |
+| f. Rollback | `f_rollback` | Re-pairing stages the new key through `StageKey`. Activation makes A work again, also after a restart. |
+| g. Two copies | `g_two_copies` | A second copy of A with its own settings and key file pairs under another name. B rotates its key through `POST /api/identity/keys/{id}/rotate`. Revoking the first copy's key leaves the second copy working and attributed to its own key. |
+
+Run it with `(cd examples/standalone && go test -race -count=3 -run TestConnectionLifecycle -v ./...)`. Step c waits about four seconds for a real overlap to end. It uses `identity.Service.RotateKey` because the HTTP route's shortest overlap is one minute. `management/key_test.go` covers the same staging rules against a fixture.
 
 ### Manage connections through the API
 
