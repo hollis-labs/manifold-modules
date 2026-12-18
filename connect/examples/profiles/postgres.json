@@ -1,0 +1,7 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "postgres",
+  "url_env": "CONNECT_DATABASE_URL",
+  "relation": "public.devices",
+  "ttl": "20s"
+}

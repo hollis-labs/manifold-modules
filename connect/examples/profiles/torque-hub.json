@@ -1,0 +1,8 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "torque",
+  "url_env": "TORQUE_URL",
+  "bearer_env": "TORQUE_API_TOKEN",
+  "sources": ["torque.tasks"],
+  "ttl": "30s"
+}

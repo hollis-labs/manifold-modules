@@ -1,0 +1,12 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "reporting",
+  "url_env": "REPORTING_URL",
+  "bearer_env": "REPORTING_TOKEN",
+  "sources": ["reporting.queries.q_llm_cost_daily"],
+  "ttl": "5m",
+  "stale_while_revalidate": "30s",
+  "stale_if_error": "15m",
+  "retries": 2,
+  "max_concurrent": 4
+}

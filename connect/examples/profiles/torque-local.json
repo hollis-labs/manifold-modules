@@ -1,0 +1,8 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "torque",
+  "url_env": "TORQUE_URL",
+  "local_key_ref": "TACHYON_TORQUE_KEY_FILE",
+  "sources": ["torque.tasks"],
+  "ttl": "30s"
+}

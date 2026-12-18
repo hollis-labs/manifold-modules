@@ -1,0 +1,27 @@
+openapi: 3.0.3
+info: {title: Device API, version: "1"}
+paths:
+  /devices:
+    get:
+      operationId: devices
+      parameters:
+        - {name: cursor, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer}}
+      responses:
+        '200':
+          description: Device list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  next: {type: string, nullable: true}
+                  items: {type: array, items: {$ref: '#/components/schemas/Device'}}
+components:
+  schemas:
+    Device:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+        name: {type: string}

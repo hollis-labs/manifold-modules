@@ -31,6 +31,14 @@ jobs:
           go vet ./...
           go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
           node --test scripts/consumer-source.test.mjs
+      - name: Connect SDK nested modules
+        # connect/ and its examples are separate Go modules, so the root ./... skips them.
+        # Live PostgreSQL tests stay skipped unless CONNECT_TEST_TEMP_DSN is set.
+        run: |
+          set -eu
+          for dir in connect connect/examples/standalone connect/examples/surface; do
+            (cd "$dir" && go vet ./... && go test ./...)
+          done
       - name: Canonical style and public source
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
