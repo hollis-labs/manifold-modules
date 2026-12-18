@@ -88,3 +88,29 @@ func TestProvisionCLI(t *testing.T) {
 		cli("-config", path, "test", source)
 	}
 }
+
+func TestCerberusDiscoveryWithoutCredentials(t *testing.T) {
+	cli := buildCLI(t)
+	profile := filepath.Join(t.TempDir(), "inventory.json")
+	if err := os.WriteFile(profile, []byte(`{"provider":"cerberus","version":"manifold.connect/v1","url_env":"NO_URL","local_key_ref":"NO_KEY","cerberus_operations":["GET /api/hosts"]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"-builtins"}, {"-config", profile}} {
+		var result []struct{ Operation, Scope string }
+		if err := json.Unmarshal(cli(append(args, "operations", "cerberus")...), &result); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, item := range result {
+			if item.Operation == "GET /api/hosts" && item.Scope == "cerberus.read" {
+				found = true
+			}
+			if args[0] == "-config" && item.Operation != "GET /api/hosts" {
+				t.Fatal("unexpected profile operation", item.Operation)
+			}
+		}
+		if !found {
+			t.Fatal("missing host discovery")
+		}
+	}
+}
