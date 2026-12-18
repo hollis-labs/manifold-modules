@@ -1,0 +1,339 @@
+// Package management manages named app connections. Hosts register trusted
+// provider profiles and decide who can access the administrative API.
+package management
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"regexp"
+	"slices"
+	"sync"
+
+	"github.com/hollis-labs/manifold-modules/connect"
+	"github.com/hollis-labs/manifold-modules/connect/profiles"
+)
+
+var (
+	ErrActive   = errors.New("deactivate before deleting")
+	ErrMissing  = errors.New("unknown connection or target")
+	ErrConflict = errors.New("connection revision changed")
+	validName   = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
+)
+
+// Plan is the editable part of a connection. Omitted fields inherit from
+// the registered target. Only the host chooses endpoint and credential refs.
+type Plan struct {
+	Target      string   `json:"target"`
+	Sources     []string `json:"sources,omitempty"`
+	TTL         string   `json:"ttl,omitempty"`
+	Stale       string   `json:"stale_if_error,omitempty"`
+	Refresh     string   `json:"stale_while_revalidate,omitempty"`
+	Retries     *int     `json:"retries,omitempty"`
+	Concurrency int      `json:"max_concurrent,omitempty"`
+}
+
+func (p Plan) clone() Plan {
+	p.Sources = slices.Clone(p.Sources)
+	if p.Retries != nil {
+		n := *p.Retries
+		p.Retries = &n
+	}
+	return p
+}
+
+type State struct {
+	Name         string `json:"name"`
+	Revision     string `json:"revision"`
+	Draft        Plan   `json:"draft"`
+	Active       *Plan  `json:"active,omitempty"`
+	Pending      *Plan  `json:"restore_pending,omitempty"`
+	RestoreIssue string `json:"restore_error,omitempty"`
+}
+
+func (s State) clone() State {
+	s.Draft = s.Draft.clone()
+	if s.Active != nil {
+		p := s.Active.clone()
+		s.Active = &p
+	}
+	if s.Pending != nil {
+		p := s.Pending.clone()
+		s.Pending = &p
+	}
+	return s
+}
+
+type Target struct {
+	Name     string   `json:"name"`
+	Provider string   `json:"provider"`
+	Sources  []string `json:"sources,omitempty"`
+}
+
+type Service struct {
+	store    Store
+	previous []byte
+	targets  map[string]profiles.Config
+	defaults connect.Policy
+	live     profiles.Manager
+	change   sync.Mutex // serialize updates without blocking reads during a probe
+	mu       sync.RWMutex
+	states   map[string]State
+}
+
+// New snapshots the app's profiles without contacting providers.
+func New(targets map[string]profiles.Config, defaults connect.Policy) (*Service, error) {
+	for name, c := range targets {
+		if !validName.MatchString(name) {
+			return nil, connect.ErrInvalid
+		}
+		if err := c.Validate(defaults); err != nil {
+			return nil, fmt.Errorf("target %s: %w", name, err)
+		}
+	}
+	// Copy nested wire selections as well as pointer-valued cache settings.
+	data, err := json.Marshal(targets)
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{defaults: defaults, states: make(map[string]State)}
+	if err = json.Unmarshal(data, &s.targets); err != nil {
+		return nil, err
+	}
+	for name, c := range s.targets {
+		c.KeySource = targets[name].KeySource
+		s.targets[name] = c
+	}
+	return s, nil
+}
+
+func (s *Service) Targets() []Target {
+	out := []Target{}
+	for _, name := range slices.Sorted(maps.Keys(s.targets)) {
+		c := s.targets[name]
+		out = append(out, Target{name, c.Provider, slices.Clone(c.Sources)})
+	}
+	return out
+}
+
+func (s *Service) Discover(ctx context.Context, name string) (profiles.Discovery, error) {
+	c, ok := s.targets[name]
+	if !ok {
+		return profiles.Discovery{}, ErrMissing
+	}
+	if c.Provider == "postgres" {
+		return profiles.Discovery{}, connect.ErrInvalid
+	}
+	return profiles.Discover(ctx, os.Getenv(c.URLVar))
+}
+
+// Inspect returns available operations within the host's source selection.
+func (s *Service) Inspect(ctx context.Context, name string) (connect.Catalog, error) {
+	c, ok := s.targets[name]
+	if !ok {
+		return connect.Catalog{}, ErrMissing
+	}
+	conn, err := c.Open(ctx, s.defaults)
+	if err != nil {
+		return connect.Catalog{}, err
+	}
+	defer conn.Close()
+	return conn.Catalog(), nil
+}
+
+func (s *Service) resolve(p Plan) (profiles.Config, error) {
+	c, ok := s.targets[p.Target]
+	if !ok {
+		return c, ErrMissing
+	}
+	if p.Sources != nil {
+		seen := map[string]bool{}
+		for _, id := range p.Sources {
+			if id == "" || seen[id] || (c.Sources != nil && !slices.Contains(c.Sources, id)) {
+				return c, connect.ErrInvalid
+			}
+			seen[id] = true
+		}
+		c.Sources = p.Sources
+	}
+	if c.Provider == "reporting" && len(c.Sources) == 0 {
+		return c, connect.ErrInvalid
+	}
+	if p.TTL != "" {
+		c.TTL = p.TTL
+	}
+	if p.Stale != "" {
+		c.Stale = p.Stale
+	}
+	if p.Refresh != "" {
+		c.Refresh = p.Refresh
+	}
+	if p.Retries != nil {
+		c.Retries = p.Retries
+	}
+	if p.Concurrency != 0 {
+		c.Concurrency = p.Concurrency
+	}
+	return c, c.Validate(s.defaults)
+}
+
+func (s *Service) List() []State {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []State{}
+	for _, name := range slices.Sorted(maps.Keys(s.states)) {
+		out = append(out, s.states[name].clone())
+	}
+	return out
+}
+
+func (s *Service) Get(name string) (State, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	state, ok := s.states[name]
+	if !ok {
+		return State{}, ErrMissing
+	}
+	return state.clone(), nil
+}
+
+func (s *Service) publish(state State) {
+	s.mu.Lock()
+	s.states[state.Name] = state
+	s.mu.Unlock()
+}
+
+// Configure stages an edit without provider I/O. Use an empty revision to create.
+func (s *Service) Configure(name, revision string, p Plan) (State, error) {
+	s.change.Lock()
+	defer s.change.Unlock()
+	if !validName.MatchString(name) {
+		return State{}, connect.ErrInvalid
+	}
+	state, err := s.Get(name)
+	if err != nil && revision != "" {
+		return State{}, err
+	}
+	if state.Revision != revision {
+		return State{}, ErrConflict
+	}
+	if _, err := s.resolve(p); err != nil {
+		return State{}, connect.ErrInvalid
+	}
+	state.Name = name
+	state.Draft = p.clone()
+	state.Revision = rand.Text()
+	if err := s.persist(name, &state); err != nil {
+		return State{}, err
+	}
+	s.publish(state)
+	return state.clone(), nil
+}
+
+func (s *Service) current(name, revision string) (State, error) {
+	state, err := s.Get(name)
+	if err != nil {
+		return State{}, err
+	}
+	if state.Revision != revision {
+		return State{}, ErrConflict
+	}
+	return state, nil
+}
+
+// Test checks a snapshot of the supplied revision without affecting live readers.
+func (s *Service) Test(ctx context.Context, name, revision string) (profiles.Verification, error) {
+	state, err := s.current(name, revision)
+	if err != nil {
+		return profiles.Verification{}, err
+	}
+	c, err := s.resolve(state.Draft)
+	if err != nil {
+		return profiles.Verification{}, err
+	}
+	return c.Verify(ctx, s.defaults)
+}
+
+// Activate always rechecks the provider, even after a successful test.
+func (s *Service) Activate(ctx context.Context, name, revision string) (State, error) {
+	s.change.Lock()
+	defer s.change.Unlock()
+	state, err := s.current(name, revision)
+	if err != nil {
+		return State{}, err
+	}
+	c, err := s.resolve(state.Draft)
+	if err != nil {
+		return State{}, err
+	}
+	_, err = s.live.ApplyWithCommit(ctx, name, c, s.defaults, func(v profiles.Verification) error {
+		active := Plan{
+			Target:      state.Draft.Target,
+			Sources:     v.Sources,
+			TTL:         v.Policy.TTL.String(),
+			Stale:       v.Policy.StaleIfError.String(),
+			Refresh:     v.Policy.StaleWhileRevalidate.String(),
+			Retries:     &v.Policy.Retries,
+			Concurrency: v.Policy.MaxConcurrent,
+		}
+		state.Active = &active
+		state.Pending = nil
+		state.RestoreIssue = ""
+		state.Revision = rand.Text()
+		return s.persist(name, &state)
+	})
+	if err != nil {
+		return State{}, err
+	}
+	s.publish(state)
+	return state.clone(), nil
+}
+
+func (s *Service) Deactivate(name, revision string) (State, error) {
+	s.change.Lock()
+	defer s.change.Unlock()
+	state, err := s.current(name, revision)
+	if err != nil {
+		return State{}, err
+	}
+	state.Active, state.Pending, state.RestoreIssue = nil, nil, ""
+	state.Revision = rand.Text()
+	if err := s.persist(name, &state); err != nil {
+		return State{}, err
+	}
+	s.live.Remove(name)
+	s.publish(state)
+	return state.clone(), nil
+}
+
+// Delete requires explicit deactivation of a live connection.
+func (s *Service) Delete(name, revision string) error {
+	s.change.Lock()
+	defer s.change.Unlock()
+	state, err := s.current(name, revision)
+	if err != nil {
+		return err
+	}
+	if state.Active != nil || state.Pending != nil {
+		return ErrActive
+	}
+	if err := s.persist(name, nil); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	delete(s.states, name)
+	s.mu.Unlock()
+	return nil
+}
+
+// Use is the application's data path. Keep clients inside the callback.
+func (s *Service) Use(name string, fn func(*connect.Registry) error) error {
+	return s.live.Use(name, fn)
+}
+
+// Close after stopping the management handler.
+func (s *Service) Close() { s.live.Close() }

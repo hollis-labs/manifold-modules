@@ -1,0 +1,9 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "graphql",
+  "url_env": "GRAPHQL_URL",
+  "graphql": {
+    "root": "tasks",
+    "fields": ["id", "title"]
+  }
+}

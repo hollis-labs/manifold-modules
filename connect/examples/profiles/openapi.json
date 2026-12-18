@@ -1,0 +1,7 @@
+{
+  "version": "manifold.connect/v1",
+  "provider": "openapi",
+  "url_env": "DEVICES_URL",
+  "spec": "devices.yaml",
+  "rest": {"path": "/devices", "items": "items", "next": "next"}
+}

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manifold Connect</title>
+<style>
+*{box-sizing:border-box}
+:root{font:14px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#182939;background:#f8fafb;--line:#dce3e8;--dim:#556879;--green:#006d5f}
+body,h1,h2,p{margin:0}body{display:grid;grid-template-columns:238px minmax(0,1fr);min-height:100vh}
+aside{background:#132634;color:#f5fffe;padding:26px 17px;display:flex;flex-direction:column;gap:24px}
+.brand{display:flex;gap:11px;align-items:center;font-size:16px;font-weight:650;letter-spacing:-.45px}
+.brand span{color:#7de3cd}
+small,.eyebrow{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;font-weight:650}
+aside small{display:block;margin:22px 10px 7px;color:#9fb6c4}
+aside footer{margin-top:auto;padding:13px 10px 0;border-top:1px solid #364958;color:#b3c5d0;font-size:12px}
+button,input,select{font:inherit;color:inherit;border:1px solid #cbd6de;border-radius:7px;background:white;padding:7px 12px;min-height:36px}
+button{cursor:pointer;font-weight:550}button:hover{background:#eef4f6}button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #41ae9e}
+nav button{width:100%;text-align:left;background:none;border:none;color:#ccdae2;font-weight:450;margin:1px 0;padding:10px;overflow-wrap:anywhere}
+nav button:hover{background:#243d4d}nav button.active{background:#1e494b;color:#abf6df}
+main{padding:clamp(20px,3vw,48px);min-width:0}
+header,.bar,.meta,.tabs,form{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,.meta{justify-content:space-between}
+.eyebrow{color:var(--green)}
+h1{font-size:28px;letter-spacing:-.9px;margin:7px 0 3px;overflow-wrap:anywhere}
+code,pre{font:12px/1.7 ui-monospace,monospace;overflow-wrap:anywhere}
+code,.meta,label{color:var(--dim);font-size:12px}
+.tabs{border-bottom:1px solid var(--line);gap:22px;margin:24px 0 20px}
+.tabs button{background:none;border:0;border-radius:0;border-bottom:2px solid transparent;padding:10px 1px;color:var(--dim)}
+.tabs .active{border-color:var(--green);color:var(--green)}
+#out{border:1px solid var(--line);border-radius:10px;background:white;overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left;font-size:13px;font-variant-numeric:tabular-nums}
+td,th{padding:13px 16px;max-width:330px;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #e9eef1}
+th{background:#f0f4f6;font-size:12px;font-weight:600;color:#52616e}
+tr:last-child td{border:0}
+td button{min-height:0;font-size:13px;background:none;border:none;padding:0;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+td button:hover{background:none}
+td.num{text-align:right}
+form{align-items:end;margin-bottom:18px}
+label{display:grid;gap:5px}label>*{font-size:13px;color:#1c2e3c}
+input[type=number]{width:84px}
+.primary{background:var(--green);color:white;border-color:transparent}.primary:hover{background:#045548}
+.meta{padding:14px 2px}.pill{display:inline-block;color:#08624e;background:#def6eb;border-radius:5px;padding:2px 8px;font-size:12px;font-weight:550}
+.stale,#error{color:#8a4305;background:#fff1da}
+#error{margin:12px 0;padding:10px;border-radius:6px}
+pre{padding:18px;margin:0;overflow:auto}
+dialog{border:none;border-radius:12px;box-shadow:0 12px 50px #15293933;width:min(520px,95vw);padding:24px;color:inherit}
+dialog::backdrop{background:#102c4066}
+dialog pre{background:#f3f6f7;white-space:pre-wrap;overflow-wrap:anywhere;margin:16px 0;border-radius:8px;max-height:40vh;overflow:auto}
+dialog form{flex-wrap:wrap}dialog label{flex:1;min-width:0}dialog input{width:100%}
+[hidden]{display:none!important}
+@media(max-width:760px){body{display:block}aside{padding:14px 18px;gap:10px}nav{display:flex;flex-wrap:wrap;gap:4px}nav small,aside footer{display:none}nav button{width:auto;font-size:12px;padding:5px 9px}h1{font-size:24px}.tabs{margin:14px 0}.meta{gap:5px}}
+</style>
+<aside>
+<div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="#7de3cd" stroke-width="2.5"><path d="M8 9v7h16v7M8 16v7m16-7V9"/><circle cx="8" cy="6" r="3"/><circle cx="24" cy="6" r="3"/><circle cx="8" cy="26" r="3"/><circle cx="24" cy="26" r="3"/></svg><div>Manifold <span>Connect</span></div></div>
+<nav id="nav" aria-label="Data sources"></nav>
+<footer id="foot"></footer>
+</aside>
+<main>
+<header><div><div id="mode" class="eyebrow"></div><h1 id="title">Connecting…</h1><code id="id"></code></div>
+<button id="refresh">↻ &nbsp;Refresh</button></header>
+<div class="tabs"><button>Records</button><button>Schema</button><button>Go client</button></div>
+<form id="filters">
+<label>From<input id="from" type="date"></label><label>Through<input id="to" type="date"></label>
+<label>Row limit<input id="limit" type="number" min="1" max="500" value="50" required></label>
+<button class="primary">Run query</button>
+</form>
+<div role="alert" id="error" hidden></div>
+<div id="out"></div><div class="meta" aria-live="polite" id="meta"></div>
+<dialog id="detail"><header><h2>Record</h2><button id="close">Close</button></header><pre id="raw"></pre><div id="actions"></div><p role="alert" id="issue"></p></dialog>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const make=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n}
+const tabs=Array.from(document.querySelectorAll('.tabs button'))
+let src,tab=0,sequence=0,catalog
+async function request(path,opts){
+ const r=await fetch(path,opts)
+ if(!r.ok)throw Error(await r.text())
+ return r
+}
+function showError(e){$('error').hidden=false;$('error').textContent=e.message}
+function table(fields,records,clickable){
+ const t=make('table'),head=t.createTHead().insertRow(),body=t.createTBody()
+ for(const c of fields)head.append(make('th',c.name.replaceAll('_',' ')))
+ records.forEach(row=>{
+ const tr=body.insertRow()
+ fields.forEach((c,i)=>{
+ const x=row[c.name],v=x==null?'—':typeof x==='object'?JSON.stringify(x):String(x)
+ const td=tr.insertCell()
+ if(clickable&&i===0){const b=make('button',v||'Open');b.onclick=()=>details(row);td.append(b)}
+ else{td.textContent=v;if(typeof x==='number')td.className='num'}
+ })
+ })
+ $('out').replaceChildren(t)
+ if(!records.length)$('out').append(make('pre','No records for this query.'))
+}
+function details(row){
+ $('issue').textContent=''
+ $('raw').textContent=JSON.stringify(row,null,2)
+ $('actions').replaceChildren()
+ for(const a of src.actions||[]){
+ const form=make('form'),label=make('label',a.field),input=make(a.options?'select':'input')
+ for(const opt of a.options||[])input.append(make('option',opt))
+ input.value=row[a.field];input.required=true
+ const button=make('button',a.id==='rename'?'Rename':'Transition','primary')
+ label.append(input);form.append(label,button);$('actions').append(form)
+ form.onsubmit=async e=>{
+ e.preventDefault();button.disabled=true
+ try{
+ await request('/run?id='+encodeURIComponent(src.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:row.id,action:a.id,value:input.value})})
+ $('detail').close();render()
+ }catch(err){$('issue').textContent=err.message}
+ finally{button.disabled=false}
+ }
+ }
+ $('detail').showModal()
+}
+async function render(refresh=false){
+ const seq=++sequence
+ $('error').hidden=true;$('out').replaceChildren();$('meta').textContent='Loading…'
+ $('refresh').hidden=$('filters').hidden=tab!==0
+ tabs.forEach((b,i)=>b.classList.toggle('active',tab===i))
+ const params=new URLSearchParams({id:src.id,limit:$('limit').value,refresh:refresh?'1':'0'})
+ for(const k of ['from','to']){
+ $(k).parentElement.hidden=!src.filters?.includes(k)
+ if(!$(k).parentElement.hidden&&$(k).value)params.set(k,$(k).value)
+ }
+ try{
+ if(tab===1){
+ table(['name','type','nullable'].map(name=>({name})),src.columns,false)
+ $('meta').textContent='Actions · '+(src.actions?.map(a=>a.id).join(', ')||'Read only')
+ }else if(tab===2){
+ const code=await (await request('/client?'+params)).text()
+ if(seq!==sequence)return
+ $('out').append(make('pre',code));$('meta').textContent='Generated from '+src.id
+ }else{
+ const data=await (await request('/read?'+params)).json()
+ if(seq!==sequence)return
+ table(src.columns,data.rows,true)
+ const state=make('span',data.state==='stale'?'Stale · service unavailable':data.state,'pill '+data.state)
+ $('meta').replaceChildren(make('span',data.rows.length+(data.rows.length===1?' row':' rows')+(data.truncated?' · More available':'')+' · Select the first column to inspect'),state,make('span','As of '+new Date(data.as_of).toLocaleTimeString()+' · TTL '+catalog.ttl))
+ }
+ }catch(e){if(seq===sequence){$('meta').textContent='';showError(e)}}
+}
+function select(s){
+ src=s;tab=0
+ $('title').textContent=s.label;$('id').textContent=s.id
+ $('filters').reset()
+ for(const el of $('nav').querySelectorAll('button'))el.classList.toggle('active',el.dataset.id===s.id)
+ render()
+}
+async function init(){
+ catalog=await (await request('/catalog')).json()
+ $('mode').textContent=catalog.mode
+ $('foot').textContent='Cache TTL '+catalog.ttl+' · Stale on error '+catalog.stale
+ let group
+ for(const s of catalog.sources){
+ const name=s.id.split('.')[0]
+ if(name!==group){group=name;$('nav').append(make('small',group))}
+ const b=make('button',s.label);b.dataset.id=s.id;b.onclick=()=>select(s);$('nav').append(b)
+ }
+ tabs.forEach((b,i)=>b.onclick=()=>{tab=i;render()})
+ $('filters').onsubmit=e=>{e.preventDefault();render()}
+ $('refresh').onclick=()=>render(true)
+ $('close').onclick=()=>$('detail').close()
+ select(catalog.sources[0])
+}
+init().catch(showError)
+</script>
+</html>
