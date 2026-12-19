@@ -5,54 +5,22 @@
  * (a transparent background for slides and documents).
  */
 import { renderToStaticMarkup } from "react-dom/server"
-import type { Diagram } from "./model"
-import { Defs, extent, LEGEND_H, laneHeads, legendOf, Scene } from "./render"
-import { routeAll } from "./route"
-import { SANS } from "./text"
-import type { Palette } from "./theme"
+import {
+  type Diagram,
+  type DiagramFrameOptions,
+  DiagramGraphic,
+  diagramFrame,
+  type Palette,
+} from "@/components/ui/diagram"
 
-export interface ExportOptions {
-  title?: string
-  background: boolean
-  grid: boolean
-  legend: boolean
-  /** Room around the drawing, in plane units. */
-  pad?: number
-}
+export type ExportOptions = DiagramFrameOptions
 
 /** The drawing as SVG text, and its size in plane units. */
 export function buildSvg(dia: Diagram, pal: Palette, o: ExportOptions): { svg: string; w: number; h: number } {
-  const pad = o.pad ?? 56
-  const ext = extent(dia)
-  const legend = o.legend && legendOf(dia).length > 0
-  const titleH = o.title ? 74 : 0
-  const x = ext.x - pad
-  const y = ext.y - pad - titleH
-  const w = ext.w + pad * 2
-  const h = ext.h + pad * 2 + titleH + (legend ? LEGEND_H + 44 : 0)
-  const uid = "x"
-  const routes = routeAll(dia.nodes, dia.edges, laneHeads(dia))
+  const frame = diagramFrame(dia, o)
+  const { w, h } = frame
   const body = renderToStaticMarkup(
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      xmlnsXlink="http://www.w3.org/1999/xlink"
-      width={w}
-      height={h}
-      viewBox={`${x} ${y} ${w} ${h}`}
-    >
-      <title>{o.title || "Diagram"}</title>
-      <Defs uid={uid} pal={pal} grid={dia.grid ?? "lines"} />
-      {o.background && <rect x={x} y={y} width={w} height={h} fill={pal.bg} />}
-      {o.background && o.grid && (dia.grid ?? "lines") !== "none" && (
-        <rect x={x} y={y} width={w} height={h} fill={`url(#${uid}-grid)`} />
-      )}
-      {o.title && (
-        <text x={ext.x} y={ext.y - 40} fontFamily={SANS} fontSize={26} fontWeight={700} fill={pal.text}>
-          {o.title}
-        </text>
-      )}
-      <Scene dia={dia} pal={pal} uid={uid} routes={routes} legend={legend} />
-    </svg>,
+    <DiagramGraphic dia={dia} pal={pal} frame={frame} uid="x" label={o.title || "Diagram"} />,
   )
   return { svg: `<?xml version="1.0" encoding="UTF-8"?>\n${body}\n`, w, h }
 }

@@ -26,6 +26,40 @@ import {
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
+  boxOf,
+  compare,
+  type DEdge,
+  Defs,
+  type DGroup,
+  type Diagram,
+  type Direction,
+  type DNode,
+  type EdgeStyle,
+  empty,
+  extent,
+  freshId,
+  fromBody,
+  ICON_NAMES,
+  KINDS,
+  LEGEND_H,
+  laneHeads,
+  legendOf,
+  type NodeKind,
+  routeAll,
+  Scene,
+  SIDES,
+  type Side,
+  STYLE_LABEL,
+  STYLES,
+  serialize,
+  THEMES,
+  type Theme,
+  TONES,
+  type Tone,
+  tidy,
+  useDiagramPalette,
+} from "@/components/ui/diagram"
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -51,33 +85,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ViewHeader } from "@/components/ui/view-header"
 import { buildSvg, download, svgToPng } from "./export"
-import { type Direction, fromBody, tidy } from "./layout"
-import {
-  boxOf,
-  compare,
-  type DEdge,
-  type DGroup,
-  type Diagram,
-  type DNode,
-  type EdgeStyle,
-  empty,
-  freshId,
-  KINDS,
-  type NodeKind,
-  SIDES,
-  type Side,
-  STYLE_LABEL,
-  STYLES,
-  serialize,
-  THEMES,
-  type Theme,
-  TONES,
-  type Tone,
-} from "./model"
-import { Defs, extent, ICON_NAMES, LEGEND_H, laneHeads, legendOf, Scene } from "./render"
-import { routeAll } from "./route"
 import { TEMPLATES, type Template, templateBody } from "./templates"
-import { paletteFor } from "./theme"
 import "./diagram.css"
 
 /** A diagram kept in Caster (caster://collab/diagram.<name>), shared with Basalisk. */
@@ -191,15 +199,7 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
   dirtyRef.current = dirty
   const theme: Theme = dia.theme ?? "app"
 
-  // The app look follows the app's palette: draw again when it changes.
-  const [paletteTick, setPaletteTick] = useState(0)
-  useEffect(() => {
-    const o = new MutationObserver(() => setPaletteTick((t) => t + 1))
-    o.observe(document.documentElement, { attributes: true, attributeFilter: ["data-palette", "style", "class"] })
-    return () => o.disconnect()
-  }, [])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new app palette makes a new app look
-  const pal = useMemo(() => paletteFor(theme, dia.background), [theme, dia.background, paletteTick])
+  const pal = useDiagramPalette(theme, dia.background)
 
   const warn = useCallback(
     (e: unknown) => setStatus({ tone: "warn", text: e instanceof Error ? e.message : "That did not work." }),

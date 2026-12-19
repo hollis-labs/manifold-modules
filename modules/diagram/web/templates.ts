@@ -3,7 +3,7 @@
  * diagram opens), each shows the conventions for its kind of picture: lanes for stages or
  * places, steps along the main path, edge styles the legend explains.
  */
-import type { Diagram } from "./model"
+import type { Diagram } from "@/components/ui/diagram"
 
 export interface Template {
   id: string

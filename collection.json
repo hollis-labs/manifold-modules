@@ -183,6 +183,7 @@
       "registryItems": [
         "button",
         "checkbox",
+        "diagram",
         "dropdown-menu",
         "empty",
         "icon-button",
