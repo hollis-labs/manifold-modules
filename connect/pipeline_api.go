@@ -47,11 +47,6 @@ func pipelineOperations() []Operation {
 	return []Operation{
 		{ID: "submit", Version: 1, Scope: ScopeCollection, Idempotent: true, Input: pipelineInput, Result: pipelineResult,
 			Sensitive: []string{"content", "title", "publication_path", "tags"}, Invalidates: inv},
-		// revise sends a document for an existing item. The provider keys an item by its
-		// body, so only the same body with other fields is a new revision of the subject.
-		// ExpectedRevision is the revision the caller read (current_revision_id).
-		{ID: "revise", Version: 1, Scope: ScopeItem, Idempotent: true, Revision: "revision_id", Input: pipelineInput, Result: pipelineResult,
-			Sensitive: []string{"content", "title", "publication_path", "tags"}, Invalidates: inv},
 	}
 }
 
@@ -145,7 +140,7 @@ func pipelineRow(b []byte) (json.RawMessage, *struct{ ItemID, RevisionID string 
 	return row, &struct{ ItemID, RevisionID string }{r.ItemID, r.RevisionID}, err
 }
 
-// EnablePipelineWrites enables the reviewed submit and revise operations on a
+// EnablePipelineWrites enables the reviewed submit operation on a
 // pipeline.items source for a write-capable app binding. h must carry a
 // pipeline.document credential, separate from the pipeline.read credential the
 // reads use. Without this call the source stays read-only. Profiles never
@@ -155,10 +150,10 @@ func pipelineRow(b []byte) (json.RawMessage, *struct{ ItemID, RevisionID string 
 // skipped and idempotent_replay (a replay of the same request). A different
 // request that the provider refuses to bind is a ConflictError.
 //
-// revise requires the item and the revision the caller read. The provider has
-// no revision precondition, so Connect checks the answer: if it names another
-// item (the body changed, so it is a new item) the write already happened and
-// is reported as an unknown outcome, never as success.
+// revise is deliberately NOT offered: POST /v1/documents takes no item ID and
+// no expected_revision, so a revise could not be made safe (a changed body
+// silently creates a new item). It stays disabled until the provider enforces
+// both; see PIPELINE.md, blocker manifold-connect.
 func EnablePipelineWrites(s *Source, h HTTP, app AppBinding) error {
 	if s == nil || s.Describe().ID != "pipeline.items" {
 		return fmt.Errorf("%w: not a pipeline.items source", ErrInvalid)
@@ -181,17 +176,7 @@ func EnablePipelineWrites(s *Source, h HTTP, app AppBinding) error {
 		row, _, _, err := send(ctx, in)
 		return row, err
 	})
-	revise := ClientWrite(func(ctx context.Context, r WriteRequest, in pipelineDocInput) (json.RawMessage, error) {
-		row, item, _, err := send(ctx, in)
-		if err != nil {
-			return nil, err
-		}
-		if item != r.Subject {
-			return nil, fmt.Errorf("%w: document answered for another item", ErrSchema)
-		}
-		return row, nil
-	})
 	return s.EnableOperations(app,
-		ReviewedPlan{Source: "pipeline.items", Operations: map[string]int{"submit": 1, "revise": 1}},
-		map[string]OperationFunc{"submit": submit, "revise": revise})
+		ReviewedPlan{Source: "pipeline.items", Operations: map[string]int{"submit": 1}},
+		map[string]OperationFunc{"submit": submit})
 }

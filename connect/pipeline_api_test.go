@@ -147,42 +147,19 @@ func TestPipelineSubmitAcceptedThenReplayed(t *testing.T) {
 	}
 }
 
-func TestPipelineReviseNewRevision(t *testing.T) {
+func TestPipelineReviseStaysDisabled(t *testing.T) {
 	f := newPipelineFixture()
 	s, _ := pipelineWritable(t, f)
-	first, _ := s.Execute(t.Context(), Command{Operation: "submit", IdempotencyKey: "key-00001", Input: json.RawMessage(pipelineDoc)})
-	if !strings.Contains(string(first.Row), `"revision_id":"rev-alpha1"`) {
-		t.Fatal(string(first.Row))
-	}
-	out, err := s.Execute(t.Context(), Command{Operation: "revise", Subject: "item-alpha", ExpectedRevision: "rev-alpha1", IdempotencyKey: "key-00002",
-		Input: json.RawMessage(`{"content":"alpha body","title":"T2","tags":["a","b","c"]}`)})
-	if err != nil || out.Revision != "rev-alpha2" || !strings.Contains(string(out.Row), `"outcome":"updated"`) {
-		t.Fatal(out, err)
-	}
-	// Missing item or revision is refused before any request.
-	n := f.posts
 	for _, c := range []Command{
-		{Operation: "revise", ExpectedRevision: "rev-alpha1", IdempotencyKey: "key-00003", Input: json.RawMessage(pipelineDoc)},
-		{Operation: "revise", Subject: "item-alpha", IdempotencyKey: "key-00004", Input: json.RawMessage(pipelineDoc)},
+		{Operation: "revise", Subject: "item-alpha", ExpectedRevision: "rev-alpha1", IdempotencyKey: "key-00002", Input: json.RawMessage(pipelineDoc)},
+		{Operation: "revise", IdempotencyKey: "key-00003", Input: json.RawMessage(pipelineDoc)},
 	} {
-		if _, err := s.Execute(t.Context(), c); !errors.Is(err, ErrInvalid) {
-			t.Fatal(err)
+		if _, err := s.Execute(t.Context(), c); err == nil {
+			t.Fatal("revise succeeded without provider support")
 		}
 	}
-	if f.posts != n {
-		t.Fatal("refused revise reached provider")
-	}
-}
-
-func TestPipelineReviseOtherItemIsUnknownOutcome(t *testing.T) {
-	f := newPipelineFixture()
-	s, _ := pipelineWritable(t, f)
-	// A changed body is a different item: applied, so never reported as success or retried.
-	_, err := s.Execute(t.Context(), Command{Operation: "revise", Subject: "item-alpha", ExpectedRevision: "rev-alpha1", IdempotencyKey: "key-00001",
-		Input: json.RawMessage(`{"content":"beta body"}`)})
-	var oe *OutcomeError
-	if !errors.Is(err, ErrUnknownOutcome) || !errors.As(err, &oe) || f.posts != 1 {
-		t.Fatal(err)
+	if f.posts != 0 {
+		t.Fatal("revise reached provider")
 	}
 }
 
@@ -286,7 +263,7 @@ func TestPipelineOperationsInCatalogOnlyWhenEnabled(t *testing.T) {
 	if err := EnablePipelineWrites(s, h, AppBinding{App: "desk", Write: true}); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := json.Marshal(s.Describe()); !strings.Contains(string(b), `"submit"`) || !strings.Contains(string(b), `"revise"`) {
+	if b, _ := json.Marshal(s.Describe()); !strings.Contains(string(b), `"submit"`) || strings.Contains(string(b), `"revise"`) {
 		t.Fatal(string(b))
 	}
 	s.DisableOperations()
