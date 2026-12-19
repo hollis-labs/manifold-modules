@@ -2,6 +2,7 @@ import {
   type Desk,
   formatObjectRef,
   Icon,
+  NearbyChooser,
   ObjectActionsMenu,
   type ObjectRef,
   showObjectActionToast,
@@ -54,44 +55,28 @@ export interface Route {
   target?: string
 }
 
-/** Occupy space over neighbouring rows only for the duration of this row's drag. */
-export function DropTargets({
+/** Routing always opens the same reference preview, including a native citation drag. */
+export function NoteDestinations({
   note,
-  above,
-  onDrop,
+  dragging,
+  onChoose,
 }: {
   note: ObjectRef
-  above: boolean
-  onDrop: (id: string) => void
+  dragging: boolean
+  onChoose: (id: string) => void
 }) {
-  const [over, setOver] = useState("")
   const options = useTargets(note)
   return (
-    <div
-      className={`absolute inset-x-0 z-10 flex flex-col gap-1 rounded-md border border-border bg-popover p-1 shadow-surface-popover ${above ? "bottom-full" : "top-full"}`}
-    >
-      {options.map(({ id, label, icon }) => (
-        <Button
-          key={id}
-          tabIndex={-1}
-          variant={over === id ? "default" : "outline"}
-          onDragOver={(event) => {
-            event.preventDefault()
-            event.dataTransfer.dropEffect = "copy"
-            setOver(id)
-          }}
-          onDragLeave={() => setOver("")}
-          onDrop={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            onDrop(id)
-          }}
-        >
-          {icon && <Icon name={icon} />}
-          {label}
-        </Button>
-      ))}
-    </div>
+    <NearbyChooser
+      iconOnly
+      icon={<Icon name="route" />}
+      label={`Route ${note.title}`}
+      presentation="tiles"
+      align="center"
+      nativeDrag={dragging}
+      targets={options.map(({ id, label, icon }) => ({ id, label, icon: icon && <Icon name={icon} /> }))}
+      onChoose={({ id }) => onChoose(id)}
+    />
   )
 }
 

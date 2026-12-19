@@ -14,10 +14,10 @@ using this collection requires no running Registry service.
 
 ## Use from an app
 
-Collection v0.6.0 requires at least Surface v0.34.1. Pin the collection and Surface in the
+Collection v0.7.0 requires at least Surface v0.37.0. Pin the collection and Surface in the
 app's `go.mod`, match all six Surface npm packages to that SDK and install registry
 items from the same Surface tag. For example, importing
-`github.com/hollis-labs/manifold-modules/modules/notes` registers Notes. Unselected
+`github.com/hollis-labs/manifold-modules/modules/notes` registers Notes. When upgrading Notes, sync the registry's `item` component for link rows and rebuild the page. Unselected
 modules are not imported into the app binary. Preserve app-local modules and
 settings when adopting shared modules.
 

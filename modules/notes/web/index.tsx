@@ -58,6 +58,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { FootLine } from "@/components/ui/foot-line"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
+import { NavigationRow } from "@/components/ui/item"
 import { Markdown, type MarkdownHeading } from "@/components/ui/markdown"
 import {
   Sidebar,
@@ -75,7 +76,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ViewHeader } from "@/components/ui/view-header"
 import "./notes.css"
 import { FILE, noteMarkdown, WIKI } from "./rich"
-import { DropTargets, dragNote, noteRef, type Route, RoutePreview } from "./routing"
+import { dragNote, NoteDestinations, noteRef, type Route, RoutePreview } from "./routing"
 
 interface Note {
   path: string
@@ -189,6 +190,7 @@ function NoteMenu({
             variant="chrome-icon"
             size={narrow ? "icon-lg" : "icon-sm"}
             aria-label={label}
+            data-note-menu=""
             title={label}
           >
             <Icon name="ellipsis" />
@@ -238,7 +240,7 @@ function NoteRow({
 }) {
   const { title, path } = note
   const row = useRef<HTMLAnchorElement>(null)
-  const [drag, setDrag] = useState<"above" | "below" | null>(null)
+  const [dragging, setDragging] = useState(false)
   const folder = path.slice(0, Math.max(0, path.lastIndexOf("/")))
   const stem = path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "")
   const hint = duplicate && stem !== title ? [stem, folder].filter(Boolean).join(" · ") : folder
@@ -254,31 +256,50 @@ function NoteRow({
     el.scrollIntoView({ block: "center" })
   }, [on, match])
   return (
-    <div
-      data-library-row=""
-      className={`relative flex min-w-0 shrink-0 items-center rounded-md border-l ${on ? "border-primary bg-accent" : "border-transparent hover:bg-muted"}`}
-    >
-      <a
+    <div data-library-row="" className="min-w-0 shrink-0">
+      <NavigationRow
+        selected={on}
+        lead={<Icon name={on ? "file-text" : "file"} size={15} />}
+        detail={context}
+        meta={held && <span className="text-warning">Draft</span>}
+        actions={
+          <>
+            <NoteDestinations
+              note={ref}
+              dragging={dragging}
+              onChoose={(target) => {
+                if (row.current) onRoute({ note: ref, from: row.current, target })
+              }}
+            />
+            <NoteMenu
+              narrow={narrow}
+              label={`Actions for ${path}`}
+              onOpen={() => onOpen(true)}
+              {...files}
+              route={(from) => onRoute({ note: ref, from })}
+            />
+          </>
+        }
         ref={row}
-        className="flex min-h-6.5 min-w-0 flex-1 items-center gap-1.5 rounded-sm border border-transparent px-1.5 type-chrome outline-none focus-visible:border-focus-line pointer-coarse:min-h-11"
         data-note-row=""
-        aria-current={on ? "true" : undefined}
         title={`${title}\n${about}`}
         href={`#note:${encodeURIComponent(path)}`}
         draggable
         onDragStart={(event) => {
           dragNote(event.dataTransfer, ref)
-          const box = event.currentTarget.closest('[data-slot="sidebar-body"]')?.getBoundingClientRect()
-          setDrag(box && event.clientY > (box.top + box.bottom) / 2 ? "above" : "below")
+          setDragging(true)
         }}
         onDragEnd={(event) => {
-          setDrag(null)
+          setDragging(false)
           if (event.dataTransfer.dropEffect === "none") row.current?.focus({ preventScroll: true })
         }}
         onKeyDown={(event) => {
           if ((event.key === "F10" && event.shiftKey) || event.key === "ContextMenu") {
             event.preventDefault()
-            event.currentTarget.parentElement?.querySelector("button")?.click()
+            event.currentTarget
+              .closest("[data-library-row]")
+              ?.querySelector<HTMLButtonElement>("[data-note-menu]")
+              ?.click()
           }
         }}
         onClick={(e) => {
@@ -287,25 +308,7 @@ function NoteRow({
         }}
       >
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        {context && <span className="max-w-2/5 truncate type-label text-muted-foreground">{context}</span>}
-        {held && <span className="shrink-0 type-label text-warning">Draft</span>}
-      </a>
-      <NoteMenu
-        narrow={narrow}
-        label={`Actions for ${path}`}
-        onOpen={() => onOpen(true)}
-        {...files}
-        route={(from) => onRoute({ note: ref, from })}
-      />
-      {drag && (
-        <DropTargets
-          note={ref}
-          above={drag === "above"}
-          onDrop={(target) => {
-            if (row.current) onRoute({ note: ref, from: row.current, target })
-          }}
-        />
-      )}
+      </NavigationRow>
     </div>
   )
 }
