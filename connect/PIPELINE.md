@@ -36,22 +36,30 @@ Status: **implemented** = Connect offers it; **unsupported** = published by the 
 | `GET /v1/items` | `item_list` | `pipeline.read` | implemented (`pipeline.items` read; cursor, limit 200) | `pipeline.go`, `pipeline_test.go` |
 | `POST /v1/documents` | (none) | `pipeline.document` | implemented as `submit` | `documents.go`; `TestPipelineSubmitAcceptedThenReplayed`, `TestPipelineDenialInvalidAndConflict`, `TestPipelineInvalidInputNeverReachesProvider`, `TestPipelineUnusableResponseIsUnknown`, `TestPipelineWriteRefreshesItems` |
 | `POST /v1/documents` as item revise | (none) | `pipeline.document` | **unsupported, disabled** | `document.Request` has no `item_id` or `expected_revision`; the item is keyed by body. See Revise below. `TestPipelineReviseStaysDisabled` |
-| `GET /v1/capabilities` | `capabilities` | `pipeline.read` | unsupported | read; not yet typed |
-| `GET /v1/reader/items/{id}` | `item_get` | `pipeline.read` | unsupported | read; not yet typed |
-| `GET /v1/items/{id}/stages` | `item_stages` | `pipeline.read` | unsupported | typed stages read not yet built |
-| `GET /v1/items/{id}/deliveries` | `item_deliveries` | `pipeline.read` | unsupported | typed deliveries read not yet built |
-| `GET /v1/inbox`, `GET /v1/inbox/{id}` | `inbox_list`, `inbox_get` | `pipeline.read` | unsupported | inbox reads not yet built |
-| `GET /v1/ledger/decisions` | `ledger_query` | `pipeline.read` | unsupported | ledger read not yet built |
+| `GET /v1/capabilities` | `capabilities` | `pipeline.read` | implemented: `PipelineCapabilities` (`pipeline.capabilities`) | `pipeline_reads.go`; `TestPipelineReads`. Reader block and optional tools not declared |
+| `GET /v1/reader/items/{id}` | `item_get` | `pipeline.read` | implemented: `PipelineReaderItem`, `Query.ID`; current revision only | `TestPipelineReads`, `TestPipelineReadsRejectBadInput`. Ids, renderer, capture count only; no article, media, annotations |
+| `GET /v1/items/{id}/stages` | `item_stages` | `pipeline.read` | implemented: `PipelineItemStages(h,p,itemID)`; one row per attempt | `TestPipelineReads` (limit, `Truncated`); stage detail/error text not declared |
+| `GET /v1/items/{id}/deliveries` | `item_deliveries` | `pipeline.read` | implemented: `PipelineItemDeliveries(h,p,itemID)` | `TestPipelineReads`; receipts and `last_error` not declared |
+| `GET /v1/inbox`, `GET /v1/inbox/{id}` | `inbox_list`, `inbox_get` | `pipeline.read` | implemented: `PipelineInbox(h,p,selection)`; state/reason fixed at bind, cursor, limit 200, `Query.ID` | `TestPipelineReads`, `TestPipelineReadsRejectBadInput`; title, URL, note, detail, facets not declared |
+| `GET /v1/ledger/decisions` | `ledger_query` | `pipeline.read` | implemented: `PipelineLedger(h,p,selection)`; stage/subject/corrected/since fixed at bind, limit 200, no cursor | `TestPipelineReads`; flattened, input/output not exposed |
 | `GET /v1/media/blobs/{digest}` | (none) | `pipeline.read` | unsupported | binary content; not in scope |
-| `POST /v1/inbox/{id}/corrections`, `/resolve` | `inbox_correct`, `inbox_resolve` | `pipeline.write` | unsupported | management writes; need their own reviewed contract and scope |
-| `POST /v1/items/{id}/rerun`, `/v1/items/rerun` | `item_rerun`, `items_rerun` | `pipeline.write` | unsupported | management writes (bulk, dry_run) |
-| `GET /v1/deliveries/dead-letters` | `dead_letters_list` | `pipeline.write` | unsupported | listed under a write scope; errors describe destinations |
-| `POST /v1/deliveries/{id}/replay`, `/v1/deliveries/replay` | `delivery_replay`, `deliveries_replay` | `pipeline.write` | unsupported | management writes |
-| `POST /v1/captures`, `GET/POST /v1/captures/{id}[/complete]`, `PUT .../assets/{variant}/content`, `POST /v1/bookmarks/lists` | `bookmarks_add` | `pipeline.capture` | unsupported | ingestion/capture; can carry URLs or assets, excluded by the task |
-| `GET /v1/admin/status`, `GET /v1/admin/config`, `POST /v1/admin/config/reload` | `admin_status`, `config_get`, `config_reload` | `pipeline.admin` | unsupported | admin scope, deliberately not offered |
-| `/v1/pull/...` | (pull routes) | read/pull/write/admin | unsupported | pull ingest; not inventoried in depth |
+| `POST /v1/inbox/{id}/corrections`, `/resolve` | `inbox_correct`, `inbox_resolve` | `pipeline.write` | implemented, opt-in: `correct`, `resolve` via `EnablePipelineManagement`; not idempotent | `pipeline_manage.go`; `TestPipelineManagement`, `TestPipelineManagementFailures` |
+| `POST /v1/items/{id}/rerun` | `item_rerun` | `pipeline.write` | implemented, opt-in: `rerun` on `pipeline.item_stages` | same tests |
+| `POST /v1/items/rerun` | `items_rerun` | `pipeline.write` | unsupported | bulk, selects by filter; not offered |
+| `GET /v1/deliveries/dead-letters` | `dead_letters_list` | `pipeline.write` | unsupported | read under a write scope; errors describe destinations |
+| `POST /v1/deliveries/{id}/replay` | `delivery_replay` | `pipeline.write` | implemented, opt-in: `replay` on `pipeline.item_deliveries` | same tests |
+| `POST /v1/deliveries/replay` | `deliveries_replay` | `pipeline.write` | unsupported | bulk (ids, destination, all) |
+| `POST /v1/captures`, `GET/POST /v1/captures/{id}[/complete]`, `PUT .../assets/{variant}/content`, `POST /v1/bookmarks/lists` | `bookmarks_add` | `pipeline.capture` | unsupported | ingestion/capture; can carry URLs or assets |
+| `GET /v1/admin/status` | `admin_status` | `pipeline.admin` | implemented: `PipelineAdminStatus` | `TestPipelineReads`, `TestPipelineReadErrors` (403 is `ErrDenied`) |
+| `GET /v1/admin/config` | `config_get` | `pipeline.admin` | implemented as an allow-list: `PipelineAdminConfig` | `TestPipelineReads`: files, URLs, paths, reload error dropped |
+| `POST /v1/admin/config/reload` | `config_reload` | `pipeline.admin` | unsupported | admin write |
+| `GET /v1/pull/sources`, `/v1/pull/sources/{name}` | (pull) | `pipeline.read` | implemented: `PipelinePullSources`, `Query.ID` | `TestPipelineReads`; checkpoints/last run not declared |
+| `GET /v1/pull/runs` | (pull) | `pipeline.read` | implemented: `PipelinePullRuns(h,p,source)` | `TestPipelineReads`; error text/detail not declared |
+| `GET /v1/pull/dead-letters`, `/archive`, `/archive/verify`; `POST /v1/pull/...run, cursor, preview` | (pull) | write/admin/pull | unsupported | write-scope read, archive paths, or pull writes |
 
-Only the first two rows are implemented. The remaining typed reads (stages, deliveries, inbox, ledger) and management writes are follow-ups; none was implemented or probed here. Routes were read from source only.
+Reads share these rules: a fixed provider route per source; selection fixed at construction and validated; ids must match `^[A-Za-z0-9][A-Za-z0-9._:~-]{0,254}$` and are path-escaped, so a caller cannot supply a path, query or URL; rows are projected to declared columns; 404 is `*HTTPError` status 404, 401/403 `ErrDenied`, 5xx `ErrUnavailable`; no retry. Multi-row reads cannot use `Query.ID` (the Source limits it to one row), so stages and deliveries bind the item at construction. Management writes need a `pipeline.write` credential, are never retried (not `Idempotent`) and have no expected-revision check on the provider; the provider refuses state conflicts (409 is `ErrConflict`). Offline discovery: `Describe()` on each source lists columns, filters and, once enabled, operations. Run results for the implemented rows come from fixtures only; nothing was called live.
+
+Not implemented: the `unsupported` rows above. Submit stays as before; revise stays disabled.
 
 ## Submission semantics
 
