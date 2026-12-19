@@ -5,7 +5,14 @@
  * revision; Compare shows any revision against what is on the canvas. Ported from Basalisk's
  * Diagram window, with the drawings in the module's own store.
  */
-import { ApiError, Icon, type ModuleWeb, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
+import {
+  ApiError,
+  Icon,
+  type ModuleWeb,
+  useEvent,
+  useSidebarState,
+  type ViewProps,
+} from "@hollis-labs/surface-page/sdk"
 import {
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
@@ -21,15 +28,25 @@ import { Checkbox } from "@/components/ui/checkbox"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { IconButton } from "@/components/ui/icon-button"
 import { Input } from "@/components/ui/input"
+import { NavigationRow } from "@/components/ui/item"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Sidebar, SidebarBody, SidebarHeader, SidebarPeekHeader } from "@/components/ui/sidebar"
+import {
+  Sidebar,
+  SidebarBody,
+  SidebarHeader,
+  SidebarLayout,
+  SidebarPeekHeader,
+  SidebarToggle,
+} from "@/components/ui/sidebar"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ViewHeader } from "@/components/ui/view-header"
@@ -133,11 +150,16 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+const stackBelow = 672
+// Wide templates need to fit even in a stacked phone-sized pane.
+const minZoom = 0.05
+
 function DiagramWindow({ win, desk, api }: ViewProps) {
   const uid = `d${useId().replace(/[^a-zA-Z0-9]/g, "")}`
   const [list, setList] = useState<Summary[]>([])
   const [id, setId] = useState(typeof win.args.id === "string" ? win.args.id : "")
   const [listOpen, setListOpen] = useState(!id)
+  const { sizePx, setSizePx } = useSidebarState("diagram.main")
   const [doc, setDoc] = useState<Doc | null>(null)
   const [revs, setRevs] = useState<Revision[]>([])
   const [dia, setDia] = useState<Diagram>(empty)
@@ -230,9 +252,19 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
     desk.report(win.id, { kind: "data", ref: doc ? `diagram:${doc.id}` : "diagram:list" })
   }, [doc, dirty, desk, win.id])
 
+  const canLeave = () =>
+    !dirtyRef.current ||
+    desk.confirm({
+      title: "Discard unsaved changes?",
+      message: `Your changes to “${title}” will be lost.`,
+      confirmLabel: "Discard changes",
+      danger: true,
+    })
+
   const open = (next: string) => {
+    if (root.current && root.current.clientWidth < stackBelow) setListOpen(false)
+    if (next === id) return
     setId(next)
-    setListOpen(false)
     void desk.setArgs(win.id, { id: next })
   }
 
@@ -267,6 +299,7 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
     }
   }
   const create = async (t?: Template) => {
+    if (!(await canLeave())) return
     try {
       const d = await api.post<Doc>("diagrams", {
         title: !t || t.id === "blank" ? "Untitled diagram" : t.label,
@@ -290,6 +323,7 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
       await api.del(`diagrams/${d.id}`)
       if (d.id === id) {
         setId("")
+        void desk.setArgs(win.id, { id: "" })
         setListOpen(true)
       }
       void loadList()
@@ -413,8 +447,8 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
   }
   // The wheel zooms around the pointer; a trackpad's two-finger move pans (a native listener:
   // React's is passive).
-  useEffect(() => {
-    const el = svg.current
+  const mountCanvas = useCallback((el: SVGSVGElement | null) => {
+    svg.current = el
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
@@ -428,21 +462,24 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
           !Number.isInteger(e.deltaY)
         )
           return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }
-        const k = Math.min(2.5, Math.max(0.2, v.k * (e.deltaY < 0 ? 1.1 : 1 / 1.1)))
+        const k = Math.min(2.5, Math.max(minZoom, v.k * (e.deltaY < 0 ? 1.1 : 1 / 1.1)))
         const px = e.clientX - box.left
         const py = e.clientY - box.top
         return { k, x: px - ((px - v.x) / v.k) * k, y: py - ((py - v.y) / v.k) * k }
       })
     }
     el.addEventListener("wheel", onWheel, { passive: false })
-    return () => el.removeEventListener("wheel", onWheel)
-  })
+    return () => {
+      svg.current = null
+      el.removeEventListener("wheel", onWheel)
+    }
+  }, [])
   const zoomBy = (f: number) => {
     const box = svg.current?.getBoundingClientRect()
     const px = (box?.width ?? 800) / 2
     const py = (box?.height ?? 600) / 2
     setView((v) => {
-      const k = Math.min(2.5, Math.max(0.2, v.k * f))
+      const k = Math.min(2.5, Math.max(minZoom, v.k * f))
       return { k, x: px - ((px - v.x) / v.k) * k, y: py - ((py - v.y) / v.k) * k }
     })
   }
@@ -451,7 +488,7 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
     if (!box || !dia.nodes.length) return setView({ x: 40, y: 30, k: 1 })
     const ext = extent(dia)
     const h = ext.h + (legendOf(dia).length ? LEGEND_H + 34 : 0)
-    const k = Math.min(1.4, Math.max(0.2, Math.min((box.width - 80) / ext.w, (box.height - 80) / h)))
+    const k = Math.min(1.4, Math.max(minZoom, Math.min((box.width - 80) / ext.w, (box.height - 80) / h)))
     setView({ k, x: (box.width - ext.w * k) / 2 - ext.x * k, y: (box.height - h * k) / 2 - ext.y * k })
   }, [dia])
   const fitRef = useRef(fit)
@@ -567,10 +604,11 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
   return (
     <div
       ref={root}
-      className="@container/diagram flex h-full min-h-0 bg-background outline-none"
+      className="@container/desk flex h-full min-h-0 bg-background outline-none"
       tabIndex={-1}
       onKeyDown={(e) => {
         const t = e.target as HTMLElement
+        if (t.closest('[data-slot="sidebar"], [role="separator"]')) return
         const typing = t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable
         if ((e.metaKey || e.ctrlKey) && e.key === "s") {
           e.preventDefault()
@@ -585,339 +623,346 @@ function DiagramWindow({ win, desk, api }: ViewProps) {
         } else if (!typing && e.key === "Escape") setSel(null)
       }}
     >
-      {listOpen && (
-        <div className="w-full shrink-0 border-r border-border @2xl/diagram:w-64">
+      <SidebarLayout
+        open={listOpen}
+        onOpenChange={setListOpen}
+        sizePx={sizePx}
+        onSizeChange={setSizePx}
+        narrow="stack"
+        narrowBelow={stackBelow}
+        sidebarTitle="Diagrams"
+        backLabel="Diagrams"
+        collapsedHandle={false}
+        sidebar={
           <Sidebar label="Diagrams">
             <SidebarHeader>
-              <span className="type-title">Diagrams</span>
-              <span className="ml-auto" />
+              <span className="flex-1 type-title">Diagrams</span>
               <NewMenu onCreate={(t) => void create(t)} />
               {doc && (
-                <Button variant="ghost" size="icon-xs" aria-label="Hide the list" onClick={() => setListOpen(false)}>
-                  <Icon name="x" />
-                </Button>
+                <IconButton
+                  className="@2xl/desk:hidden"
+                  label="Return to diagram"
+                  icon={<Icon name="x" />}
+                  onClick={() => setListOpen(false)}
+                />
               )}
             </SidebarHeader>
             <SidebarBody>
               {list.map((d) => (
-                <div key={d.id} className="group flex items-center gap-1">
-                  <Button
-                    variant={d.id === id ? "secondary" : "ghost"}
-                    size="sm"
-                    className="min-w-0 flex-1 justify-between"
-                    onClick={() => open(d.id)}
-                  >
-                    <span className="truncate">{d.title}</span>
-                    <span
-                      className="type-label text-muted-foreground"
-                      title={inCaster(d.id) ? `caster://collab/${d.id}` : undefined}
-                    >
+                <NavigationRow
+                  key={d.id}
+                  selected={d.id === id}
+                  title={d.title}
+                  lead={<Icon name="workflow" size={15} />}
+                  meta={
+                    <span title={inCaster(d.id) ? `caster://collab/${d.id}` : undefined}>
                       {inCaster(d.id) ? "Caster · " : ""}r{d.rev}
                     </span>
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={`Delete ${d.title}`}
-                    onClick={() => void removeDoc(d)}
-                  >
-                    <Icon name="trash" />
-                  </Button>
-                </div>
+                  }
+                  actions={
+                    <IconButton
+                      label={`Delete ${d.title}`}
+                      icon={<Icon name="trash" />}
+                      onClick={() => void removeDoc(d)}
+                    />
+                  }
+                  onClick={async () => {
+                    if (d.id === id || (await canLeave())) open(d.id)
+                  }}
+                >
+                  <span className="truncate">{d.title}</span>
+                </NavigationRow>
               ))}
               {!list.length && (
-                <p className="p-3 type-label text-muted-foreground">
-                  No diagrams yet. Start one with +, or ask the agent to draw how something fits together.
-                </p>
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyTitle>No diagrams yet</EmptyTitle>
+                    <EmptyDescription>Start a diagram from a template or ask the agent to draw one.</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
               )}
             </SidebarBody>
           </Sidebar>
-        </div>
-      )}
-
-      {doc ? (
-        <section className={`min-w-0 flex-1 flex-col ${listOpen ? "hidden @2xl/diagram:flex" : "flex"}`}>
-          <ViewHeader
-            compact
-            leading={
-              <Button
-                variant={listOpen ? "secondary" : "ghost"}
-                size="icon-sm"
-                aria-label="Diagrams"
-                aria-pressed={listOpen}
-                onClick={() => setListOpen((o) => !o)}
-              >
-                <Icon name="panel-left" />
-              </Button>
-            }
-            title={
-              <Input
-                controlSize="xs"
-                className="w-full max-w-56"
-                value={title}
-                aria-label="Title"
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            }
-            summary={`r${doc.rev} · ${dia.nodes.length} nodes · ${dia.edges.length} edges`}
-            primaryAction={{
-              id: "save",
-              label: "Save",
-              icon: <Icon name="save" />,
-              disabled: !dirty,
-              onSelect: () => void save(),
-            }}
-          />
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-2 py-1">
-            <ToggleGroup
-              size="sm"
-              spacing={0}
-              value={[theme]}
-              aria-label="Look"
-              onValueChange={(v: string[]) =>
-                v[0] && setDia((d) => ({ ...d, theme: v[0] === "app" ? undefined : (v[0] as Theme) }))
+        }
+      >
+        {doc ? (
+          <section className="@container/diagram flex min-h-0 min-w-0 flex-1 flex-col">
+            <ViewHeader
+              compact
+              leading={
+                <div className="hidden @2xl/desk:flex">
+                  <SidebarToggle label={listOpen ? "Hide diagrams" : "Show diagrams"} />
+                </div>
               }
-            >
-              {THEMES.map((t) => (
-                <ToggleGroupItem
-                  key={t}
-                  value={t}
-                  title={t === "app" ? "The app's palette (the default)" : `The ${t} look`}
-                >
-                  {t}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            {!comparing && (
-              <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  title="Add a node (or double-click the canvas)"
-                  onClick={() => {
-                    const box = svg.current?.getBoundingClientRect()
-                    addNode(((box?.width ?? 600) / 2 - view.x) / view.k, ((box?.height ?? 400) / 2 - view.y) / view.k)
-                  }}
-                >
-                  <Icon name="plus" /> Node
-                </Button>
-                {(["LR", "TB"] as Direction[]).map((d) => (
+              title={
+                <Input
+                  controlSize="xs"
+                  className="w-full max-w-56"
+                  value={title}
+                  aria-label="Title"
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              }
+              summary={`r${doc.rev} · ${dia.nodes.length} nodes · ${dia.edges.length} edges`}
+              primaryAction={{
+                id: "save",
+                label: "Save",
+                icon: <Icon name="save" />,
+                disabled: !dirty,
+                onSelect: () => void save(),
+              }}
+            />
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-2 py-1">
+              <ToggleGroup
+                size="sm"
+                spacing={0}
+                value={[theme]}
+                aria-label="Look"
+                onValueChange={(v: string[]) =>
+                  v[0] && setDia((d) => ({ ...d, theme: v[0] === "app" ? undefined : (v[0] as Theme) }))
+                }
+              >
+                {THEMES.map((t) => (
+                  <ToggleGroupItem
+                    key={t}
+                    value={t}
+                    title={t === "app" ? "The app's palette (the default)" : `The ${t} look`}
+                  >
+                    {t}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              {!comparing && (
+                <>
                   <Button
-                    key={d}
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
-                    title={d === "LR" ? "Lay it out left to right" : "Lay it out top to bottom"}
+                    title="Add a node (or double-click the canvas)"
                     onClick={() => {
-                      setDia((x) => tidy(x, d))
-                      requestAnimationFrame(() => fitRef.current())
+                      const box = svg.current?.getBoundingClientRect()
+                      addNode(((box?.width ?? 600) / 2 - view.x) / view.k, ((box?.height ?? 400) / 2 - view.y) / view.k)
                     }}
                   >
-                    {d === "LR" ? "Tidy →" : "Tidy ↓"}
+                    <Icon name="plus" /> Node
                   </Button>
-                ))}
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Undo"
-                  title="Undo (⌘Z)"
-                  disabled={!canUndo}
-                  onClick={undo}
-                >
-                  <Icon name="undo-2" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Redo"
-                  title="Redo (⇧⌘Z)"
-                  disabled={!canRedo}
-                  onClick={redo}
-                >
-                  <Icon name="redo-2" />
-                </Button>
-              </>
-            )}
-            <Button
-              variant={comparing ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={comparing}
-              title="Compare with another revision"
-              onClick={() => setComparing((c) => !c)}
-            >
-              <Icon name="git-compare" /> Compare
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="ghost" size="sm" title="Export as SVG or PNG">
-                    <Icon name="download" /> Export
+                  {(["LR", "TB"] as Direction[]).map((d) => (
+                    <Button
+                      key={d}
+                      variant="ghost"
+                      size="sm"
+                      title={d === "LR" ? "Lay it out left to right" : "Lay it out top to bottom"}
+                      onClick={() => {
+                        setDia((x) => tidy(x, d))
+                        requestAnimationFrame(() => fitRef.current())
+                      }}
+                    >
+                      {d === "LR" ? "Tidy →" : "Tidy ↓"}
+                    </Button>
+                  ))}
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Undo"
+                    title="Undo (⌘Z)"
+                    disabled={!canUndo}
+                    onClick={undo}
+                  >
+                    <Icon name="undo-2" />
                   </Button>
-                }
-              />
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void exportAs("svg")}>SVG</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void exportAs("png", 1)}>PNG, 1×</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void exportAs("png", 2)}>PNG, 2×</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void exportAs("png", 3)}>PNG, 3×</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-
-          {comparing && (
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 type-label">
-              <span>Compare</span>
-              <Pick
-                label=""
-                className="w-36"
-                value={String(fromRev)}
-                options={revs.map((r) => ({ value: String(r.n), label: `revision ${r.n}` }))}
-                onChange={(v) => setFrom(Number(v) || 0)}
-              />
-              <span className="text-muted-foreground">with what is on the canvas:</span>
-              <span className="text-success">{counts.added} added</span>
-              <span className="text-warning">{counts.changed} changed</span>
-              <span className="text-destructive">{counts.removed} removed</span>
-              <span className="text-muted-foreground">{counts.moved} moved</span>
-            </div>
-          )}
-
-          <div className="@container/canvas flex min-h-0 flex-1 flex-col @3xl/diagram:flex-row">
-            <div className="relative min-w-0 flex-1">
-              <svg
-                ref={svg}
-                className="dia-canvas size-full"
-                data-comparing={comparing}
-                role="img"
-                aria-label={`Diagram: ${title}`}
-                style={{ background: pal.bg }}
-                onPointerDown={down}
-                onPointerMove={move}
-                onPointerUp={up}
-                onDoubleClick={(e) => {
-                  if (comparing || (e.target as Element).closest("[data-node],[data-edge]")) return
-                  const p = at(e)
-                  addNode(p.x, p.y)
-                }}
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Redo"
+                    title="Redo (⇧⌘Z)"
+                    disabled={!canRedo}
+                    onClick={redo}
+                  >
+                    <Icon name="redo-2" />
+                  </Button>
+                </>
+              )}
+              <Button
+                variant={comparing ? "secondary" : "ghost"}
+                size="sm"
+                aria-pressed={comparing}
+                title="Compare with another revision"
+                onClick={() => setComparing((c) => !c)}
               >
-                <Defs uid={uid} pal={pal} grid={dia.grid ?? "lines"} />
-                <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-                  {(dia.grid ?? "lines") !== "none" && (
-                    <rect x={-50000} y={-50000} width={100000} height={100000} fill={`url(#${uid}-grid)`} />
-                  )}
-                  <Scene
-                    dia={dia}
-                    pal={pal}
-                    uid={uid}
-                    routes={routes}
-                    gone={diff ? { nodes: diff.goneNodes, edges: diff.goneEdges } : undefined}
-                    changes={diff ?? undefined}
-                    sel={sel}
-                    handleOn={sel?.type === "node" && !comparing ? sel.id : undefined}
-                  />
-                  {wire &&
-                    (() => {
-                      const a = dia.nodes.find((n) => n.id === wire.from)
-                      if (!a) return null
-                      const b = boxOf(a)
-                      return (
-                        <line
-                          x1={b.x + b.w}
-                          y1={b.y + b.h / 2}
-                          x2={wire.x}
-                          y2={wire.y}
-                          stroke={pal.select}
-                          strokeWidth={2}
-                          strokeDasharray="5 4"
-                        />
-                      )
-                    })()}
-                </g>
-              </svg>
-              <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-md border bg-popover p-0.5">
-                <Button variant="ghost" size="icon-xs" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.2)}>
-                  <Icon name="minus" />
-                </Button>
-                <span className="w-10 text-center type-label tabular-nums">{Math.round(view.k * 100)}%</span>
-                <Button variant="ghost" size="icon-xs" aria-label="Zoom in" onClick={() => zoomBy(1.2)}>
-                  <Icon name="plus" />
-                </Button>
-                <Button variant="ghost" size="icon-xs" aria-label="Fit" title="Fit the drawing" onClick={fit}>
-                  <Icon name="maximize" />
-                </Button>
+                <Icon name="git-compare" /> Compare
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="ghost" size="sm" title="Export as SVG or PNG">
+                      <Icon name="download" /> Export
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => void exportAs("svg")}>SVG</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => void exportAs("png", 1)}>PNG, 1×</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => void exportAs("png", 2)}>PNG, 2×</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => void exportAs("png", 3)}>PNG, 3×</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            {comparing && (
+              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 type-label">
+                <span>Compare</span>
+                <Pick
+                  label=""
+                  className="w-36"
+                  value={String(fromRev)}
+                  options={revs.map((r) => ({ value: String(r.n), label: `revision ${r.n}` }))}
+                  onChange={(v) => setFrom(Number(v) || 0)}
+                />
+                <span className="text-muted-foreground">with what is on the canvas:</span>
+                <span className="text-success">{counts.added} added</span>
+                <span className="text-warning">{counts.changed} changed</span>
+                <span className="text-destructive">{counts.removed} removed</span>
+                <span className="text-muted-foreground">{counts.moved} moved</span>
               </div>
-              {status.text && (
-                <p
-                  className={`absolute right-2 bottom-2 rounded-md border bg-popover px-2 py-1 type-label ${status.tone === "warn" ? "text-destructive" : "text-muted-foreground"}`}
+            )}
+
+            <div className="@container/canvas flex min-h-0 flex-1 flex-col @3xl/diagram:flex-row">
+              <div className="relative min-w-0 flex-1">
+                <svg
+                  ref={mountCanvas}
+                  className="dia-canvas size-full"
+                  data-comparing={comparing}
+                  role="img"
+                  aria-label={`Diagram: ${title}`}
+                  style={{ background: pal.bg }}
+                  onPointerDown={down}
+                  onPointerMove={move}
+                  onPointerUp={up}
+                  onDoubleClick={(e) => {
+                    if (comparing || (e.target as Element).closest("[data-node],[data-edge]")) return
+                    const p = at(e)
+                    addNode(p.x, p.y)
+                  }}
                 >
-                  {status.text}
-                </p>
+                  <Defs uid={uid} pal={pal} grid={dia.grid ?? "lines"} />
+                  <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+                    {(dia.grid ?? "lines") !== "none" && (
+                      <rect x={-50000} y={-50000} width={100000} height={100000} fill={`url(#${uid}-grid)`} />
+                    )}
+                    <Scene
+                      dia={dia}
+                      pal={pal}
+                      uid={uid}
+                      routes={routes}
+                      gone={diff ? { nodes: diff.goneNodes, edges: diff.goneEdges } : undefined}
+                      changes={diff ?? undefined}
+                      sel={sel}
+                      handleOn={sel?.type === "node" && !comparing ? sel.id : undefined}
+                    />
+                    {wire &&
+                      (() => {
+                        const a = dia.nodes.find((n) => n.id === wire.from)
+                        if (!a) return null
+                        const b = boxOf(a)
+                        return (
+                          <line
+                            x1={b.x + b.w}
+                            y1={b.y + b.h / 2}
+                            x2={wire.x}
+                            y2={wire.y}
+                            stroke={pal.select}
+                            strokeWidth={2}
+                            strokeDasharray="5 4"
+                          />
+                        )
+                      })()}
+                  </g>
+                </svg>
+                <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-md border bg-popover p-0.5">
+                  <Button variant="ghost" size="icon-xs" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.2)}>
+                    <Icon name="minus" />
+                  </Button>
+                  <span className="w-10 text-center type-label tabular-nums">{Math.round(view.k * 100)}%</span>
+                  <Button variant="ghost" size="icon-xs" aria-label="Zoom in" onClick={() => zoomBy(1.2)}>
+                    <Icon name="plus" />
+                  </Button>
+                  <Button variant="ghost" size="icon-xs" aria-label="Fit" title="Fit the drawing" onClick={fit}>
+                    <Icon name="maximize" />
+                  </Button>
+                </div>
+                {status.text && (
+                  <p
+                    className={`absolute right-2 bottom-2 rounded-md border bg-popover px-2 py-1 type-label ${status.tone === "warn" ? "text-destructive" : "text-muted-foreground"}`}
+                  >
+                    {status.text}
+                  </p>
+                )}
+              </div>
+
+              {side && (
+                <div className="h-2/5 min-h-0 shrink-0 border-t border-border @3xl/diagram:h-auto @3xl/diagram:w-72 @3xl/diagram:border-t-0 @3xl/diagram:border-l">
+                  <Sidebar surface="peek" label="Inspector">
+                    <SidebarPeekHeader
+                      title={node ? "Node" : edge ? "Edge" : "Lane"}
+                      actions={
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          className="ml-auto"
+                          aria-label="Close"
+                          onClick={() => setSel(null)}
+                        >
+                          <Icon name="x" />
+                        </Button>
+                      }
+                    />
+                    <SidebarBody inset="peek" className="gap-3">
+                      {node && (
+                        <NodeInspector node={node} dia={dia} setDia={setDia} patch={patchNode} toneColour={pal.tones} />
+                      )}
+                      {edge && <EdgeInspector edge={edge} patch={patchEdge} />}
+                      {group && (
+                        <>
+                          <Field label="Label">
+                            <Input
+                              value={group.label}
+                              onChange={(e) => patchGroup(group.id, { label: e.target.value })}
+                            />
+                          </Field>
+                          <Field label="Subtitle">
+                            <Input
+                              value={group.subtitle ?? ""}
+                              onChange={(e) => patchGroup(group.id, { subtitle: e.target.value || undefined })}
+                            />
+                          </Field>
+                          <Pick<Tone>
+                            label="Tone"
+                            value={group.tone ?? ""}
+                            options={[{ value: "", label: "(none)" }, ...TONES.map((t) => ({ value: t, label: t }))]}
+                            onChange={(v) => patchGroup(group.id, { tone: v || undefined })}
+                          />
+                        </>
+                      )}
+                      {(node || edge) && (
+                        <Button variant="outline" size="sm" className="mt-auto" onClick={removeSel}>
+                          <Icon name="trash" /> Delete the {node ? "node" : "edge"}
+                        </Button>
+                      )}
+                    </SidebarBody>
+                  </Sidebar>
+                </div>
               )}
             </div>
-
-            {side && (
-              <div className="h-2/5 min-h-0 shrink-0 border-t border-border @3xl/diagram:h-auto @3xl/diagram:w-72 @3xl/diagram:border-t-0 @3xl/diagram:border-l">
-                <Sidebar surface="peek" label="Inspector">
-                  <SidebarPeekHeader
-                    title={node ? "Node" : edge ? "Edge" : "Lane"}
-                    actions={
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        className="ml-auto"
-                        aria-label="Close"
-                        onClick={() => setSel(null)}
-                      >
-                        <Icon name="x" />
-                      </Button>
-                    }
-                  />
-                  <SidebarBody inset="peek" className="gap-3">
-                    {node && (
-                      <NodeInspector node={node} dia={dia} setDia={setDia} patch={patchNode} toneColour={pal.tones} />
-                    )}
-                    {edge && <EdgeInspector edge={edge} patch={patchEdge} />}
-                    {group && (
-                      <>
-                        <Field label="Label">
-                          <Input
-                            value={group.label}
-                            onChange={(e) => patchGroup(group.id, { label: e.target.value })}
-                          />
-                        </Field>
-                        <Field label="Subtitle">
-                          <Input
-                            value={group.subtitle ?? ""}
-                            onChange={(e) => patchGroup(group.id, { subtitle: e.target.value || undefined })}
-                          />
-                        </Field>
-                        <Pick<Tone>
-                          label="Tone"
-                          value={group.tone ?? ""}
-                          options={[{ value: "", label: "(none)" }, ...TONES.map((t) => ({ value: t, label: t }))]}
-                          onChange={(v) => patchGroup(group.id, { tone: v || undefined })}
-                        />
-                      </>
-                    )}
-                    {(node || edge) && (
-                      <Button variant="outline" size="sm" className="mt-auto" onClick={removeSel}>
-                        <Icon name="trash" /> Delete the {node ? "node" : "edge"}
-                      </Button>
-                    )}
-                  </SidebarBody>
-                </Sidebar>
-              </div>
-            )}
-          </div>
-        </section>
-      ) : (
-        <Empty className={`min-w-0 flex-1 ${listOpen ? "hidden @2xl/diagram:flex" : ""}`}>
-          <EmptyHeader>
-            <EmptyTitle>{id ? "Reading the diagram…" : "No diagram open"}</EmptyTitle>
-            <EmptyDescription>Pick one from the list, or start one from a template.</EmptyDescription>
-          </EmptyHeader>
-          {!id && <NewMenu onCreate={(t) => void create(t)} label="New diagram" />}
-        </Empty>
-      )}
+          </section>
+        ) : (
+          <Empty className="min-w-0 flex-1">
+            <EmptyHeader>
+              <EmptyTitle>{id ? "Reading the diagram…" : "No diagram open"}</EmptyTitle>
+              <EmptyDescription>Pick one from the list, or start one from a template.</EmptyDescription>
+            </EmptyHeader>
+            {!id && <NewMenu onCreate={(t) => void create(t)} label="New diagram" />}
+          </Empty>
+        )}
+      </SidebarLayout>
     </div>
   )
 }
@@ -939,16 +984,18 @@ function NewMenu({ onCreate, label }: { onCreate: (t: Template) => void; label?:
         }
       />
       <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel>Start from</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {TEMPLATES.map((t) => (
-          <DropdownMenuItem key={t.id} onClick={() => onCreate(t)}>
-            <span className="flex flex-col">
-              <span className="font-medium">{t.label}</span>
-              <span className="type-label text-muted-foreground">{t.about}</span>
-            </span>
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Start from</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {TEMPLATES.map((t) => (
+            <DropdownMenuItem key={t.id} onClick={() => onCreate(t)}>
+              <span className="flex flex-col">
+                <span className="font-medium">{t.label}</span>
+                <span className="type-label text-muted-foreground">{t.about}</span>
+              </span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )

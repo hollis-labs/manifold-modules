@@ -4,6 +4,12 @@
 
 - **Manifold Connect** adds typed write operations (`Operation`, `EnableOperations`, `Execute`): opt-in, source-scoped, revision-checked, idempotency-keyed writes with typed conflict, denial and unknown-outcome errors, no blind retry, scoped cache invalidation, catalog diffing and generated client methods. Existing `Action` / `Mutation` are unchanged. See `connect/WRITES.md`.
 
+## [0.8.0] - 2026-12-19
+
+- Diagram keeps its resizable library open beside the drawing on wide screens. Narrow views have a way back to the list. Switching drawings or starting a new one asks before discarding edits.
+- Fixed the template menu and improved fitting wide drawings on small screens.
+- Use Surface v0.37.1 or later. Sync the matching registry, including `sidebar`, and install the new Diagram dependencies `item` and `icon-button`. See [how to reuse the editor](README.md#reuse-the-diagram-editor). Connect remains independently versioned.
+
 ## [0.7.0] - 2026-12-18
 
 - Notes uses shared navigation rows and nearby destinations. Drag a note title, use its route icon or select a destination with the keyboard. Routing still asks for confirmation and transfers a reference to the note.

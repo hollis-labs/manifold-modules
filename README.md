@@ -14,7 +14,7 @@ using this collection requires no running Registry service.
 
 ## Use from an app
 
-Collection v0.7.0 requires at least Surface v0.37.0. Pin the collection and Surface in the
+Collection v0.8.0 requires at least Surface v0.37.1. Pin the collection and Surface in the
 app's `go.mod`, match all six Surface npm packages to that SDK and install registry
 items from the same Surface tag. For example, importing
 `github.com/hollis-labs/manifold-modules/modules/notes` registers Notes. When upgrading Notes, sync the registry's `item` component for link rows and rebuild the page. Unselected
@@ -39,6 +39,43 @@ Workflow developer samples intentionally compose Align/Trackers views. Select
 those backends in a developer sample app. They are optional composition, not a
 core dependency. Module extraction preserves existing behavior and provider
 defaults; it does not change runtime/schema protocols.
+
+### Reuse the Diagram editor
+
+Select `diagram` from the collection. Its Go import is
+`github.com/hollis-labs/manifold-modules/modules/diagram` and its web view
+is `diagram/main`. Install the components listed in the catalog, sync
+`sidebar` from the matching registry and rebuild the app. The editor can
+compare revisions and export SVG or PNG.
+
+An agent with access to the module can call `diagram_put` with this input.
+Omit coordinates to let the editor lay out the drawing.
+
+```json
+{
+  "title": "Request path",
+  "body": {
+    "diagram": "v1",
+    "nodes": [
+      {"id": "api", "label": "API", "kind": "service"},
+      {"id": "db", "label": "Store", "kind": "store"}
+    ],
+    "edges": [{"from": "api", "to": "db", "label": "reads"}],
+    "groups": []
+  }
+}
+```
+
+Pass the returned `id` to `diagram_open`. To revise an existing drawing,
+find it with `diagram_list`, read it with `diagram_get`, then call
+`diagram_put` with its `id`, title, complete updated body and current revision
+as `base_rev`. If the revision has changed, read again before editing.
+
+Drawings are local by default. To share an editable drawing across apps,
+configure each app's Diagram settings with access to the same Caster through
+`tether_command` or `tether_url`. In the creating app set `new_in` to `caster`
+before creating the drawing. This leaves existing local drawings in place.
+Keep the returned `diagram.<name>` ID for future edits.
 
 ## Connect to remote providers
 
