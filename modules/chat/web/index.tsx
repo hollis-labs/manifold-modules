@@ -111,12 +111,14 @@ import {
   SessionMenu,
   UsageMeter,
 } from "./manage"
+import { NewSessionOptions } from "./new-session"
 import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
 import { useRosterPreferences } from "./preferences"
 import { seatApprovalRequests } from "./requests"
 import { agentLabel, inRoster, membershipChange, movePin, orderRoster, type RosterChange, shownAgents } from "./roster"
 import { ROSTER_MAX, ROSTER_MIN } from "./roster-split"
 import { RosterTools } from "./roster-tools"
+import { type Choice, offersChoice, runsWith } from "./runtime-choice"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
 import {
   hasLifecycle,
@@ -341,7 +343,7 @@ function ChatView({ win, desk, api }: ViewProps) {
   )
 
   const open = useCallback(
-    async (seat: Seat) => {
+    async (seat: Seat, choice?: Choice) => {
       setBusy(seat.seat)
       try {
         const s = seat.local
@@ -355,7 +357,9 @@ function ChatView({ win, desk, api }: ViewProps) {
             })
           : await scopedAPI(api, seat.source).post<Session>(
               `h/seats/${encodeURIComponent(seat.agentID)}/sessions`,
-              seat.source.primary && surfaceMCP ? { surface_mcp: surfaceMCP } : undefined,
+              (seat.source.primary && surfaceMCP) || choice
+                ? { ...(seat.source.primary && surfaceMCP ? { surface_mcp: surfaceMCP } : {}), ...choice }
+                : undefined,
             )
         select(ref(seat.source, s.id))
         await reload()
@@ -511,7 +515,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     seat: s,
     selected: seat?.seat === s.seat ? (session?.id ?? "") : "",
     busy: busy === s.seat,
-    onOpen: () => void open(s),
+    onOpen: (choice?: Choice) => void open(s, choice),
     onSelect: (id: string) => select(id ? ref(s.source, id) : ""),
     onPin: togglePin,
     onHide: () => toggleHide(s.seat),
@@ -929,7 +933,7 @@ function SeatRow({
   seat: Seat
   selected: string
   busy: boolean
-  onOpen: () => void
+  onOpen: (choice?: Choice) => void
   onSelect: (id: string) => void
   pinned?: boolean
   hidden?: boolean
@@ -1044,6 +1048,9 @@ function SeatRow({
                   {busy ? <Spinner className="size-3" /> : <Icon name="plus" size={13} />}
                 </Button>
               )}
+              {canAdd && seat.runtimes && offersChoice(seat) && (
+                <NewSessionOptions name={seat.name} runtimes={seat.runtimes} disabled={busy} onOpen={onOpen} />
+              )}
               <SeatMenu
                 seat={seat}
                 pinned={pinned}
@@ -1082,6 +1089,7 @@ function SeatRow({
                 selected={s.id === selected}
                 onClick={() => onSelect(s.id)}
                 onDoubleClick={() => setRenaming(s.id)}
+                title={s.choice && runsWith(seat, s.choice)}
                 meta={
                   <>
                     {s.state === "running" && <Badge bare size="xs" tone="info" aria-hidden="true" />}
@@ -1225,7 +1233,7 @@ function SessionPane({
     setLogs(r.lines)
   }, [api, session.id, logs])
 
-  const modelSummary = [seat.model || seat.adapter, seat.effort].filter(Boolean).join(" · ")
+  const modelSummary = runsWith(seat, session.choice)
 
   return (
     <div className="@container/chat flex h-full min-h-0 flex-col bg-background">
