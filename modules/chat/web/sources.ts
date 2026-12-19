@@ -1,4 +1,5 @@
 import type { ModuleAPI } from "@hollis-labs/surface-page/sdk"
+import type { Choice, Runtime } from "./runtime-choice"
 
 export interface Source {
   id: string
@@ -62,6 +63,8 @@ export interface Session {
   strict_resume?: boolean
   active_run?: string
   ask?: boolean
+  /** What it was opened with, when its host offers a choice. */
+  choice?: Choice
 }
 
 interface PublishedAgent {
@@ -76,6 +79,8 @@ interface PublishedAgent {
   adapter: string
   model?: string
   effort?: string
+  /** What a new session can be opened with. Absent: the host offers no choice. */
+  runtimes?: Runtime[]
   version?: string
   error?: string
   lock?: { repo_sha?: string; [k: string]: unknown }
