@@ -56,8 +56,8 @@ github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePC
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0/go.mod h1:zOBXOsUaBSjKgmH4OGzV1esUpR3oUSCPYVd2cUBjKYY=
 github.com/hashicorp/golang-lru/v2 v2.0.7 h1:a+bsQ5rvGLjzHuww6tVxozPZFVghXaHOwFs4luLUK2k=
 github.com/hashicorp/golang-lru/v2 v2.0.7/go.mod h1:QeFd9opnmA6QUJc5vARoKUSoFhyfM2/ZepoAG6RGpeM=
-github.com/hollis-labs/libs/agent/agentdir v0.6.0 h1:FXK8E9IVcQ85njmyfjNVERw6EzfoFo2VSVyLKE70GrE=
-github.com/hollis-labs/libs/agent/agentdir v0.6.0/go.mod h1:MCikgc+Fc49QRuVXXA/QbPNEKNCOV2a7JoEJAgcHbRs=
+github.com/hollis-labs/libs/agent/agentdir v0.7.0 h1:78diQ02kcOPYdL7UU9i77A21JXh4HYxySCt8OvdjvHc=
+github.com/hollis-labs/libs/agent/agentdir v0.7.0/go.mod h1:MCikgc+Fc49QRuVXXA/QbPNEKNCOV2a7JoEJAgcHbRs=
 github.com/hollis-labs/libs/agent/core v0.5.0 h1:bk2GAHef+lH5ihYKBnQpir5SZoeRNTp7AyY8iYCLkr0=
 github.com/hollis-labs/libs/agent/core v0.5.0/go.mod h1:AHtYM1ZFiaAVnPQYaZjJrI8trpmwomFMPknACIUe+4Y=
 github.com/hollis-labs/libs/agent/steer v0.2.0 h1:Sv3o90389UOqTZCccs+AxXyx8ScA/WWDjqaASgNLwQ4=
@@ -92,10 +92,10 @@ github.com/hollis-labs/libs/ui/ui-go v0.5.0 h1:A5xGebZ5zlel/Y04gbMO3iYYAgVhuE0Ex
 github.com/hollis-labs/libs/ui/ui-go v0.5.0/go.mod h1:MBO41Mrbgo6YfRbm8MI50qQXjDfwhkvA/WxRdtOiL38=
 github.com/hollis-labs/nanite v0.21.0 h1:6+iVFquSLkcoSsjQ+L/rmjQaQrbXYFMEAdPjRjMBvBE=
 github.com/hollis-labs/nanite v0.21.0/go.mod h1:058OtBd8C2g39yprCONlI3UO0pCpEhOXbdHW3CO2PwM=
-github.com/hollis-labs/substrate v0.1.1-0.20261212175403-70c58ddc26e8 h1:Orn9Rrlo8krFTH7XDL+8OaVRuwwD9GU9F8e/5uRDh2Q=
-github.com/hollis-labs/substrate v0.1.1-0.20261212175403-70c58ddc26e8/go.mod h1:chfXsX9FcRXgW8qeTmFFSqbdhFICfXvaaX2EZr+OJaU=
-github.com/hollis-labs/surface v0.34.1 h1:Im0R/HJAhXXCz26TaN4v1hT7gIT6oNY+R5eQTR175dY=
-github.com/hollis-labs/surface v0.34.1/go.mod h1:tGOW3qGd/Ccs5RPXb3BkJerNreVbCvz1/NEYIwwjPMQ=
+github.com/hollis-labs/substrate v0.1.1-0.20261218013911-42b45b498b3b h1:5DhbS0558eE1ZhZSfpPdp80OuTPbxyd7o6s/9LzLd8Y=
+github.com/hollis-labs/substrate v0.1.1-0.20261218013911-42b45b498b3b/go.mod h1:chfXsX9FcRXgW8qeTmFFSqbdhFICfXvaaX2EZr+OJaU=
+github.com/hollis-labs/surface v0.37.0 h1:GZUHPjO8ovYj4k3EeMHkJi7Qg5q4x0LYn3RaiPdFo6I=
+github.com/hollis-labs/surface v0.37.0/go.mod h1:svC0NFUY0qRC9lkgApa8hxL/p3eN/YHBp6scUdAvS78=
 github.com/hollis-labs/warden v0.2.1-0.20261216163742-b832a08d9aba h1:Le6lDJ8oWOq3vM1lPV6dJuzR861zd9GPvxmHWfQKCwc=
 github.com/hollis-labs/warden v0.2.1-0.20261216163742-b832a08d9aba/go.mod h1:0QnCLGS21Oevqwau2qbn562XSeHmg4pEX15QoSla4hY=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=

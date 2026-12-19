@@ -4,6 +4,11 @@
 
 - **Manifold Connect** adds typed write operations (`Operation`, `EnableOperations`, `Execute`): opt-in, source-scoped, revision-checked, idempotency-keyed writes with typed conflict, denial and unknown-outcome errors, no blind retry, scoped cache invalidation, catalog diffing and generated client methods. Existing `Action` / `Mutation` are unchanged. See `connect/WRITES.md`.
 
+## [0.7.0] - 2026-12-18
+
+- Notes uses shared navigation rows and nearby destinations. Drag a note title, use its route icon or select a destination with the keyboard. Routing still asks for confirmation and transfers a reference to the note.
+- Upgrade the collection with Surface v0.37.0 or later. Match the npm packages and registry to the Go SDK, sync the `item` component and rebuild the page. The independent Connect module keeps its own version.
+
 ## [connect/v0.2.0] - 2026-12-18
 
 - Declare app connections at startup with dedicated keys or scoped Substrate pairing. Restore working connections after restart and isolate setup failures per provider.
