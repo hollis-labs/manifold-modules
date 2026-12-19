@@ -16,7 +16,7 @@ func PipelineItems(h HTTP, p Policy) *Source {
 			{Name: "item_id", Type: "text"}, {Name: "status", Type: "text"}, {Name: "source_type", Type: "text"},
 			{Name: "ingest", Type: "text"}, {Name: "current_revision_id", Type: "text", Optional: true},
 			{Name: "created_at", Type: "timestamptz"}, {Name: "updated_at", Type: "timestamptz"},
-		}}
+		}, Operations: pipelineOperations()}
 	return Bind(d, p, func(ctx context.Context, q Query) (RawPage, error) {
 		limit := min(q.Limit, 200)
 		v := url.Values{"limit": {strconv.Itoa(limit)}}

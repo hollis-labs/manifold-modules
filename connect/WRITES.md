@@ -80,4 +80,4 @@ Use `Registry.Execute(ctx, sourceID, cmd)` to also retire `Related` sources.
 
 ## Limits
 
-No provider adapter in this package enables an operation yet. Torque's write path stays on `Action`. Operations are not exposed over the demo CLI or the control example's HTTP API, and provider profiles cannot select operations. Those are follow-ups for the provider work.
+Provider adapters enable operations only on request: Fleet (`EnableFleetWrites`, [FLEET.md](FLEET.md)) and Pipeline (`EnablePipelineWrites`, [PIPELINE.md](PIPELINE.md)). Torque's write path stays on `Action`. Operations are not exposed over the demo CLI or the control example's HTTP API, and provider profiles cannot select operations. Those are follow-ups for the provider work.
