@@ -23,7 +23,8 @@ import { Input } from "@/components/ui/input"
 import { KeyValueStrip } from "@/components/ui/key-value-strip"
 import { SectionLabel } from "@/components/ui/section-label"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { type AgentOrigin, hasLifecycle } from "./sources"
+import { type Lifecycle, lifecycleTargets } from "./lifecycle"
+import { type AgentOrigin, hasLifecycle, type Session } from "./sources"
 
 export interface SessionInfo {
   id: string
@@ -55,9 +56,36 @@ export interface SeatInfo extends AgentOrigin {
 
 const enc = encodeURIComponent
 
+const lifecycleItems: { verb: Lifecycle; label: string; icon: string; title: string }[] = [
+  { verb: "start", label: "Start", icon: "play", title: "Start the agent again. The session resumes where it was." },
+  { verb: "restart", label: "Restart", icon: "rotate-cw", title: "Stop and resume the agent" },
+  { verb: "stop", label: "Stop", icon: "square", title: "Stop the agent process. The session stays resumable." },
+]
+
+/** Start, Restart and Stop for the sessions they apply to; nothing when none do. */
+function LifecycleItems({ sessions, onAct }: { sessions: Session[]; onAct: (verb: Lifecycle, ids: string[]) => void }) {
+  const targets = lifecycleTargets(sessions)
+  const items = lifecycleItems.filter((i) => targets[i.verb].length > 0)
+  if (items.length === 0) return null
+  return (
+    <>
+      {items.map((i) => (
+        <DropdownMenuItem key={i.verb} title={i.title} onClick={() => onAct(i.verb, targets[i.verb])}>
+          <Icon name={i.icon} size={13} /> {i.label}
+          {sessions.length > 1 && ` ${targets[i.verb].length} ${targets[i.verb].length === 1 ? "session" : "sessions"}`}
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuSeparator />
+    </>
+  )
+}
+
 /** The "…" menu of a seat in the roster. */
 export function SeatMenu({
   seat,
+  sessions,
+  onAct,
+  onNew,
   pinned,
   hidden,
   onPin,
@@ -68,6 +96,10 @@ export function SeatMenu({
   onRename,
 }: {
   seat: SeatInfo
+  /** The open sessions this viewer can start and stop; empty when the source has no such controls. */
+  sessions: Session[]
+  onAct: (verb: Lifecycle, ids: string[]) => void
+  onNew?: () => void
   pinned: boolean
   hidden: boolean
   onPin: () => void
@@ -91,6 +123,12 @@ export function SeatMenu({
         }
       />
       <DropdownMenuContent align="end">
+        {onNew && (
+          <DropdownMenuItem onClick={onNew}>
+            <Icon name="plus" size={13} /> New session
+          </DropdownMenuItem>
+        )}
+        <LifecycleItems sessions={sessions} onAct={onAct} />
         <DropdownMenuItem onClick={onRename}>
           <Icon name="pencil" size={13} /> Set personal alias
         </DropdownMenuItem>
@@ -248,10 +286,15 @@ export function SeatDetails({
 
 /** A session's "…" menu: rename, and archive (concurrent seats; a continuity seat resets). */
 export function SessionMenu({
+  sessions,
+  onAct,
   canArchive,
   onRename,
   onArchive,
 }: {
+  /** This session, or nothing when its source has no start and stop. */
+  sessions: Session[]
+  onAct: (verb: Lifecycle, ids: string[]) => void
   canArchive: boolean
   onRename: () => void
   onArchive: () => void
@@ -263,13 +306,14 @@ export function SessionMenu({
           <IconButton
             variant="chrome-icon"
             size="icon-xs"
-            title="Rename or archive"
-            label="Rename or archive"
+            title="Session actions"
+            label="Session actions"
             icon={<Icon name="ellipsis" size={12} />}
           />
         }
       />
       <DropdownMenuContent align="end">
+        <LifecycleItems sessions={sessions} onAct={onAct} />
         <DropdownMenuItem onClick={onRename}>
           <Icon name="pencil" size={13} /> Rename
         </DropdownMenuItem>

@@ -99,6 +99,7 @@ import { ApprovalsOverlay } from "./approvals"
 import { openApprovalsQueue } from "./approvals-model"
 import { TaskThread } from "./exo"
 import { setForwardSeats } from "./forward"
+import type { Lifecycle } from "./lifecycle"
 import { useMachines } from "./machines"
 import { MailThread, useMailbox } from "./mailbox"
 import {
@@ -376,6 +377,19 @@ function ChatView({ win, desk, api }: ViewProps) {
     [api, desk, reload, select, surfaceMCP],
   )
 
+  const actOn = async (seat: Seat, verb: Lifecycle, ids: string[]) => {
+    const to = scopedAPI(api, seat.source)
+    const done = await Promise.allSettled(ids.map((id) => to.post(`h/sessions/${encodeURIComponent(id)}/${verb}`, {})))
+    await reload()
+    const failed = done.find((r) => r.status === "rejected")
+    if (failed)
+      await desk.confirm({
+        title: `Could not ${verb} ${seat.name}`,
+        message: failed.reason instanceof Error ? failed.reason.message : String(failed.reason),
+        confirmLabel: "OK",
+      })
+  }
+
   const rosterError = (err: unknown) =>
     desk.confirm({
       title: "Could not save your roster",
@@ -521,6 +535,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     onHide: () => toggleHide(s.seat),
     onRemove: () => void changeMembership(s.seat, false).catch(rosterError),
     onDetails: () => setDetails(s),
+    onAct: (verb: Lifecycle, ids: string[]) => void actOn(s, verb, ids),
     onManage:
       canManage && s.lock?.definition && machines.hosts.some((m) => m.source === s.source.id)
         ? () => machines.show({ source: s.source.id, workspace: s.agentID })
@@ -926,6 +941,7 @@ function SeatRow({
   onRemove,
   onDetails,
   onManage,
+  onAct,
   onRename,
   onChanged,
 }: {
@@ -946,6 +962,7 @@ function SeatRow({
   onRemove: () => void
   onDetails: () => void
   onManage?: () => void
+  onAct: (verb: Lifecycle, ids: string[]) => void
   onRename: (name: string) => void
   onChanged: () => Promise<void>
 }) {
@@ -964,6 +981,7 @@ function SeatRow({
     if (id === selected) onSelect("")
     await onChanged()
   }
+  const controllable = hasLifecycle(seat.source) ? seat.sessions : []
   const canAdd = !continuity && !seat.error && seat.sessions.length < seat.max_sessions
   // A seat with several sessions opens the one that spoke last; with none, a new one.
   const latest = continuity
@@ -1053,6 +1071,9 @@ function SeatRow({
               )}
               <SeatMenu
                 seat={seat}
+                sessions={controllable}
+                onAct={onAct}
+                onNew={canAdd && !busy ? () => onOpen() : undefined}
                 pinned={pinned}
                 hidden={hidden}
                 onPin={() => onPin(seat.seat)}
@@ -1097,7 +1118,13 @@ function SeatRow({
                   </>
                 }
                 actions={
-                  <SessionMenu canArchive onRename={() => setRenaming(s.id)} onArchive={() => void archive(s.id)} />
+                  <SessionMenu
+                    sessions={controllable.filter((x) => x.id === s.id)}
+                    onAct={onAct}
+                    canArchive
+                    onRename={() => setRenaming(s.id)}
+                    onArchive={() => void archive(s.id)}
+                  />
                 }
               >
                 <span className={`min-w-0 flex-1 truncate ${s.title ? "" : "text-muted-foreground"}`}>
