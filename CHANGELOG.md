@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Agent Chat: asks for the model when you start a session.** When the host offers a choice for an agent, clicking an agent with no sessions, "+" and New session in its "…" menu all open one dialog for provider, model and effort, with the defaults selected. It replaces the small menu beside "+". Agents with no choice start at once, as before.
+
 - **Agent Chat: start, restart and stop from the roster.** The "…" menu on an agent and on each of its sessions has Start, Restart and Stop, whichever apply. On an agent with several sessions they act on all of them, and the menu says how many. An agent's menu also has New session.
 
 - **Manifold Connect** adds typed write operations (`Operation`, `EnableOperations`, `Execute`): opt-in, source-scoped, revision-checked, idempotency-keyed writes with typed conflict, denial and unknown-outcome errors, no blind retry, scoped cache invalidation, catalog diffing and generated client methods. Existing `Action` / `Mutation` are unchanged. See `connect/WRITES.md`.

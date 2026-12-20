@@ -1,89 +1,81 @@
-/** The choice beside a seat's "+": the provider, model and effort a new session starts with. */
-import { Icon } from "@hollis-labs/surface-page/sdk"
+/** Asked when a seat offers a choice: the provider, model and effort a new session starts with. */
 import { useId, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { IconButton } from "@/components/ui/icon-button"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { type Choice, defaults, effortsOf, type Runtime } from "./runtime-choice"
 
-export function NewSessionOptions({
+export function NewSessionDialog({
   name,
   runtimes,
-  disabled,
-  onOpen,
+  open,
+  onOpenChange,
+  onStart,
 }: {
   name: string
   runtimes: Runtime[]
-  disabled: boolean
-  onOpen: (choice: Choice) => void
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onStart: (choice: Choice) => void
 }) {
-  const [open, setOpen] = useState(false)
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent width="sm">
+        <DialogHeader>
+          <DialogTitle>New session with {name}</DialogTitle>
+          <DialogDescription>The session keeps these for as long as it exists.</DialogDescription>
+        </DialogHeader>
+        {/* Mounted with the dialog, so each opening starts from the agent's defaults. */}
+        <ChoiceForm
+          runtimes={runtimes}
+          onStart={(choice) => {
+            onOpenChange(false)
+            onStart(choice)
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ChoiceForm({ runtimes, onStart }: { runtimes: Runtime[]; onStart: (choice: Choice) => void }) {
   const [choice, setChoice] = useState(() => defaults(runtimes[0]))
   const active = runtimes.find((r) => r.id === choice.runtime) ?? runtimes[0]
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setChoice(defaults(runtimes[0]))
-        setOpen(next)
-      }}
-    >
-      <PopoverTrigger
-        render={
-          <IconButton
-            variant="chrome-icon"
-            size="icon-xs"
-            disabled={disabled}
-            label={`Choose the model for a new session with ${name}`}
-            icon={<Icon name="chevron-down" size={12} />}
-          />
-        }
+    <div className="flex flex-col gap-3">
+      {runtimes.length > 1 && (
+        <Field>
+          <FieldLabel>Provider</FieldLabel>
+          <div className="flex flex-wrap gap-2">
+            {runtimes.map((r) => (
+              <Button
+                key={r.id}
+                size="sm"
+                variant={r.id === active.id ? "default" : "outline"}
+                aria-pressed={r.id === active.id}
+                onClick={() => r.id !== active.id && setChoice(defaults(r))}
+              >
+                {r.label}
+              </Button>
+            ))}
+          </div>
+        </Field>
+      )}
+      <Options
+        label="Model"
+        value={choice.model}
+        options={active.models}
+        onChange={(model) => setChoice((c) => ({ ...c, model }))}
       />
-      <PopoverContent align="end" className="flex w-64 flex-col gap-3">
-        {runtimes.length > 1 && (
-          <Field>
-            <FieldLabel>Provider</FieldLabel>
-            <div className="flex flex-wrap gap-2">
-              {runtimes.map((r) => (
-                <Button
-                  key={r.id}
-                  size="sm"
-                  variant={r.id === active.id ? "default" : "outline"}
-                  aria-pressed={r.id === active.id}
-                  onClick={() => r.id !== active.id && setChoice(defaults(r))}
-                >
-                  {r.label}
-                </Button>
-              ))}
-            </div>
-          </Field>
-        )}
-        <Options
-          label="Model"
-          value={choice.model}
-          options={active.models}
-          onChange={(model) => setChoice((c) => ({ ...c, model }))}
-        />
-        <Options
-          label="Effort"
-          value={choice.effort}
-          options={effortsOf(active)}
-          onChange={(effort) => setChoice((c) => ({ ...c, effort }))}
-        />
-        <Button
-          size="sm"
-          disabled={disabled}
-          onClick={() => {
-            setOpen(false)
-            onOpen(choice)
-          }}
-        >
-          New session
-        </Button>
-      </PopoverContent>
-    </Popover>
+      <Options
+        label="Effort"
+        value={choice.effort}
+        options={effortsOf(active)}
+        onChange={(effort) => setChoice((c) => ({ ...c, effort }))}
+      />
+      <Button onClick={() => onStart(choice)}>Start</Button>
+    </div>
   )
 }
 

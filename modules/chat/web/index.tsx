@@ -112,7 +112,7 @@ import {
   SessionMenu,
   UsageMeter,
 } from "./manage"
-import { NewSessionOptions } from "./new-session"
+import { NewSessionDialog } from "./new-session"
 import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
 import { useRosterPreferences } from "./preferences"
 import { seatApprovalRequests } from "./requests"
@@ -967,6 +967,7 @@ function SeatRow({
   onChanged: () => Promise<void>
 }) {
   const [renamingSeat, setRenamingSeat] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const continuity = seat.shape === "continuity"
   const only = continuity ? seat.sessions[0] : undefined
   const active = only ? only.id === selected : false
@@ -989,10 +990,13 @@ function SeatRow({
     : [...seat.sessions].sort((a, b) =>
         (b.last_event_at ?? b.created_at).localeCompare(a.last_event_at ?? a.created_at),
       )[0]
+  // An agent that offers a choice asks for it however the session is started.
+  const choices = !continuity && offersChoice(seat) ? seat.runtimes : undefined
+  const startNew = () => (choices ? setChoosing(true) : onOpen())
   const openSeat = () => {
     if (only) onSelect(only.id)
     else if (latest) onSelect(latest.id)
-    else if (continuity || canAdd) onOpen()
+    else if (continuity || canAdd) startNew()
   }
   const aggState = !continuity && seat.sessions.length > 0 ? aggregateSeatState(seat.sessions) : undefined
   const rowState: State | undefined = seat.error ? "crashed" : (only?.state ?? aggState)
@@ -1020,6 +1024,15 @@ function SeatRow({
       : ""
   return (
     <div className={`flex flex-col ${hidden ? "opacity-60" : ""}`}>
+      {choices && (
+        <NewSessionDialog
+          name={seat.name}
+          runtimes={choices}
+          open={choosing}
+          onOpenChange={setChoosing}
+          onStart={onOpen}
+        />
+      )}
       {renamingSeat ? (
         <div className="flex h-7 items-center gap-2 px-2">
           <span className="grid size-4 shrink-0 place-items-center">{lead}</span>
@@ -1061,19 +1074,16 @@ function SeatRow({
                   disabled={busy}
                   title={`New session with ${seat.name}`}
                   aria-label={`New session with ${seat.name}`}
-                  onClick={() => onOpen()}
+                  onClick={startNew}
                 >
                   {busy ? <Spinner className="size-3" /> : <Icon name="plus" size={13} />}
                 </Button>
-              )}
-              {canAdd && seat.runtimes && offersChoice(seat) && (
-                <NewSessionOptions name={seat.name} runtimes={seat.runtimes} disabled={busy} onOpen={onOpen} />
               )}
               <SeatMenu
                 seat={seat}
                 sessions={controllable}
                 onAct={onAct}
-                onNew={canAdd && !busy ? () => onOpen() : undefined}
+                onNew={canAdd && !busy ? startNew : undefined}
                 pinned={pinned}
                 hidden={hidden}
                 onPin={() => onPin(seat.seat)}
