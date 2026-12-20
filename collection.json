@@ -106,6 +106,7 @@
         "button",
         "checkbox",
         "code-output",
+        "collapsible",
         "conversation",
         "dialog",
         "dropdown-menu",
@@ -114,6 +115,7 @@
         "foot-line",
         "icon-button",
         "identifier",
+        "inline-edit",
         "input",
         "input-group",
         "item",
@@ -421,6 +423,12 @@
       "id": "tether",
       "package": "github.com/hollis-labs/manifold-modules/modules/tether",
       "web": "modules/tether/web/index.tsx",
+      "registryItems": []
+    },
+    {
+      "id": "topics",
+      "package": "github.com/hollis-labs/manifold-modules/modules/topics",
+      "web": "",
       "registryItems": []
     },
     {

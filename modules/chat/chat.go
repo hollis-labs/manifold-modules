@@ -222,6 +222,7 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	sent := rest
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(u)
@@ -241,6 +242,9 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie")
 			resp.Header.Del("Clear-Site-Data")
+			if session, ok := archivedSession(r.Method, sent, resp.StatusCode); ok {
+				m.h.Events().Publish("chat.session.archived", map[string]string{"source": id, "session": session})
+			}
 			// After the strip, so the synthesized answer never carries the host's cookies.
 			if unsupportedStructure(r.Method, rest, resp.StatusCode) {
 				return markStructureUnsupported(resp)
@@ -261,6 +265,13 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// archivedSession is the session a request archived or deleted, once its host has said so.
+// Other modules listen for it: Topics lets go of what that session was managing.
+func archivedSession(method, rest string, status int) (string, bool) {
+	session, ok := strings.CutPrefix(rest, "/sessions/")
+	return session, ok && method == http.MethodDelete && status >= 200 && status < 300 && session != "" && !strings.Contains(session, "/")
 }
 
 // unsupportedStructure is a GET of the roster structure answered "no such route": a seat host

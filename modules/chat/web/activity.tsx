@@ -353,6 +353,7 @@ export const ActivityLine = memo(function ActivityLine({
   open,
   onOpenChange,
   onStop,
+  topics,
   contextChips = [],
   onRemoveContext,
   onDragOver,
@@ -362,6 +363,8 @@ export const ActivityLine = memo(function ActivityLine({
   open: boolean
   onOpenChange: (open: boolean) => void
   onStop?: () => void
+  /** The Topics button, when the app keeps topics. */
+  topics?: ReactNode
   contextChips?: ContextChip[]
   onRemoveContext?: (id: string) => void
   onDragOver?: (e: DragEvent) => void
@@ -371,7 +374,7 @@ export const ActivityLine = memo(function ActivityLine({
   const [running, count, lastId] = key.split("|") as [string, string, string]
   const last = useChatItem(store, lastId)
   const hasActivity = count !== "0" || running === "1"
-  if (!hasActivity && contextChips.length === 0) return null
+  if (!hasActivity && !topics && contextChips.length === 0) return null
   const step = last ? describeStep(last) : { icon: "activity", text: "Working…" }
   const busy = running === "1"
   return (
@@ -414,6 +417,7 @@ export const ActivityLine = memo(function ActivityLine({
           </Button>
         </div>
       )}
+      {topics}
       {busy && onStop && (
         <Button
           type="button"
