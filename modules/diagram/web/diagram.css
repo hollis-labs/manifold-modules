@@ -1,4 +1,4 @@
-/* The Diagram canvas (window.tsx). The drawing's own colours are written in by render.tsx. */
+/* Editor gestures stay on the canvas, even beside a read-only DiagramView. */
 .dia-canvas {
   display: block;
   cursor: grab;
@@ -9,16 +9,16 @@
   pointer-events: none;
   user-select: none;
 }
-.dia-node {
+.dia-canvas .dia-node {
   cursor: move;
 }
 .dia-canvas[data-comparing="true"] .dia-node,
-.dia-edge {
+.dia-canvas .dia-edge {
   cursor: pointer;
 }
-.dia-lane > rect {
+.dia-canvas .dia-lane > rect {
   cursor: move;
 }
-.dia-handle {
+.dia-canvas .dia-handle {
   cursor: crosshair;
 }
