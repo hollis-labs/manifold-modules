@@ -2,11 +2,16 @@
 
 ## Unreleased
 
-- **Agent Chat: choose the provider, model and effort for a new session.** When the host lists `runtimes` for an agent, a small menu beside "+" offers them; "+" alone still starts the default. The session header shows what that session runs with. Agents whose host lists no choice look as before. Needs a Tether v2 host with per-session runtimes.
-
 - **Agent Chat: start, restart and stop from the roster.** The "…" menu on an agent and on each of its sessions has Start, Restart and Stop, whichever apply. On an agent with several sessions they act on all of them, and the menu says how many. An agent's menu also has New session.
 
 - **Manifold Connect** adds typed write operations (`Operation`, `EnableOperations`, `Execute`): opt-in, source-scoped, revision-checked, idempotency-keyed writes with typed conflict, denial and unknown-outcome errors, no blind retry, scoped cache invalidation, catalog diffing and generated client methods. Existing `Action` / `Mutation` are unchanged. See `connect/WRITES.md`.
+
+## [0.9.0] - 2026-12-19
+
+- The Diagram editor and its SVG and PNG exports now use the shared Surface diagram renderer. Read-only views in other apps can display the same saved body with Surface's `DiagramView`.
+- Select Surface v0.38.0 or later, align all six npm packages and the registry with the selected SDK, then install the `diagram` item and rebuild. Existing saved diagrams keep their coordinates. Connect has its own version.
+
+- **Agent Chat: choose the provider, model and effort for a new session.** When the host lists `runtimes` for an agent, a small menu beside "+" offers them; "+" alone still starts the default. The session header shows what that session runs with. Agents whose host lists no choice look as before. Needs a Tether v2 host with per-session runtimes.
 
 ## [0.8.0] - 2026-12-19
 

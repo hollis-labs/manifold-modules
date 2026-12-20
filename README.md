@@ -14,7 +14,7 @@ using this collection requires no running Registry service.
 
 ## Use from an app
 
-Collection v0.8.0 requires at least Surface v0.37.1. Pin the collection and Surface in the
+Collection v0.9.0 requires at least Surface v0.38.0. Pin the collection and Surface in the
 app's `go.mod`, match all six Surface npm packages to that SDK and install registry
 items from the same Surface tag. For example, importing
 `github.com/hollis-labs/manifold-modules/modules/notes` registers Notes. When upgrading Notes, sync the registry's `item` component for link rows and rebuild the page. Unselected
@@ -40,11 +40,15 @@ those backends in a developer sample app. They are optional composition, not a
 core dependency. Module extraction preserves existing behavior and provider
 defaults; it does not change runtime/schema protocols.
 
+### Display a diagram in another view
+
+For a read-only diagram, install the Surface [`diagram` registry item](https://github.com/hollis-labs/surface/blob/v0.38.0/registry/README.md#embedding-a-diagram) and pass the saved v1 body to `DiagramView`. The host supplies the body. This path works independently of the module and its storage.
+
 ### Reuse the Diagram editor
 
 Select `diagram` from the collection. Its Go import is
 `github.com/hollis-labs/manifold-modules/modules/diagram` and its web view
-is `diagram/main`. Install the components listed in the catalog, sync
+is `diagram/main`. Install the components listed in the catalog, including `diagram`, sync
 `sidebar` from the matching registry and rebuild the app. The editor can
 compare revisions and export SVG or PNG.
 
