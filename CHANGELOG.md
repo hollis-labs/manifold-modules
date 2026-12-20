@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Topics: what you and each agent are working through.** A new `topics` module, and a Topics button beside Activity in Agent Chat. Each topic has a list of items to check off, with the one in focus first and the rest in priority order; the agent sets the order and you can drag to change it. Settle & archive takes a topic off the list without checking anything off. A topic belongs to an agent and one chat manages it at a time, until it is released, settled, moved by you, or its chat is archived or deleted. With each topic the agent keeps the story so far, where you left off, how you work on it and what it relates to, so its next chat can pick it up. Select the `topics` module to get it; agents need this app's tools (`topic_*`) granted by their host. Chat now publishes `chat.session.archived`.
+
 - **Agent Chat: no "Primary" under agent names.** Agents on the app's own connection show just their name, with their sessions underneath. Agents on other connections still name theirs.
 
 - **Agent Chat: asks for the model when you start a session.** When the host offers a choice for an agent, clicking an agent with no sessions, "+" and New session in its "…" menu all open one dialog for provider, model and effort, with the defaults selected. It replaces the small menu beside "+". Agents with no choice start at once, as before.

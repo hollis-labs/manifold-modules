@@ -137,6 +137,7 @@ import {
   wire,
 } from "./sources"
 import { TetherControls } from "./tether"
+import { TopicsChip, TopicsOverlay, useTopics } from "./topics"
 import { useAgents } from "./use-agents"
 
 /** Narrower than this (CSS pixels of the window), the roster opens as an OverlayPanel drawer (G7/G17). */
@@ -1178,6 +1179,9 @@ function SessionPane({
 }) {
   const [searching, setSearching] = useState(false)
   const [activityOpen, setActivityOpen] = useState(false)
+  const [topicsOpen, setTopicsOpen] = useState(false)
+  // Topics are kept by agent name, which only the app's own service vouches for.
+  const topics = useTopics(seat.agentID, seat.source.primary === true && hasLifecycle(seat.source))
   const [contextChips, setContextChips] = useState<ContextChip[]>([])
   const [focus, setFocus] = useState("")
   const [renaming, setRenaming] = useState(false)
@@ -1412,6 +1416,16 @@ function SessionPane({
         <OverlayRegion className="relative flex min-h-0 flex-1 flex-col">
           {store && <Thread store={store} session={ref(seat.source, session.id)} seatName={seat.name} focus={focus} />}
           {store && <ActivityOverlay store={store} open={activityOpen} onOpenChange={setActivityOpen} />}
+          {topics && (
+            <TopicsOverlay
+              state={topics}
+              seat={seat.agentID}
+              seatName={seat.name}
+              session={session.id}
+              open={topicsOpen}
+              onOpenChange={setTopicsOpen}
+            />
+          )}
         </OverlayRegion>
         <ConversationLane>
           {store && (
@@ -1420,6 +1434,11 @@ function SessionPane({
               open={activityOpen}
               onOpenChange={setActivityOpen}
               onStop={store.stop}
+              topics={
+                topics && (
+                  <TopicsChip state={topics} session={session.id} open={topicsOpen} onOpenChange={setTopicsOpen} />
+                )
+              }
               contextChips={contextChips}
               onRemoveContext={removeContext}
               onDragOver={handleCiteDragOver}
