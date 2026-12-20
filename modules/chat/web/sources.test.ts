@@ -2,7 +2,17 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { ModuleAPI } from "@hollis-labs/surface-page/sdk"
 import { answerApprovals, approvalKey, createSeatApprovalRequests, pendingApprovals } from "./request-model.ts"
-import { agentsAt, fromSource, hasLifecycle, local, ref, resolveSession, scopedAPI, wire } from "./sources.ts"
+import {
+  agentsAt,
+  fromSource,
+  hasLifecycle,
+  local,
+  ref,
+  resolveSession,
+  scopedAPI,
+  sourceTitle,
+  wire,
+} from "./sources.ts"
 
 const a = { id: "a", name: "First", primary: true }
 const b = { id: "b", name: "Second" }
@@ -157,4 +167,9 @@ test("approvals from an opt-in connection only include selected agents and never
     (await pending()).map((a) => a.session),
     ["b:one"],
   )
+})
+
+test("only agents on another connection carry its name", () => {
+  assert.equal(sourceTitle({ name: "Builder", source: { id: "a", name: "Primary", primary: true } }), "Builder")
+  assert.equal(sourceTitle({ name: "Builder", source: { id: "b", name: "Office" } }), "Builder · Office")
 })

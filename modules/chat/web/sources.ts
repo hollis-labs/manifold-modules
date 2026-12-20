@@ -234,6 +234,9 @@ export interface SourceState extends Source {
   status: SourceStatus
 }
 
+/** The connection's name, where it tells agents apart. The app's own connection needs none. */
+export const connectionName = (source: Source) => (source.primary ? undefined : source.name)
+
 export function sourceTitle(agent: { name: string; source: Source }) {
-  return `${agent.name} · ${agent.source.name}`
+  return [agent.name, connectionName(agent.source)].filter(Boolean).join(" · ")
 }

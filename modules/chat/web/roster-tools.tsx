@@ -25,7 +25,7 @@ import { SectionLabel } from "@/components/ui/section-label"
 import { LocalSetup } from "./local-setup"
 import { Machines, type useMachines } from "./machines"
 import { inRoster, type Membership, type PersonalGroup } from "./roster"
-import { route, type Seat, type SourceState, sourceTitle } from "./sources"
+import { connectionName, route, type Seat, type SourceState, sourceTitle } from "./sources"
 
 interface Props {
   machines: ReturnType<typeof useMachines>
@@ -367,7 +367,7 @@ function RosterList({ available, membership, sources, aliases, changeMembership 
     .map((a) => ({
       key: a.seat,
       name: a.name,
-      detail: a.address ?? a.source.name,
+      detail: a.address ?? connectionName(a.source) ?? "",
       added: inRoster(a, membership),
     }))
   for (const key of Object.keys(membership)) {
@@ -402,13 +402,13 @@ function RosterList({ available, membership, sources, aliases, changeMembership 
             <div key={r.key} className="flex items-center gap-2">
               <div className="min-w-0 flex-1">
                 <div className="truncate">{r.name}</div>
-                <div className="truncate type-chrome text-muted-foreground">{r.detail}</div>
+                {r.detail && <div className="truncate type-chrome text-muted-foreground">{r.detail}</div>}
               </div>
               <Button
                 size="xs"
                 variant={r.added ? "outline" : "default"}
                 disabled={!!busy}
-                aria-label={`${label} — ${r.name} · ${r.detail}`}
+                aria-label={`${label} — ${[r.name, r.detail].filter(Boolean).join(" · ")}`}
                 onClick={() => void change(r.key, !r.added)}
               >
                 {busy === r.key ? "Saving…" : label}
@@ -497,7 +497,7 @@ function BrowsePanel({
                   source.status === "online" ? rows.length : source.status === "offline" ? "Unavailable" : "Connecting"
                 }
               >
-                {source.name}
+                {connectionName(source) ?? "Agents"}
               </SectionLabel>
               {rows.map((a) => (
                 <div key={a.seat} className="flex items-center gap-2">
