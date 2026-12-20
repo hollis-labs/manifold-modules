@@ -122,6 +122,7 @@ import { RosterTools } from "./roster-tools"
 import { type Choice, offersChoice, runsWith } from "./runtime-choice"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
 import {
+  connectionName,
   hasLifecycle,
   isExo,
   localAgents,
@@ -1058,10 +1059,10 @@ function SeatRow({
             exceptionState ? (
               <>
                 <span className={stateTextTone[exceptionState]}>{exceptionLabel}</span>
-                {exceptionReason && ` · ${exceptionReason}`} · {seat.source.name}
+                {[exceptionReason, connectionName(seat.source)].filter(Boolean).map((part) => ` · ${part}`)}
               </>
             ) : (
-              (seat.address ?? seat.source.name)
+              (seat.address ?? connectionName(seat.source))
             )
           }
           actions={

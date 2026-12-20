@@ -24,7 +24,7 @@ import { KeyValueStrip } from "@/components/ui/key-value-strip"
 import { SectionLabel } from "@/components/ui/section-label"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { type Lifecycle, lifecycleTargets } from "./lifecycle"
-import { type AgentOrigin, hasLifecycle, type Session } from "./sources"
+import { type AgentOrigin, connectionName, hasLifecycle, type Session } from "./sources"
 
 export interface SessionInfo {
   id: string
@@ -117,7 +117,7 @@ export function SeatMenu({
             variant="chrome-icon"
             size="icon-xs"
             title={`Actions for ${seat.name}`}
-            label={`Actions for ${seat.name} · ${seat.address ?? seat.source.name}`}
+            label={`Actions for ${[seat.name, seat.address ?? connectionName(seat.source)].filter(Boolean).join(" · ")}`}
             icon={<Icon name="ellipsis" size={12} />}
           />
         }
@@ -200,7 +200,7 @@ export function SeatDetails({
     await onChanged()
   }
   const rows: [string, string | undefined][] = [
-    ["Connection", seat.source.name],
+    ["Connection", connectionName(seat.source)],
     ["Defined as", seat.defined_name ? `${seat.defined_name} (${seat.agentID})` : seat.agentID],
     ["Shape", seat.shape === "continuity" ? "continuity (one long-running session)" : "concurrent (several sessions)"],
     ["Runtime", [seat.adapter, seat.model, seat.effort].filter(Boolean).join(" · ")],
