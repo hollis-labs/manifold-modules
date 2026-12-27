@@ -54,9 +54,10 @@ function refusalOf(result: QueueSendResult): QueueRefusal | null {
  */
 export function createSessionQueue(
   store: {
-    send(text: string, quick?: boolean): Promise<QueueSendResult>
+    /** `id` is the queued message's, so what the page keeps with it can go with it. */
+    send(text: string, quick?: boolean, id?: string): Promise<QueueSendResult>
     /** Send into the running run without stopping it ("send now"), where the host can. */
-    sendNow?(text: string): Promise<QueueSendResult>
+    sendNow?(text: string, id?: string): Promise<QueueSendResult>
     onRunEnd(fn: (run: string) => void): () => void
     /** Another window (maybe another tab) holds the input: let it send first. */
     inputElsewhere?(): boolean
@@ -121,12 +122,12 @@ export function createSessionQueue(
   /** Send one message; out of the queue when the host took it, else the reason it is held. */
   const sendOne = async (
     item: QueuedMessage,
-    send: (text: string, quick?: boolean) => Promise<QueueSendResult>,
+    send: (text: string, quick?: boolean, id?: string) => Promise<QueueSendResult>,
     /** Before the queue is kept without it (a run end's claim goes first). */
     took?: () => void,
   ) => {
     inFlight = item.id
-    const result = await send(item.text, item.quick).finally(() => {
+    const result = await send(item.text, item.quick, item.id).finally(() => {
       inFlight = undefined
     })
     const ok = typeof result === "boolean" ? result : result.ok
@@ -154,7 +155,7 @@ export function createSessionQueue(
         if (disposed) return false
         reconcile()
         const item = items.find((i) => i.id === id)
-        return item && !item.quick ? sendOne(item, now) : false
+        return item && !item.quick ? sendOne(item, (text, _quick, id) => now(text, id)) : false
       })
     } finally {
       sending = false

@@ -239,6 +239,31 @@ const sessionRuntimes = createSessionRuntimeRegistry<SessionRuntime>(
 )
 const runtimeKey = (at: QueuedSession) => `${at.base}:${at.session}`
 
+/**
+ * What each queued message keeps as plain text (the composer's keys in its text), by its queue
+ * id, in this page: it goes with the message when it is sent, and back to the composer on Edit.
+ */
+const queuedPlain = new Map<string, string[]>()
+
+/** Send a queued message; the turn it makes takes what it keeps as text, a refused send takes nothing. */
+async function sendKeeping<T extends { ok: boolean }>(
+  id: string | undefined,
+  text: string,
+  send: () => Promise<T>,
+): Promise<T> {
+  const keys = id ? queuedPlain.get(id) : undefined
+  const held = keys?.length ? rememberPlainReferences(text, keys) : undefined
+  try {
+    const result = await send()
+    if (!result.ok) held?.withdraw()
+    else if (id) queuedPlain.delete(id)
+    return result
+  } catch (err) {
+    held?.withdraw()
+    throw err
+  }
+}
+
 /** Hold the session's runtime (its conversation and its queue), opening it if it is not open. */
 function acquireRuntime(at: QueuedSession): SessionRuntime {
   const key = runtimeKey(at)
@@ -246,8 +271,9 @@ function acquireRuntime(at: QueuedSession): SessionRuntime {
     const store = createConversationStore({ base: at.base, agent: at.session, historyRuns: at.historyRuns })
     const queue = createSessionQueue(
       {
-        send: (text, quick) => store.trySend(text, { queued: true, ...(quick ? { quick: true } : {}) }),
-        sendNow: (text) => store.trySend(text, { queued: true, now: true }),
+        send: (text, quick, id) =>
+          sendKeeping(id, text, () => store.trySend(text, { queued: true, ...(quick ? { quick: true } : {}) })),
+        sendNow: (text, id) => sendKeeping(id, text, () => store.trySend(text, { queued: true, now: true })),
         onRunEnd: store.onRunEnd,
         inputElsewhere: () => {
           const holder = store.get().holder
@@ -1918,10 +1944,11 @@ function Composer({
     e.preventDefault()
     const text = appendContextRefs(shared.get().trim(), contextChips)
     if (!text || needsFull) return
-    rememberPlainReferences(text, refChips.plain)
+    const plain = refChips.plainKeys(text)
     setDraft("")
     onClearContext?.()
-    sessionQueue.enqueue(text, quick)
+    const id = sessionQueue.enqueue(text, quick)
+    if (plain.length) queuedPlain.set(id, plain)
     // Read the store, not this render: a send accepted a moment ago already made the agent busy.
     if (!store.get().run) void sessionQueue.flush()
   }
@@ -1930,10 +1957,12 @@ function Composer({
   const sendNow = () => {
     const text = appendContextRefs(shared.get().trim(), contextChips)
     if (!text) return
-    rememberPlainReferences(text, refChips.plain)
+    const plain = refChips.plainKeys(text)
     setDraft("")
     onClearContext?.()
-    void sessionQueue.sendNow(sessionQueue.enqueue(text))
+    const id = sessionQueue.enqueue(text)
+    if (plain.length) queuedPlain.set(id, plain)
+    void sessionQueue.sendNow(id)
   }
   const offerNow = busy && steer && !quickModel
 
@@ -1945,6 +1974,10 @@ function Composer({
     if (quickModel && original) setQuickChoice(original.quick === true)
     const current = shared.get()
     const next = current.trim() ? `${text}\n\n${current}` : text
+    // What it kept as text comes back with it: its references are first in the draft, as they were.
+    const plain = queuedPlain.get(id)
+    queuedPlain.delete(id)
+    if (plain) refChips.keepAsText(next, plain)
     setDraft(next)
     // After the chip (and a menu opened on it) has gone, so nothing hands the focus back elsewhere.
     requestAnimationFrame(() => {
@@ -1957,6 +1990,7 @@ function Composer({
   /** Out of the queue; the keyboard's place moves to the next queued item, or to the message. */
   const removeChip = (id: string, index: number) => {
     sessionQueue.remove(id)
+    queuedPlain.delete(id)
     requestAnimationFrame(() => {
       const left = chips.current?.querySelectorAll<HTMLElement>('[data-slot="queued-message"] button')
       const next = left?.[Math.min(index, left.length - 1)]
