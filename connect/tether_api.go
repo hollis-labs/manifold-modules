@@ -33,6 +33,28 @@ var (
 
 const tetherMaxContext = 16
 
+// TetherConsumerHeader names the app calling a Tether host. Hosts with a consumer guard keep each
+// consumer to its own sessions on the launch, presence and owner routes, and stamp the opens it
+// makes with it.
+const TetherConsumerHeader = "X-Tether-Consumer"
+
+// WithTetherConsumer is h with this app's consumer identity on every request: the reads of
+// TetherSessions, TetherSeats, TetherSession and TetherEvents and the writes of
+// EnableTetherWrites. An empty consumer sends none. It never asks for every consumer.
+func (h HTTP) WithTetherConsumer(consumer string) HTTP {
+	header := h.Header.Clone()
+	if header == nil {
+		header = http.Header{}
+	}
+	header.Del(TetherConsumerHeader)
+	header.Del("X-Tether-Any-Consumer")
+	if consumer = strings.TrimSpace(consumer); consumer != "" {
+		header.Set(TetherConsumerHeader, consumer)
+	}
+	h.Header = header
+	return h
+}
+
 // presenceGet reads one presence document.
 func presenceGet(ctx context.Context, h HTTP, path string, out any) error {
 	return h.DoJSON(ctx, http.MethodGet, "/presence/v1"+path, nil, out)

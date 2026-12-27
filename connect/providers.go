@@ -32,6 +32,9 @@ func (e *HTTPError) Unwrap() error {
 type HTTP struct {
 	Base   string
 	Client *http.Client
+	// Header is sent on every request (for example the consumer identity a Tether host reads;
+	// see WithTetherConsumer). Content-Type and Accept are the request's own.
+	Header http.Header
 }
 
 const maxResponseBytes = 8 << 20
@@ -70,6 +73,9 @@ func (h HTTP) exchange(ctx context.Context, method, path, accept string, in any)
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, &buf)
 	if err != nil {
 		return nil, err
+	}
+	for k, vs := range h.Header {
+		req.Header[http.CanonicalHeaderKey(k)] = append([]string(nil), vs...)
 	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
