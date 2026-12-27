@@ -24,7 +24,7 @@ import { MessageNotice } from "@/components/ui/message"
 import { SectionLabel } from "@/components/ui/section-label"
 import { LocalSetup } from "./local-setup"
 import { Machines, type useMachines } from "./machines"
-import { connectable } from "./machines-model"
+import { unconnected } from "./machines-model"
 import { inRoster, type Membership, type PersonalGroup } from "./roster"
 import { connectionName, route, type Seat, type SourceState, sourceTitle } from "./sources"
 
@@ -189,12 +189,10 @@ function ConnectionsPanel({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [linking, setLinking] = useState("")
-  // Machines connected here whose paired-list entry has not caught up yet; hidden from Connect.
-  const [pending, setPending] = useState<string[]>([])
   const [stale, setStale] = useState(false)
   const [focusKey, setFocusKey] = useState("")
   const list = useRef<HTMLDivElement>(null)
-  const paired = canManage ? connectable(machines.hosts, pending) : []
+  const paired = canManage ? unconnected(machines.hosts) : []
   // Read the paired list once each time the dialog opens.
   useEffect(() => {
     if (canManage) void machines.refresh().then((ok) => setStale(!ok))
@@ -205,11 +203,10 @@ function ConnectionsPanel({
     const target = list.current.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)
     ;(target ?? list.current).focus()
     setFocusKey("")
-  }, [focusKey, sources, machines.hosts, pending])
+  }, [focusKey, sources, machines.hosts])
   const refreshPaired = async () => {
     const ok = await machines.refresh()
     setStale(!ok)
-    if (ok) setPending([])
     return ok
   }
   const connectMachine = async (machine: string) => {
@@ -223,7 +220,7 @@ function ConnectionsPanel({
       setLinking("")
       return
     }
-    setPending((p) => [...p, machine])
+    machines.mark(machine, id)
     try {
       await reload()
     } catch {
@@ -241,7 +238,6 @@ function ConnectionsPanel({
         await api.del(route(remove))
         if (remove.id === sourceID) onSource("")
         setConfirm("")
-        setPending((p) => p.filter((n) => n !== remove.name))
       } else {
         await api.post("sources", { name, url, token, kind: kind === "exo" && queue ? "exo-queue" : kind })
         setQueue(false)
@@ -249,10 +245,13 @@ function ConnectionsPanel({
         setName("")
         setURL("")
       }
+      // A paired machine is identified by its connection id, not by the connection's label.
+      const machine = remove && machines.hosts.find((m) => m.source === remove.id)
+      if (machine) machines.mark(machine.name, "")
       await reload()
-      if (remove && machines.hosts.some((m) => m.name === remove.name)) {
+      if (machine) {
         await refreshPaired()
-        setFocusKey(`machine:${remove.name}`)
+        setFocusKey(`machine:${machine.name}`)
       }
       if (!remove) browse()
     } catch (err) {

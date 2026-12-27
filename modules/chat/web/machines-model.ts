@@ -39,9 +39,32 @@ export function unconnected<T extends PairedMachine>(hosts: readonly T[]): T[] {
 }
 
 /**
- * Paired machines to offer Connect for: not connected, and not just connected in this dialog while the
- * paired list catches up (`pending` names), so a machine never shows as both online and not connected.
+ * The paired list as the page knows it: the newest server read, plus connects and disconnects made here
+ * that a later read has not confirmed yet. Reads are numbered in the order they were issued; a read only
+ * applies if it is newer than the last one applied, and it settles every local change made before it was
+ * issued. Local changes outlive any dialog, so a machine never shows as both online and not connected.
  */
-export function connectable<T extends PairedMachine>(hosts: readonly T[], pending: readonly string[]): T[] {
-  return unconnected(hosts).filter((h) => !pending.includes(h.name))
+export interface PairedState {
+  hosts: PairedMachine[]
+  applied: number
+  local: Record<string, { source: string; after: number }>
+}
+
+export const emptyPaired: PairedState = { hosts: [], applied: 0, local: {} }
+
+/** Apply a server read issued as number `seq`; stale reads are ignored. */
+export function applyRead(state: PairedState, seq: number, hosts: PairedMachine[]): PairedState {
+  if (seq <= state.applied) return state
+  const local = Object.fromEntries(Object.entries(state.local).filter(([, v]) => v.after >= seq))
+  return { hosts, applied: seq, local }
+}
+
+/** Record a connect (`source` set) or disconnect (`source` empty) made here, before read `issued + 1`. */
+export function markSource(state: PairedState, name: string, source: string, issued: number): PairedState {
+  return { ...state, local: { ...state.local, [name]: { source, after: issued } } }
+}
+
+/** The paired machines with local changes applied. */
+export function pairedView(state: PairedState): PairedMachine[] {
+  return state.hosts.map((h) => (h.name in state.local ? { ...h, source: state.local[h.name].source } : h))
 }

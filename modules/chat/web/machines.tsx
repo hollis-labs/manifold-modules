@@ -1,5 +1,5 @@
 import { Icon, type ModuleAPI } from "@hollis-labs/surface-page/sdk"
-import { type ReactNode, useEffect, useId, useState } from "react"
+import { type ReactNode, useEffect, useId, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input"
 import { MessageNotice } from "@/components/ui/message"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { providerNote, switchNote } from "./machines-model"
+import { applyRead, emptyPaired, markSource, pairedView, providerNote, switchNote } from "./machines-model"
 
 export interface Machine {
   name: string
@@ -28,32 +28,32 @@ interface Catalog {
 }
 
 export function useMachines(api: ModuleAPI, enabled: boolean) {
-  const [hosts, setHosts] = useState<Machine[]>([])
+  const [paired, setPaired] = useState(emptyPaired)
+  const issued = useRef(0)
   const [open, show] = useState<"deploy" | { source?: string; workspace?: string } | null>(null)
-  useEffect(() => {
-    if (!enabled) return
-    const ctrl = new AbortController()
-    void api
-      .get<Machine[]>("machines", { signal: ctrl.signal })
-      .then((v) => {
-        if (!ctrl.signal.aborted && Array.isArray(v)) setHosts(v)
-      })
-      .catch(() => {})
-    return () => ctrl.abort()
-  }, [api, enabled, open])
-  /** Read the paired machines again. Resolves false when the list could not be read; the last list stays. */
-  const refresh = async (): Promise<boolean> => {
-    if (!enabled) return true
+  /** Read the paired machines. Resolves false when the list could not be read; the last list stays. */
+  const read = async (signal?: AbortSignal): Promise<boolean> => {
+    const seq = ++issued.current
     try {
-      const v = await api.get<Machine[]>("machines")
+      const v = await api.get<Machine[]>("machines", signal ? { signal } : undefined)
       if (!Array.isArray(v)) return false
-      setHosts(v)
+      if (!signal?.aborted) setPaired((st) => applyRead(st, seq, v))
       return true
     } catch {
       return false
     }
   }
-  return { hosts: enabled ? hosts : [], open, show, refresh }
+  // Read again when the app, access or Deploy dialog changes.
+  useEffect(() => {
+    if (!enabled) return
+    const ctrl = new AbortController()
+    void read(ctrl.signal)
+    return () => ctrl.abort()
+  }, [api, enabled, open])
+  const refresh = () => (enabled ? read() : Promise.resolve(true))
+  /** A machine was connected (`source` is its connection) or disconnected (`source` empty) here. */
+  const mark = (name: string, source: string) => setPaired((st) => markSource(st, name, source, issued.current))
+  return { hosts: enabled ? pairedView(paired) : [], open, show, refresh, mark }
 }
 
 interface Shared {
