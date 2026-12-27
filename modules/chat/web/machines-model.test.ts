@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { providerNote, switchNote } from "./machines-model.ts"
+import { providerNote, switchNote, unconnected } from "./machines-model.ts"
 
 test("each provider's profile says whose account it uses", () => {
   assert.match(providerNote({ id: "codex" }), /signed-in Codex account/)
@@ -17,4 +17,17 @@ test("local is text only, and a profile of an unknown provider is not called Cod
   assert.doesNotMatch(providerNote({ id: "gemini" }), /Codex|Claude|Agy/)
   assert.doesNotMatch(providerNote(undefined), /Codex/)
   assert.equal(switchNote({ id: "claude" }), providerNote({ id: "claude" }))
+})
+
+test("only paired machines without a connection are offered to connect", () => {
+  const hosts = [
+    { name: "worker-2", source: "src_1" },
+    { name: "util-3", source: "" },
+    { name: "build-1", source: "" },
+  ]
+  assert.deepEqual(
+    unconnected(hosts).map((h) => h.name),
+    ["util-3", "build-1"],
+  )
+  assert.deepEqual(unconnected([]), [])
 })

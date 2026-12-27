@@ -26,3 +26,14 @@ export function switchNote(profile: ProfileInfo | undefined): string {
     ? "Local models receive text only and have no tools."
     : providerNote(profile)
 }
+
+/** A paired machine as the server lists it; `source` is its connection id once connected. */
+export interface PairedMachine {
+  name: string
+  source: string
+}
+
+/** Paired machines not yet connected, in the order the pairing file lists them. */
+export function unconnected<T extends PairedMachine>(hosts: readonly T[]): T[] {
+  return hosts.filter((h) => !h.source)
+}

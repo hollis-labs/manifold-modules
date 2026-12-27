@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { providerNote, switchNote } from "./machines-model"
 
-interface Machine {
+export interface Machine {
   name: string
   source: string
 }
@@ -30,6 +30,7 @@ interface Catalog {
 export function useMachines(api: ModuleAPI, enabled: boolean) {
   const [hosts, setHosts] = useState<Machine[]>([])
   const [open, show] = useState<"deploy" | { source?: string; workspace?: string } | null>(null)
+  const [tick, setTick] = useState(0)
   useEffect(() => {
     if (!enabled) return
     const ctrl = new AbortController()
@@ -40,8 +41,10 @@ export function useMachines(api: ModuleAPI, enabled: boolean) {
       })
       .catch(() => {})
     return () => ctrl.abort()
-  }, [api, enabled, open])
-  return { hosts: enabled ? hosts : [], open, show }
+  }, [api, enabled, open, tick])
+  /** Read the paired machines again, for example after one is connected outside Deploy agent. */
+  const refresh = () => setTick((n) => n + 1)
+  return { hosts: enabled ? hosts : [], open, show, refresh }
 }
 
 interface Shared {

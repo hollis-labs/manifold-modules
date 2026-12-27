@@ -24,6 +24,7 @@ import { MessageNotice } from "@/components/ui/message"
 import { SectionLabel } from "@/components/ui/section-label"
 import { LocalSetup } from "./local-setup"
 import { Machines, type useMachines } from "./machines"
+import { unconnected } from "./machines-model"
 import { inRoster, type Membership, type PersonalGroup } from "./roster"
 import { connectionName, route, type Seat, type SourceState, sourceTitle } from "./sources"
 
@@ -174,6 +175,7 @@ function ConnectionsPanel({
   onSource,
   canManage,
   reload,
+  machines,
   close,
   browse,
 }: Props & { close: () => void; browse: () => void }) {
@@ -186,6 +188,21 @@ function ConnectionsPanel({
   const [confirm, setConfirm] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const [linking, setLinking] = useState("")
+  const paired = canManage ? unconnected(machines.hosts) : []
+  const connectMachine = async (machine: string) => {
+    setLinking(machine)
+    setError("")
+    try {
+      await api.post(`machines/${encodeURIComponent(machine)}/connect`, {})
+      await reload()
+      machines.refresh()
+    } catch {
+      setError(`Could not connect ${machine}. Check its pairing and try again.`)
+    } finally {
+      setLinking("")
+    }
+  }
   const change = async (remove?: SourceState) => {
     setBusy(true)
     setError("")
@@ -235,6 +252,24 @@ function ConnectionsPanel({
             )}
           </div>
         ))}
+        {paired.length > 0 && (
+          <>
+            <SectionLabel>Paired machines</SectionLabel>
+            {paired.map((m) => (
+              <div className="flex items-center gap-2" key={m.name}>
+                <span className="min-w-0 flex-1 truncate">{m.name} · not connected</span>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={busy || !!linking}
+                  onClick={() => void connectMachine(m.name)}
+                >
+                  {linking === m.name ? "Connecting…" : "Connect"}
+                </Button>
+              </div>
+            ))}
+          </>
+        )}
         {canManage && (
           <>
             <SectionLabel>Add a private connection</SectionLabel>
