@@ -41,7 +41,9 @@ import {
   type ModuleAPI,
   type ModuleWeb,
   ObjectActionsMenu,
+  rememberPlainReferences,
   setSetting,
+  useComposerChips,
   useCurrentSmallPiece,
   useSetting,
   type ViewProps,
@@ -53,6 +55,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -1907,11 +1910,15 @@ function Composer({
   const refusal = useSyncExternalStore(sessionQueue.subscribe, sessionQueue.refusal)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const chips = useRef<HTMLUListElement>(null)
+  // Known references in the draft show as chips behind the text; the text itself is never changed.
+  const refChips = useComposerChips(draft)
+  const refsLive = useId()
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const text = appendContextRefs(shared.get().trim(), contextChips)
     if (!text || needsFull) return
+    rememberPlainReferences(text, refChips.plain)
     setDraft("")
     onClearContext?.()
     sessionQueue.enqueue(text, quick)
@@ -1923,6 +1930,7 @@ function Composer({
   const sendNow = () => {
     const text = appendContextRefs(shared.get().trim(), contextChips)
     if (!text) return
+    rememberPlainReferences(text, refChips.plain)
     setDraft("")
     onClearContext?.()
     void sessionQueue.sendNow(sessionQueue.enqueue(text))
@@ -2116,7 +2124,14 @@ function Composer({
                   : `${seatName} is working. Enter queues your message.`
             }
             onChange={(e) => setDraft(e.target.value)}
+            marks={refChips.marks}
+            aria-describedby={refsLive}
+            onPaste={refChips.onPaste}
+            onSelect={refChips.onSelect}
             onKeyDown={(e) => {
+              // Backspace just after a chip, or Escape just after a paste, keeps it as text.
+              refChips.onKeyDown(e)
+              if (e.defaultPrevented) return
               if (offerNow && e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 sendNow()
@@ -2143,6 +2158,9 @@ function Composer({
             />
           </PromptInputFooter>
         </PromptInput>
+        <p id={refsLive} role="status" aria-live="polite" className="sr-only">
+          {refChips.announcement}
+        </p>
       </div>
     </div>
   )

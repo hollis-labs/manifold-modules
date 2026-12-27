@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Agent Chat: references you paste or type become chips.** A task id, a path, an artifact, pull request, image or web address in the message you are writing shows as a chip behind your text, and stays a chip in your sent message. Backspace just after a chip, or Escape just after pasting it, keeps it as plain text. The text sent to the agent is unchanged. Needs a Surface page SDK with `useComposerChips` and the `prompt-input` registry item with `marks`.
+
 - **Topics: what you and each agent are working through.** A new `topics` module, and a Topics button beside Activity in Agent Chat. Each topic has a list of items to check off, with the one in focus first and the rest in priority order; the agent sets the order and you can drag to change it. Settle & archive takes a topic off the list without checking anything off. A topic belongs to an agent and one chat manages it at a time, until it is released, settled, moved by you, or its chat is archived or deleted. With each topic the agent keeps the story so far, where you left off, how you work on it and what it relates to, so its next chat can pick it up. Select the `topics` module to get it; agents need this app's tools (`topic_*`) granted by their host. Chat now publishes `chat.session.archived`.
 
 - **Agent Chat: no "Primary" under agent names.** Agents on the app's own connection show just their name, with their sessions underneath. Agents on other connections still name theirs.
