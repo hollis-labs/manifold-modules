@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Cite: Torque and Tesseract references resolve over HTTP.** The tether module has four new owner settings (Integrations): `torque_url`, `tesseract_url` and an optional token file for each. With a URL set, Torque tasks, epics, projects, sprints and plans, and Tesseract items and keys, are read from that service's HTTP API through Connect, so their chips, cards and records work without a Tether gateway. The gateway still answers agents, messages and Caster, and stands in for a service whose URL is empty. Previews and records are unchanged. Each kind is ready when its own service is reachable one way or the other.
+- **Connect: record reads.** `connect.TorqueRecords` (`Task`, `TaskComments`, `Epic`, `Project`, `Sprint`, `Plan`) and `connect.TesseractRecords` (`ItemHistory`, `Item`, `KeyHistory`, `WorkspaceCurrent`) read one record by id as the provider answers it. A refusal is a `*connect.RecordError` with the provider's code, matching `connect.ErrNotFound`, `ErrDenied` or `ErrUnavailable`.
+
 ## [0.10.0] - 2026-12-27
 
 - **Cite: more references are recognised, and a corpus keeps it that way.** A shared detection corpus (`internal/citecorpus`, fabricated values, byte-identical to Surface's) runs through the module kinds and server parsers. The misses it found are fixed, and inline code that is wholly one id becomes that reference.

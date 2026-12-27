@@ -70,12 +70,15 @@ func torqueRe(prefix string) *regexp.Regexp {
 }
 
 func (m *mod) refs() []module.RefKind {
-	ready := func(_ context.Context, h module.Host) bool {
-		if m.link != nil {
-			return true
+	// A kind is ready when its service is read over HTTP or the gateway is set.
+	ready := func(kind string) func(context.Context, module.Host) bool {
+		return func(_ context.Context, h module.Host) bool {
+			if m.link != nil {
+				return true
+			}
+			c := h.Config()
+			return gatewaySet(c) || recordURLSet(c, kind)
 		}
-		c := h.Config()
-		return strings.TrimSpace(c.String("tether_command")) != "" || strings.TrimSpace(c.String("tether_url")) != ""
 	}
 	kind := func(id, label string, re *regexp.Regexp, one func(ctx context.Context, c tetherlink.Caller, id string, full bool) (module.RefEntity, error)) module.RefKind {
 		return module.RefKind{Parse: func(ref, hint string) (string, bool) {
@@ -115,7 +118,7 @@ func (m *mod) refs() []module.RefKind {
 				}
 			}
 			return ref, re.MatchString(ref)
-		}, Kind: id, Label: label, ID: re, Ready: ready, Normalize: normalize(id),
+		}, Kind: id, Label: label, ID: re, Ready: ready(id), Normalize: normalize(id),
 			Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 				c, err := m.citeClient()
 				if err != nil {
@@ -170,17 +173,25 @@ func normalize(kind string) func(context.Context, module.Host, string) string {
 	return nil
 }
 
-// citeClient is a client that may call the read tools in citeAllowed only.
+// citeClient is a client that may call the read tools in citeAllowed only: Torque's and
+// Tesseract's over their HTTP APIs when their URLs are set, the rest through the gateway.
 func (m *mod) citeClient() (tetherlink.Caller, error) {
 	if m.link != nil {
 		return m.link, nil
 	}
 	cfg := m.h.Config()
-	c := tetherlink.New("tether", tetherlink.Config{URL: cfg.String("tether_url"), TokenFile: cfg.String("tether_token_file"), Command: cfg.String("tether_command")}, citeAllowed)
-	if c == nil {
-		return nil, errNotConfigured
+	var gateway tetherlink.Caller
+	if c := tetherlink.New("tether", tetherlink.Config{URL: cfg.String("tether_url"), TokenFile: cfg.String("tether_token_file"), Command: cfg.String("tether_command")}, citeAllowed); c != nil {
+		gateway = c
 	}
-	return c, nil
+	r := newRecords(cfg, gateway)
+	if r.torque == nil && r.tesseract == nil {
+		if gateway == nil {
+			return nil, errNotConfigured
+		}
+		return gateway, nil
+	}
+	return r, nil
 }
 
 // resolveEach looks the ids up a few at a time. One that is not there is left out; when every

@@ -60,13 +60,13 @@ func (m *mod) Manifest() module.Manifest {
 	return module.Manifest{
 		ID: "tether", Title: "Tether", Version: "0.1.0",
 		About: "The owner's work systems for the agent, through the Tether gateway: Torque, Tesseract, Caster, Cerberus, the Registry and the agents themselves.",
-		Settings: []module.Setting{
+		Settings: append([]module.Setting{
 			{Key: "tether_command", Title: "Tether command", About: "A command that speaks MCP over stdio to the Tether gateway.", Type: module.SettingString, Default: ""},
 			{Key: "tether_url", Title: "Tether MCP URL", About: "Instead of a command: the gateway's MCP endpoint over HTTP.", Type: module.SettingString, Default: ""},
 			{Key: "tether_token_file", Title: "Tether token file", About: "With the URL: a file holding the bearer token.", Type: module.SettingString, Default: ""},
 			{Key: "agent_address", Title: "The agent's address", About: "The agent's own Tether address (msg://agent/...). Set, the agent gets mail tools that send and read as this address only. Empty: no mail tools.", Type: module.SettingString, Default: ""},
 			{Key: "author", Title: "Author of the agent's writes", About: "Who the agent's Tesseract writes are recorded as made by.", Type: module.SettingString, Default: "surface"},
-		},
+		}, recordSettings()...),
 		Tools: m.tools(),
 		Refs:  m.refs(),
 		Slots: []module.Slot{{
