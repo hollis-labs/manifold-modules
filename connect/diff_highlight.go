@@ -94,17 +94,11 @@ func HighlightBlocks(ctx context.Context, h HTTP, blocks []HighlightBlock) ([]Hi
 	var resp struct {
 		Schema string `json:"schema"`
 		Blocks []struct {
-			ID               string `json:"id"`
-			OK               *bool  `json:"ok"`
-			ResolvedLanguage string `json:"resolvedLanguage"`
-			LineCount        int    `json:"lineCount"`
-			Tokens           []struct {
-				LineNumber int `json:"lineNumber"`
-				Tokens     []struct {
-					Content string            `json:"content"`
-					Styles  map[string]string `json:"styles"`
-				} `json:"tokens"`
-			} `json:"tokens"`
+			ID               string          `json:"id"`
+			OK               *bool           `json:"ok"`
+			ResolvedLanguage string          `json:"resolvedLanguage"`
+			LineCount        int             `json:"lineCount"`
+			Tokens           []highlightLine `json:"tokens"`
 		} `json:"blocks"`
 	}
 	if err := h.DoJSON(ctx, http.MethodPost, "/v1/highlight", req, &resp); err != nil {
@@ -122,38 +116,67 @@ func HighlightBlocks(ctx context.Context, h HTTP, blocks []HighlightBlock) ([]Hi
 		if !*b.OK {
 			continue
 		}
-		n := b.LineCount
-		if n < 1 {
-			n = 1
-		}
-		if n > 10000 {
-			return nil, ErrSchema
-		}
-		lines := make([][]HighlightToken, n)
-		for _, l := range b.Tokens {
-			if l.LineNumber < 1 || l.LineNumber > n {
-				return nil, ErrSchema
-			}
-			var line []HighlightToken
-			for _, t := range l.Tokens {
-				if t.Content == "" {
-					continue
-				}
-				role := ShikiRole(t.Styles["--shiki-light"])
-				if k := len(line) - 1; k >= 0 && line[k].Role == role {
-					line[k].Text += t.Content
-					continue
-				}
-				line = append(line, HighlightToken{Text: t.Content, Role: role})
-			}
-			lines[l.LineNumber-1] = line
-		}
-		for k := range lines {
-			if lines[k] == nil {
-				lines[k] = []HighlightToken{}
-			}
+		lines, ok := blockLines(b.LineCount, b.Tokens, blocks[i].Text)
+		if !ok {
+			// The service said it highlighted the block but its tokens do not give back the text:
+			// that block failed, the rest stand.
+			out[i].OK = false
+			continue
 		}
 		out[i].Lines = lines
 	}
 	return out, nil
+}
+
+type highlightLine struct {
+	LineNumber int `json:"lineNumber"`
+	Tokens     []struct {
+		Content string            `json:"content"`
+		Styles  map[string]string `json:"styles"`
+	} `json:"tokens"`
+}
+
+// blockLines builds a block's token lines and checks they give back its text exactly (line ends
+// aside: the service reads CRLF as a line end, and a final newline is no line of its own). Missing
+// tokens, a line out of range or a line given twice, or text that differs: not ok.
+func blockLines(count int, tokens []highlightLine, text string) ([][]HighlightToken, bool) {
+	want := strings.Split(strings.TrimSuffix(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")
+	if count != len(want) || (len(tokens) == 0 && text != "") {
+		return nil, false
+	}
+	lines := make([][]HighlightToken, count)
+	seen := make([]bool, count)
+	for _, l := range tokens {
+		if l.LineNumber < 1 || l.LineNumber > count || seen[l.LineNumber-1] {
+			return nil, false
+		}
+		seen[l.LineNumber-1] = true
+		line := []HighlightToken{}
+		var got strings.Builder
+		for _, t := range l.Tokens {
+			if t.Content == "" {
+				continue
+			}
+			got.WriteString(t.Content)
+			role := ShikiRole(t.Styles["--shiki-light"])
+			if k := len(line) - 1; k >= 0 && line[k].Role == role {
+				line[k].Text += t.Content
+				continue
+			}
+			line = append(line, HighlightToken{Text: t.Content, Role: role})
+		}
+		if got.String() != want[l.LineNumber-1] {
+			return nil, false
+		}
+		lines[l.LineNumber-1] = line
+	}
+	for k := range lines {
+		if lines[k] == nil {
+			if want[k] != "" {
+				return nil, false
+			}
+			lines[k] = []HighlightToken{}
+		}
+	}
+	return lines, true
 }

@@ -69,7 +69,6 @@ func TestHighlightBlocksRefusesBadInputAndAnswers(t *testing.T) {
 		`{"schema":"diff.highlight.response/1","blocks":[]}`,
 		`{"schema":"diff.highlight.response/1","blocks":[{"id":"z","ok":true}]}`,
 		`{"schema":"diff.highlight.response/1","blocks":[{"id":"a"}]}`,
-		`{"schema":"diff.highlight.response/1","blocks":[{"id":"a","ok":true,"lineCount":1,"tokens":[{"lineNumber":5,"tokens":[]}]}]}`,
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, answer) }))
 		_, err := HighlightBlocks(t.Context(), HTTP{Base: srv.URL, Client: srv.Client()}, []HighlightBlock{{ID: "a", Text: "x"}})
@@ -88,5 +87,45 @@ func TestHighlightBlocksRefusesBadInputAndAnswers(t *testing.T) {
 func TestShikiRole(t *testing.T) {
 	if ShikiRole("#d73a49") != "keyword" || ShikiRole("#6A737D") != "comment" || ShikiRole("#123456") != "" {
 		t.Fatal("roles")
+	}
+}
+
+// A 200 whose tokens are missing, out of range, repeated or do not give back the text fails that
+// block only (OK false, no lines), never the batch.
+func TestHighlightBlocksMismatchedTokensFailTheBlock(t *testing.T) {
+	tok := func(line int, content string) string {
+		return fmt.Sprintf(`{"lineNumber":%d,"tokens":[{"content":%q,"styles":{"--shiki-light":"#D73A49"}}]}`, line, content)
+	}
+	good := `{"id":"g","ok":true,"lineCount":1,"tokens":[` + tok(1, "x") + `]}`
+	for name, block := range map[string]string{
+		"no tokens":      `{"id":"a","ok":true,"lineCount":1}`,
+		"wrong text":     `{"id":"a","ok":true,"lineCount":1,"tokens":[` + tok(1, "y = 2") + `]}`,
+		"line too far":   `{"id":"a","ok":true,"lineCount":1,"tokens":[` + tok(5, "x = 1") + `]}`,
+		"line twice":     `{"id":"a","ok":true,"lineCount":1,"tokens":[` + tok(1, "x = 1") + `,` + tok(1, "x = 1") + `]}`,
+		"wrong count":    `{"id":"a","ok":true,"lineCount":2,"tokens":[` + tok(1, "x = 1") + `]}`,
+		"missing a line": `{"id":"a","ok":true,"lineCount":1,"tokens":[]}`,
+	} {
+		answer := `{"schema":"diff.highlight.response/1","blocks":[` + block + `,` + good + `]}`
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, answer) }))
+		got, err := HighlightBlocks(t.Context(), HTTP{Base: srv.URL, Client: srv.Client()},
+			[]HighlightBlock{{ID: "a", Text: "x = 1"}, {ID: "g", Text: "x"}})
+		srv.Close()
+		if err != nil || len(got) != 2 {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got[0].OK || got[0].Lines != nil {
+			t.Fatalf("%s: accepted %+v", name, got[0])
+		}
+		if !got[1].OK || len(got[1].Lines) != 1 || got[1].Lines[0][0].Text != "x" {
+			t.Fatalf("%s: the good block failed too: %+v", name, got[1])
+		}
+	}
+	// CRLF and a final newline are line ends, not text.
+	answer := `{"schema":"diff.highlight.response/1","blocks":[{"id":"a","ok":true,"lineCount":2,"tokens":[` + tok(1, "a") + `,` + tok(2, "b") + `]}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, answer) }))
+	defer srv.Close()
+	got, err := HighlightBlocks(t.Context(), HTTP{Base: srv.URL, Client: srv.Client()}, []HighlightBlock{{ID: "a", Text: "a\r\nb\n"}})
+	if err != nil || !got[0].OK {
+		t.Fatalf("%v %+v", err, got)
 	}
 }
