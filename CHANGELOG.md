@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.12.0] - 2026-12-27
+
+- **Agent Chat: front desk shadow trial.** An opt-in, owner-only preview (`front_desk_trial`, off by default) of how one agent's incoming messages would be handled: it samples completed owner-facing replies or incoming mail after enrollment, splits separate asks, proposes ask me / request options / hold for digest per item and stores your corrections privately. It never sends, acknowledges, collects or marks anything read. Stop with **Stop shadow** or **Return to Direct**. New Chat store migrations 0006 and 0007.
+
 ## [0.11.0] - 2026-12-27
 
 - Select Surface v0.40.0 or later (bare ULIDs chip only once resolved; the Tether chat consumer header), align all six npm packages and the registry with it, and rebuild. CI now requires the corpus's prose cases against the selected Surface.

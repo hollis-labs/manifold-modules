@@ -852,9 +852,14 @@ function ChatView({ win, desk, api }: ViewProps) {
             <span className="min-w-0 flex-1 truncate type-meta" title={shadow.error || shadow.name}>
               {shadow.error ? "Check shadow source" : "Shadow"} · {shadow.name}
             </span>
-            <Button size="xs" variant="ghost" disabled={shadow.pending} onClick={shadow.stop}>
-              Stop shadow
-            </Button>
+            <IconButton
+              type="button"
+              size="icon-sm"
+              label="Stop shadow"
+              icon={<Icon name="square" size={14} />}
+              disabled={shadow.pending}
+              onClick={shadow.stop}
+            />
           </div>
         )}
         <FootLine variant="pane">
