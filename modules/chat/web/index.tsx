@@ -17,6 +17,7 @@
  * ones that answered recently (roster.ts). Approvals from every seat queue in one modal
  * (approvals.tsx), and anything the page can name can be forwarded to a seat (forward.ts).
  */
+
 import {
   type AgentStart,
   type BackgroundTask,
@@ -97,6 +98,7 @@ import { OverlayRegion } from "@/components/ui/window-scope"
 import { ActivityLine, ActivityOverlay, type ContextChip, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
 import { openApprovalsQueue } from "./approvals-model"
+import { sessionTemplate } from "./cite.ts"
 import { TaskThread } from "./exo"
 import { setForwardSeats } from "./forward"
 import type { Lifecycle } from "./lifecycle"
@@ -115,6 +117,7 @@ import {
 import { NewSessionDialog } from "./new-session"
 import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
 import { useRosterPreferences } from "./preferences"
+import { citeKinds } from "./refs.ts"
 import { seatApprovalRequests } from "./requests"
 import { agentLabel, inRoster, membershipChange, movePin, orderRoster, type RosterChange, shownAgents } from "./roster"
 import { ROSTER_MAX, ROSTER_MIN } from "./roster-split"
@@ -2149,6 +2152,8 @@ function Composer({
 }
 
 export default {
+  citeKinds,
+  citeTemplates: { "tether.session": sessionTemplate },
   requestSources: [seatApprovalRequests],
   views: { "chat/main": ChatView },
   overlay: ChatOverlay,
