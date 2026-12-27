@@ -17,6 +17,7 @@
  * ones that answered recently (roster.ts). Approvals from every seat queue in one modal
  * (approvals.tsx), and anything the page can name can be forwarded to a seat (forward.ts).
  */
+
 import {
   type AgentStart,
   type BackgroundTask,
@@ -43,6 +44,7 @@ import {
   type ModuleWeb,
   ObjectActionsMenu,
   setSetting,
+  showObjectActionToast,
   useComposerChips,
   useCurrentSmallPiece,
   useSetting,
@@ -100,8 +102,9 @@ import { OverlayRegion } from "@/components/ui/window-scope"
 import { ActivityLine, ActivityOverlay, type ContextChip, isFolded } from "./activity"
 import { ApprovalsOverlay } from "./approvals"
 import { openApprovalsQueue } from "./approvals-model"
+import { sessionTemplate } from "./cite.ts"
 import { TaskThread } from "./exo"
-import { setForwardSeats } from "./forward"
+import { sendRefToSeat, setForwardConfirm, setForwardSeats } from "./forward"
 import type { Lifecycle } from "./lifecycle"
 import { useMachines } from "./machines"
 import { MailThread, useMailbox } from "./mailbox"
@@ -118,11 +121,13 @@ import {
 import { NewSessionDialog } from "./new-session"
 import { kindOf, OrgManager, RosterOrgNotes, RosterScopeControls, refreshAll, useRosterOrg, useWindowArgs } from "./org"
 import { useRosterPreferences } from "./preferences"
+import { citeKinds } from "./refs.ts"
 import { seatApprovalRequests } from "./requests"
 import { agentLabel, inRoster, membershipChange, movePin, orderRoster, type RosterChange, shownAgents } from "./roster"
 import { ROSTER_MAX, ROSTER_MIN } from "./roster-split"
 import { RosterTools } from "./roster-tools"
 import { type Choice, offersChoice, runsWith } from "./runtime-choice"
+import { type DroppedCite, droppedCite } from "./send-confirm"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
 import {
   connectionName,
@@ -465,6 +470,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     savePreferences({ aliases: next })
   }
   useEffect(() => setForwardSeats(every), [every])
+  useEffect(() => setForwardConfirm((q) => desk.confirm(q)), [desk])
   const [showHidden, setShowHidden] = useState(false)
   const group = groups.find((g) => g.id === groupID)
   const filtered = every.filter(
@@ -579,6 +585,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     onChanged: reload,
     pinned: pins.includes(s.seat),
     hidden: hidden.includes(s.seat),
+    onCiteDrop: (obj: DroppedCite) => void sendRefToSeat(s, obj, showObjectActionToast),
     now,
   })
 
@@ -958,6 +965,9 @@ function aggregateSeatState(sessions: Session[]): State | undefined {
   return undefined
 }
 
+/** What a cite chip drag carries (Surface's cite chips). */
+const CITE_DRAG = "application/x-surface-cite"
+
 function SeatRow({
   api,
   seat,
@@ -978,6 +988,7 @@ function SeatRow({
   onAct,
   onRename,
   onChanged,
+  onCiteDrop,
 }: {
   api: ModuleAPI
   seat: Seat
@@ -999,6 +1010,8 @@ function SeatRow({
   onAct: (verb: Lifecycle, ids: string[]) => void
   onRename: (name: string) => void
   onChanged: () => Promise<void>
+  /** A reference dropped on this agent: sent to it once the owner confirms. */
+  onCiteDrop?: (obj: DroppedCite) => void
 }) {
   const [renamingSeat, setRenamingSeat] = useState(false)
   const [choosing, setChoosing] = useState(false)
@@ -1057,7 +1070,19 @@ function SeatRow({
       ? since(latest.last_event_at, now)
       : ""
   return (
-    <div className={`flex flex-col ${hidden ? "opacity-60" : ""}`}>
+    <div
+      className={`flex flex-col ${hidden ? "opacity-60" : ""}`}
+      onDragOver={(e: DragEvent) => {
+        if (onCiteDrop && e.dataTransfer.types.includes(CITE_DRAG)) e.preventDefault()
+      }}
+      onDrop={(e: DragEvent) => {
+        const obj = onCiteDrop ? droppedCite(e.dataTransfer.getData(CITE_DRAG)) : null
+        if (!obj) return
+        e.preventDefault()
+        e.stopPropagation()
+        onCiteDrop?.(obj)
+      }}
+    >
       {choices && (
         <NewSessionDialog
           name={seat.name}
@@ -2209,6 +2234,8 @@ function Composer({
 }
 
 export default {
+  citeKinds,
+  citeTemplates: { "tether.session": sessionTemplate },
   requestSources: [seatApprovalRequests],
   views: { "chat/main": ChatView },
   overlay: ChatOverlay,

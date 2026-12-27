@@ -34,6 +34,7 @@ func init() { module.Register(&mod{}) }
 const (
 	viewID          = "chat"
 	settingURL      = "url"
+	settingConsumer = "consumer"
 	settingKeyFile  = "key_file"
 	maxSeatsBody    = 4 << 20
 	statusTimeout   = 3 * time.Second
@@ -56,6 +57,7 @@ func (m *mod) Manifest() module.Manifest {
 		Store:   &module.Store{Migrations: migrations, Dir: "migrations"},
 		Version: "0.1.0",
 		About:   "Chat with local and connected agents. Manage sessions where supported.",
+		Refs:    m.refs(),
 		Views: []module.View{{
 			ID: viewID, Title: "Agent chat", Icon: "messages-square", Width: 1100, Height: 760,
 			Menu: true, Bare: true,
@@ -73,6 +75,8 @@ func (m *mod) Manifest() module.Manifest {
 			{Key: settingURL, Title: "Agent service URL", About: "Connect a service over HTTPS or loopback HTTP. Leave blank to use only local agents.",
 				Type: module.SettingString, Default: "", Owner: true},
 			{Key: settingKeyFile, Title: "Agent service token file", About: "File holding the optional bearer token. The token stays on the server.",
+				Type: module.SettingString, Default: "", Owner: true},
+			{Key: settingConsumer, Title: "Consumer identity", About: "Stamped as context.consumer when this app opens or messages a session through a seat (open and send), so hosts and other systems can tell this app's sessions apart. The browser can't set or change it. Leave blank to send none; set it only once the seat host accepts context on these routes.",
 				Type: module.SettingString, Default: "", Owner: true},
 			{Key: "surface_mcp_url", Title: "This app's MCP endpoint for new sessions", About: "Direct new sessions to this app for cards and tool calls. Use a loopback URL such as http://127.0.0.1:8191/mcp or leave blank for the service default.",
 				Type: module.SettingString, Default: "", Owner: true},
@@ -221,6 +225,22 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 404, map[string]string{"message": "This app does not expose that operation."})
 			return
 		}
+	}
+	if consumer := strings.TrimSpace(m.h.Config().String(settingConsumer)); consumer != "" && kind != "app" && consumerRoute(r.Method, rest) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStampedBody))
+		if err != nil {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"code": "body_too_large", "message": "request body is too large"})
+			return
+		}
+		stamped, err := stampConsumer(body, consumer)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_body", "message": err.Error()})
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(stamped))
+		r.ContentLength = int64(len(stamped))
+		r.Header.Del("Content-Length")
+		r.Header.Set("Content-Type", "application/json")
 	}
 	sent := rest
 	rp := &httputil.ReverseProxy{

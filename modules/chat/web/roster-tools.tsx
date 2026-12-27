@@ -1,5 +1,5 @@
 import { Icon, type ModuleAPI } from "@hollis-labs/surface-page/sdk"
-import { useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -24,6 +24,7 @@ import { MessageNotice } from "@/components/ui/message"
 import { SectionLabel } from "@/components/ui/section-label"
 import { LocalSetup } from "./local-setup"
 import { Machines, type useMachines } from "./machines"
+import { unconnected } from "./machines-model"
 import { inRoster, type Membership, type PersonalGroup } from "./roster"
 import { connectionName, route, type Seat, type SourceState, sourceTitle } from "./sources"
 
@@ -174,6 +175,7 @@ function ConnectionsPanel({
   onSource,
   canManage,
   reload,
+  machines,
   close,
   browse,
 }: Props & { close: () => void; browse: () => void }) {
@@ -186,6 +188,48 @@ function ConnectionsPanel({
   const [confirm, setConfirm] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const [linking, setLinking] = useState("")
+  const [stale, setStale] = useState(false)
+  const [focusKey, setFocusKey] = useState("")
+  const list = useRef<HTMLDivElement>(null)
+  const paired = canManage ? unconnected(machines.hosts) : []
+  // Read the paired list once each time the dialog opens.
+  useEffect(() => {
+    if (canManage) void machines.refresh().then((ok) => setStale(!ok))
+  }, [])
+  // After a connect or disconnect, keep focus in the dialog: on the new row's Disconnect, or the machine's Connect.
+  useEffect(() => {
+    if (!focusKey || !list.current) return
+    const target = list.current.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)
+    ;(target ?? list.current).focus()
+    setFocusKey("")
+  }, [focusKey, sources, machines.hosts])
+  const refreshPaired = async () => {
+    const ok = await machines.refresh()
+    setStale(!ok)
+    return ok
+  }
+  const connectMachine = async (machine: string) => {
+    setLinking(machine)
+    setError("")
+    let id = ""
+    try {
+      id = (await api.post<{ id: string }>(`machines/${encodeURIComponent(machine)}/connect`, {})).id
+    } catch {
+      setError(`Could not connect ${machine}. Check its pairing and try again.`)
+      setLinking("")
+      return
+    }
+    machines.mark(machine, id)
+    try {
+      await reload()
+    } catch {
+      // The connection exists; the sources list catches up on its next read.
+    }
+    await refreshPaired()
+    setLinking("")
+    setFocusKey(`source:${id}`)
+  }
   const change = async (remove?: SourceState) => {
     setBusy(true)
     setError("")
@@ -201,7 +245,14 @@ function ConnectionsPanel({
         setName("")
         setURL("")
       }
+      // A paired machine is identified by its connection id, not by the connection's label.
+      const machine = remove && machines.hosts.find((m) => m.source === remove.id)
+      if (machine) machines.mark(machine.name, "")
       await reload()
+      if (machine) {
+        await refreshPaired()
+        setFocusKey(`machine:${machine.name}`)
+      }
       if (!remove) browse()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update connections.")
@@ -217,7 +268,7 @@ function ConnectionsPanel({
           Each service manages its own agents. Disconnecting leaves remote sessions running.
         </DialogDescription>
       </DialogHeader>
-      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
+      <div ref={list} tabIndex={-1} className="flex min-h-0 flex-col gap-2 overflow-y-auto outline-none">
         {sources.map((s) => (
           <div className="flex items-center gap-2" key={s.id}>
             <span className="min-w-0 flex-1 truncate">
@@ -227,6 +278,7 @@ function ConnectionsPanel({
               <Button
                 variant={confirm === s.id ? "destructive" : "outline"}
                 size="xs"
+                data-focus-key={`source:${s.id}`}
                 disabled={busy}
                 onClick={() => (confirm === s.id ? void change(s) : setConfirm(s.id))}
               >
@@ -235,6 +287,36 @@ function ConnectionsPanel({
             )}
           </div>
         ))}
+        {paired.length > 0 && (
+          <>
+            <SectionLabel>Paired machines</SectionLabel>
+            {paired.map((m) => (
+              <div className="flex items-center gap-2" key={m.name}>
+                <span className="min-w-0 flex-1 truncate">{m.name} · not connected</span>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  aria-label={`Connect ${m.name}`}
+                  data-focus-key={`machine:${m.name}`}
+                  disabled={busy || !!linking}
+                  onClick={() => void connectMachine(m.name)}
+                >
+                  {linking === m.name ? "Connecting…" : "Connect"}
+                </Button>
+              </div>
+            ))}
+          </>
+        )}
+        {canManage && stale && (
+          <MessageNotice tone="error">
+            <span className="flex items-center gap-2">
+              <span className="min-w-0 flex-1">The paired machine list couldn’t be refreshed.</span>
+              <Button variant="outline" size="xs" disabled={!!linking} onClick={() => void refreshPaired()}>
+                Retry
+              </Button>
+            </span>
+          </MessageNotice>
+        )}
         {canManage && (
           <>
             <SectionLabel>Add a private connection</SectionLabel>
