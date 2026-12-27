@@ -255,12 +255,24 @@ func excerpt(s string, n int) string {
 	return s
 }
 
+// firstLine is a note's title from its first non-blank line: a Markdown heading's text, or the
+// line itself. A line indented four spaces or a tab is code, never a heading, so its "#" stays.
 func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
+	for _, line := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if indented(line) {
+			return strings.TrimSpace(line)
+		}
+		return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "# "))
 	}
-	return strings.TrimSpace(strings.TrimLeft(s, "# "))
+	return ""
+}
+
+// indented reports whether a Markdown line is an indented code line: four spaces or a tab first.
+func indented(line string) bool {
+	return strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "    ")
 }
 
 func addField(fields []module.RefField, label, value string, mono bool) []module.RefField {
@@ -414,6 +426,7 @@ func torqueContainer(tool, label string) func(context.Context, tetherlink.Caller
 
 // tesseractRevision is one revision as tesseract_history answers it.
 type tesseractRevision struct {
+	RevisionID   string   `json:"revision_id"`
 	ItemID       string   `json:"item_id"`
 	MemoryID     string   `json:"memory_id"`
 	Domain       string   `json:"domain"`
@@ -432,6 +445,58 @@ type tesseractRevision struct {
 		Summary string `json:"summary"`
 		Body    string `json:"body"`
 	} `json:"payload"`
+}
+
+// historyLimit bounds the revisions a record's History lists.
+const historyLimit = 10
+
+// historyArgs is a tesseract_history call's limit: the newest revision for a preview, a few for a
+// record's History.
+func historyArgs(args map[string]any, full bool) map[string]any {
+	args["limit"] = 1
+	if full {
+		args["limit"] = historyLimit
+	}
+	return args
+}
+
+// revisions reads every revision out of a tesseract_history answer, newest first.
+func revisions(raw string) []tesseractRevision {
+	var page struct {
+		Results []tesseractRevision `json:"results"`
+	}
+	var list []tesseractRevision
+	if err := json.Unmarshal([]byte(raw), &page); err == nil && len(page.Results) > 0 {
+		return page.Results
+	}
+	_ = json.Unmarshal([]byte(raw), &list)
+	return list
+}
+
+// withHistory is a record's entity with its revisions as "Revision" fields, newest first: when
+// each was made and by whom (time · author), for the card's History.
+func withHistory(e module.RefEntity, revs []tesseractRevision) module.RefEntity {
+	for _, r := range revs {
+		when := r.CreatedAt
+		if when == "" {
+			when = r.UpdatedAt
+		}
+		value := strings.TrimSpace(strings.Join(nonEmpty(when, r.Author.AgentID), " · "))
+		if value != "" {
+			e.Fields = append(e.Fields, module.RefField{Label: "Revision", Value: value})
+		}
+	}
+	return e
+}
+
+func nonEmpty(xs ...string) []string {
+	out := xs[:0:0]
+	for _, x := range xs {
+		if strings.TrimSpace(x) != "" {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // newestRevision reads the newest revision out of a tesseract_history answer: a bare array, or
@@ -505,17 +570,29 @@ func tesseractEntity(r tesseractRevision, full bool) module.RefEntity {
 	return e
 }
 
+// blankTrimmed drops blank lines before and after the text, and nothing else: never a line's
+// indentation (code, in Markdown) or its trailing spaces (a line break).
+func blankTrimmed(lines []string) []string {
+	blank := func(l string) bool { return strings.TrimSpace(l) == "" }
+	for len(lines) > 0 && blank(lines[0]) {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && blank(lines[len(lines)-1]) {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
+
 // previewLines bounds the Markdown a Tesseract preview carries.
 const previewLines = 8
 
 // markdownPreview is the start of a note's Markdown body, for the card: its first lines (blank
 // lines between paragraphs kept), nil when there is no body.
 func markdownPreview(body string) *module.RefPreview {
-	body = strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
-	if body == "" {
+	lines := blankTrimmed(strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n"))
+	if len(lines) == 0 {
 		return nil
 	}
-	lines := strings.Split(body, "\n")
 	p := &module.RefPreview{Kind: "text", Start: 1, Total: len(lines)}
 	if len(lines) > previewLines {
 		lines, p.Truncated = lines[:previewLines], true
@@ -530,7 +607,7 @@ func markdownPreview(body string) *module.RefPreview {
 }
 
 func tesseractItem(ctx context.Context, c tetherlink.Caller, id string, full bool) (module.RefEntity, error) {
-	raw, err := c.Call(ctx, "tesseract_history", map[string]any{"item_id": id, "limit": 1})
+	raw, err := c.Call(ctx, "tesseract_history", historyArgs(map[string]any{"item_id": id}, full))
 	if historyUnavailable(err) {
 		return tesseractCurrent(ctx, c, map[string]any{"item_id": id}, full)
 	}
@@ -540,6 +617,9 @@ func tesseractItem(ctx context.Context, c tetherlink.Caller, id string, full boo
 	r, err := newestRevision(raw)
 	if err != nil {
 		return module.RefEntity{}, err
+	}
+	if full {
+		return withHistory(tesseractEntity(r, full), revisions(raw)), nil
 	}
 	return tesseractEntity(r, full), nil
 }
@@ -575,13 +655,16 @@ func tesseractKey(ctx context.Context, c tetherlink.Caller, ref string, full boo
 		if domain == "workspace" {
 			return tesseractCurrent(ctx, c, map[string]any{"domain": domain, "namespace": namespace, "key": key}, full)
 		}
-		raw, err := c.Call(ctx, "tesseract_history", map[string]any{"domain": domain, "namespace": namespace, "key": key, "limit": 1})
+		raw, err := c.Call(ctx, "tesseract_history", historyArgs(map[string]any{"domain": domain, "namespace": namespace, "key": key}, full))
 		if historyUnavailable(err) {
 			return tesseractCurrent(ctx, c, map[string]any{"domain": "workspace", "namespace": namespace, "key": key}, full)
 		}
 		if err == nil {
 			r, rerr := newestRevision(raw)
 			if rerr == nil {
+				if full {
+					return withHistory(tesseractEntity(r, full), revisions(raw)), nil
+				}
 				return tesseractEntity(r, full), nil
 			}
 			last = rerr
