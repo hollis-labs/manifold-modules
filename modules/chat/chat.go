@@ -76,7 +76,7 @@ func (m *mod) Manifest() module.Manifest {
 				Type: module.SettingString, Default: "", Owner: true},
 			{Key: settingKeyFile, Title: "Agent service token file", About: "File holding the optional bearer token. The token stays on the server.",
 				Type: module.SettingString, Default: "", Owner: true},
-			{Key: settingConsumer, Title: "Consumer identity", About: "Stamped as context.consumer when this app opens or messages a session through a seat (open and send), so hosts and other systems can tell this app's sessions apart. The browser can't set or change it. Leave blank to send none; set it only once the seat host accepts context on these routes.",
+			{Key: settingConsumer, Title: "Consumer identity", About: "Sent as the X-Tether-Consumer header on every call this app makes to a Tether host, and stamped as context.consumer when it opens or messages a session through a seat (open and send), so hosts and other systems can tell this app's sessions apart. The browser can't set or change it, and a page's own consumer headers are dropped. Leave blank to send none.",
 				Type: module.SettingString, Default: "", Owner: true},
 			{Key: "surface_mcp_url", Title: "This app's MCP endpoint for new sessions", About: "Direct new sessions to this app for cards and tool calls. Use a loopback URL such as http://127.0.0.1:8191/mcp or leave blank for the service default.",
 				Type: module.SettingString, Default: "", Owner: true},
@@ -174,6 +174,7 @@ func (m *mod) status(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), statusTimeout)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(u.String(), "/")+"/health", nil)
+	stampConsumerHeader(req.Header, m.consumer())
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"configured": true, "reachable": false, "url": u.String(), "error": err.Error()})
@@ -226,7 +227,13 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if consumer := strings.TrimSpace(m.h.Config().String(settingConsumer)); consumer != "" && kind != "app" && consumerRoute(r.Method, rest) {
+	// App connections speak their own protocol: they get no consumer identity, in the body or a
+	// header. Every other connection is a Tether host.
+	consumer := m.consumer()
+	if kind == "app" {
+		consumer = ""
+	}
+	if consumer != "" && consumerRoute(r.Method, rest) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStampedBody))
 		if err != nil {
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"code": "body_too_large", "message": "request body is too large"})
@@ -258,6 +265,8 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 			if token != "" {
 				pr.Out.Header.Set(proxyHeaderAuth, "Bearer "+token)
 			}
+			// Every request, overriding what the page sent; a page never asks for any consumer.
+			stampConsumerHeader(pr.Out.Header, consumer)
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie")

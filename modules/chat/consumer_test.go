@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -114,5 +115,101 @@ func TestProxyStampsConsumerOnOpenAndSend(t *testing.T) {
 	}
 	if code, body := h.Do("POST", "/h/seats/worker/send", `["not","an","object"]`); code != http.StatusBadRequest || !strings.Contains(body, "bad_body") {
 		t.Errorf("non-object body: %d %s", code, body)
+	}
+}
+
+func TestProxySendsTheConsumerHeaderOnEveryRequest(t *testing.T) {
+	type seen struct{ path, consumer, any string }
+	var got []seen
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, seen{r.URL.Path, r.Header.Get(headerConsumer), r.Header.Get(headerAnyConsumer)})
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer upstream.Close()
+	h := moduletest.Start(t, &mod{})
+	ctx := t.Context()
+	_ = h.Settings.Set(ctx, settingURL, upstream.URL)
+	_ = h.Settings.Set(ctx, settingKeyFile, "")
+	// What the page sends: it may not choose a consumer, nor ask for any.
+	do := func(method, p, body string) {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/m/chat"+p, strings.NewReader(body))
+		r.Header.Set(headerConsumer, "ops")
+		r.Header.Set(headerAnyConsumer, "true")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatalf("%s %s: %d %s", method, p, w.Code, w.Body)
+		}
+	}
+	routes := []struct{ method, path, body string }{
+		{"GET", "/h/seats", ""},
+		{"POST", "/h/seats/worker/sessions", `{}`},
+		{"POST", "/h/seats/worker/send", `{"text":"hi"}`},
+		{"GET", "/h/sessions/s1", ""},
+		{"POST", "/h/sessions/s1/stop", `{}`},
+		{"POST", "/h/chat/v1/agents/seat.worker/conversation", `{}`},
+		{"POST", "/h/chat/v1/conversations/c1/turns", `{"text":"hi"}`},
+		{"DELETE", "/h/sessions/s1", ""},
+	}
+	// Unset: the page's headers are still dropped, and none is sent.
+	for _, rt := range routes {
+		do(rt.method, rt.path, rt.body)
+	}
+	_ = h.Settings.Set(ctx, settingConsumer, " tachyon ")
+	for _, rt := range routes {
+		do(rt.method, rt.path, rt.body)
+	}
+	if len(got) != 2*len(routes) {
+		t.Fatalf("upstream saw %d requests", len(got))
+	}
+	for i, s := range got {
+		want := ""
+		if i >= len(routes) {
+			want = "tachyon"
+		}
+		if s.consumer != want || s.any != "" {
+			t.Errorf("%s: consumer %q any %q, want %q and none", s.path, s.consumer, s.any, want)
+		}
+	}
+}
+
+func TestStampConsumerHeader(t *testing.T) {
+	h := http.Header{}
+	h.Set(headerConsumer, "ops")
+	h.Add(headerConsumer, "other")
+	h.Set(headerAnyConsumer, "1")
+	stampConsumerHeader(h, "tachyon")
+	if v := h.Values(headerConsumer); len(v) != 1 || v[0] != "tachyon" || h.Get(headerAnyConsumer) != "" {
+		t.Fatalf("stamped: %v", h)
+	}
+	stampConsumerHeader(h, "")
+	if len(h) != 0 {
+		t.Fatalf("empty consumer must send none: %v", h)
+	}
+}
+
+func TestServerSideTetherCallsSendTheConsumer(t *testing.T) {
+	var consumers []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		consumers = append(consumers, r.URL.Path+"="+r.Header.Get(headerConsumer))
+		w.WriteHeader(404)
+	}))
+	defer upstream.Close()
+	u, _ := url.Parse(upstream.URL)
+	_, _ = getSession(t.Context(), sessionConnection{url: u, consumer: "tachyon"}, "s1")
+	_ = getJSONAs(t.Context(), upstream.URL+"/usage", "", "tachyon", &struct{}{})
+	_, _ = changeSession(t.Context(), upstream.URL+"/sessions/s1", "", "tachyon", "s1", lifecycleRequest{Action: "stop"})
+	box := &mailbox{URL: upstream.URL, consumer: "tachyon"}
+	_ = box.call(t.Context(), "whoami", nil, &struct{}{})
+	// changeSession reads the session first; that read answers 404 here, so it stops there.
+	want := []string{"/sessions/s1=tachyon", "/usage=tachyon", "/sessions/s1=tachyon", "/v1/whoami=tachyon"}
+	if len(consumers) < len(want) {
+		t.Fatalf("saw %v", consumers)
+	}
+	for i, w := range want {
+		if consumers[i] != w {
+			t.Errorf("call %d: %s, want %s", i, consumers[i], w)
+		}
 	}
 }

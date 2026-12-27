@@ -397,7 +397,7 @@ func (m *mod) hostGet(ctx context.Context, source, path string, into any) error 
 	if err != nil {
 		return err
 	}
-	return getJSON(ctx, strings.TrimRight(u.String(), "/")+path, token, into)
+	return getJSONAs(ctx, strings.TrimRight(u.String(), "/")+path, token, m.consumer(), into)
 }
 
 // errUsageNotConfigured: the service's key file is not set.
@@ -439,6 +439,11 @@ func (m *mod) service(urlSetting, keySetting string) (string, string, error) {
 }
 
 func getJSON(ctx context.Context, rawURL, token string, into any) error {
+	return getJSONAs(ctx, rawURL, token, "", into)
+}
+
+// getJSONAs is getJSON for a Tether host: with this app's consumer identity.
+func getJSONAs(ctx context.Context, rawURL, token, consumer string, into any) error {
 	ctx, cancel := context.WithTimeout(ctx, upstreamTimeout)
 	defer cancel()
 	// rawURL is an owner-configured service base (setting) plus an escaped path.
@@ -448,6 +453,9 @@ func getJSON(ctx context.Context, rawURL, token string, into any) error {
 	}
 	if token != "" {
 		req.Header.Set(proxyHeaderAuth, "Bearer "+token)
+	}
+	if consumer != "" {
+		stampConsumerHeader(req.Header, consumer)
 	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req) //nolint:gosec // owner-configured URL

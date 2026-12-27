@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Agent Chat: the consumer identity on every Tether call.** With Consumer identity (`consumer`) set, every request chat makes to a Tether host carries `X-Tether-Consumer`: everything the page reaches through the proxy (opens, sends, lists, session reads and controls, conversations) and chat's own calls (status, session lifecycle, session chips, usage, paired-machine installs, the mailbox). It overrides whatever the page sent, and a page-sent `X-Tether-Any-Consumer` is always dropped. App connections get neither. The body stamp on open and send is unchanged. Empty sends none.
+- **Connect: fixed request headers and the Tether consumer.** `connect.HTTP` has a `Header` sent on every request, and `HTTP.WithTetherConsumer` sets `X-Tether-Consumer` for the Tether reads (`TetherSessions`, `TetherSeats`, `TetherSession`, `TetherEvents`) and the launch and close writes of `EnableTetherWrites`.
+
 ## [0.10.0] - 2026-12-27
 
 - **Cite: more references are recognised, and a corpus keeps it that way.** A shared detection corpus (`internal/citecorpus`, fabricated values, byte-identical to Surface's) runs through the module kinds and server parsers. The misses it found are fixed, and inline code that is wholly one id becomes that reference.

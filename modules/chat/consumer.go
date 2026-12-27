@@ -5,8 +5,36 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 )
+
+// The headers a Tether host reads a caller's consumer identity from. Hosts guard launch, presence
+// and owner/chat calls on the first; the second asks a host to act across consumers, which a page
+// may never do.
+const (
+	headerConsumer    = "X-Tether-Consumer"
+	headerAnyConsumer = "X-Tether-Any-Consumer"
+)
+
+// stampConsumerHeader sets this app's consumer identity on a request bound for a Tether host and
+// drops any consumer header already there, so neither the page nor a caller can choose another.
+// An empty consumer sends none.
+func stampConsumerHeader(h http.Header, consumer string) {
+	h.Del(headerConsumer)
+	h.Del(headerAnyConsumer)
+	if consumer != "" {
+		h.Set(headerConsumer, consumer)
+	}
+}
+
+// consumer is the owner's Consumer identity setting, read at the moment of use.
+func (m *mod) consumer() string {
+	if m.h == nil {
+		return ""
+	}
+	return strings.TrimSpace(m.h.Config().String(settingConsumer))
+}
 
 // maxStampedBody bounds a session open or seat send read for stamping.
 const maxStampedBody = 4 << 20

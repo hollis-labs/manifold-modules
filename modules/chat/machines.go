@@ -140,6 +140,7 @@ func (m *mod) machine(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Header.Set(proxyHeaderAuth, "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	stampConsumerHeader(req.Header, m.consumer())
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
