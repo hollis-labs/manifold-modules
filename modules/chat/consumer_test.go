@@ -32,18 +32,28 @@ func TestConsumerRoute(t *testing.T) {
 
 func TestStampConsumer(t *testing.T) {
 	cases := map[string]string{
-		``:                                       `{"context":{"consumer":"tachyon"}}`,
-		`{"text":"hi","n":12345678901234567890}`: `{"context":{"consumer":"tachyon"},"n":12345678901234567890,"text":"hi"}`,
-		`{"context":{"consumer":"ops","launch_id":"x"}}`: `{"context":{"consumer":"tachyon","launch_id":"x"}}`,
-		`{"context":null,"session":"s1"}`:                `{"context":{"consumer":"tachyon"},"session":"s1"}`,
+		``:   `{"context":{"consumer":"tachyon"}}`,
+		`{}`: `{"context":{"consumer":"tachyon"}}`,
+		// Every other byte stays as sent: HTML characters, spacing, number lexemes, key order.
+		`{"text":"a<b&c>", "n": [ 9007199254740993, 1.2300e+04 ]}`: `{"context":{"consumer":"tachyon"},"text":"a<b&c>", "n": [ 9007199254740993, 1.2300e+04 ]}`,
+		`{"context": {"consumer":"ops", "x":"x&y"}, "z":1}`:        `{"context": {"consumer":"tachyon", "x":"x&y"}, "z":1}`,
+		`{"context": { "launch_id" : "l<1>" } }`:                   `{"context": {"consumer":"tachyon", "launch_id" : "l<1>" } }`,
+		`{"context":{}}`:                                           `{"context":{"consumer":"tachyon"}}`,
+		`{"context":null,"session":"s1"}`:                          `{"context":{"consumer":"tachyon"},"session":"s1"}`,
+		`  {"a":"\u003c"}  `:                                       `  {"context":{"consumer":"tachyon"},"a":"\u003c"}  `,
 	}
 	for in, want := range cases {
 		got, err := stampConsumer([]byte(in), "tachyon")
 		if err != nil || string(got) != want {
-			t.Errorf("stamp(%s) = %s, %v; want %s", in, got, err, want)
+			t.Errorf("stamp(%s)\n got %s, %v\nwant %s", in, got, err, want)
+		}
+		var v any
+		if err == nil && json.Unmarshal(got, &v) != nil {
+			t.Errorf("stamp(%s) produced invalid JSON %s", in, got)
 		}
 	}
-	for _, bad := range []string{`[]`, `"x"`, `{"context":"ops"}`, `{"context":[1]}`, `{`} {
+	for _, bad := range []string{`[]`, `"x"`, `{"context":"ops"}`, `{"context":[1]}`, `{`, `{} {}`,
+		`{"context":{},"context":{}}`, `{"context":{"consumer":"a","consumer":"b"}}`} {
 		if _, err := stampConsumer([]byte(bad), "tachyon"); err == nil {
 			t.Errorf("stamp(%s) accepted", bad)
 		}

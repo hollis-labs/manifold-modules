@@ -1,15 +1,21 @@
 package chat
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 )
 
 // maxStampedBody bounds a session open or seat send read for stamping.
 const maxStampedBody = 4 << 20
 
-var errNotObject = errors.New("request body must be a JSON object")
+var (
+	errNotObject     = errors.New("request body must be a JSON object")
+	errContextObject = errors.New("context must be a JSON object")
+	errDuplicateKey  = errors.New("context and context.consumer may appear only once")
+)
 
 // consumerRoute reports whether a browser-proxied request opens or messages a session through a
 // seat, so it carries this app's consumer identity: POST /seats/{id}/sessions and
@@ -20,32 +26,125 @@ func consumerRoute(method, rest string) bool {
 		return false
 	}
 	p := strings.Split(rest, "/")
-	switch {
-	case len(p) == 4 && p[1] == "seats" && p[2] != "" && (p[3] == "sessions" || p[3] == "send"):
-		return true
+	return len(p) == 4 && p[1] == "seats" && p[2] != "" && (p[3] == "sessions" || p[3] == "send")
+}
+
+// member is one key of a JSON object and the byte span of its value.
+type member struct {
+	key        string
+	start, end int
+}
+
+// scanObject reads a JSON object without re-encoding it. It returns the offset just after the
+// opening brace and each member's value span, so a caller can splice one value and leave every
+// other byte exactly as sent.
+func scanObject(b []byte) (open int, members []member, err error) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return 0, nil, errNotObject
 	}
-	return false
+	open = int(dec.InputOffset())
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return 0, nil, errNotObject
+		}
+		key, _ := tok.(string)
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return 0, nil, errNotObject
+		}
+		end := int(dec.InputOffset())
+		members = append(members, member{key: key, start: end - len(raw), end: end})
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return 0, nil, errNotObject
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return 0, nil, errNotObject
+	}
+	return open, members, nil
+}
+
+// find returns the only member named key, or false. A repeated key is an error: hosts and
+// proxies disagree on which copy wins.
+func find(members []member, key string) (member, bool, error) {
+	var found member
+	n := 0
+	for _, m := range members {
+		if m.key == key {
+			found, n = m, n+1
+		}
+	}
+	if n > 1 {
+		return member{}, false, errDuplicateKey
+	}
+	return found, n == 1, nil
+}
+
+// splice returns b with [start,end) replaced by v.
+func splice(b []byte, start, end int, v []byte) []byte {
+	out := make([]byte, 0, len(b)-(end-start)+len(v))
+	out = append(out, b[:start]...)
+	out = append(out, v...)
+	return append(out, b[end:]...)
+}
+
+// insert adds `"key":value` as the first member of the object whose body starts at open.
+func insert(b []byte, open int, hasMembers bool, key string, value []byte) []byte {
+	field := append(quote(key), ':')
+	field = append(field, value...)
+	if hasMembers {
+		field = append(field, ',')
+	}
+	return splice(b, open, open, field)
+}
+
+func quote(s string) []byte {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	return bytes.TrimRight(buf.Bytes(), "\n")
 }
 
 // stampConsumer sets context.consumer in a JSON object body to the configured identity. It
-// replaces any value the client sent and keeps every other field and context key as sent. An
-// empty body becomes {"context":{"consumer":...}}.
+// replaces any value the client sent. Only that value (or the inserted context) changes; every
+// other byte of the body stays exactly as sent. An empty body becomes
+// {"context":{"consumer":...}}.
 func stampConsumer(body []byte, consumer string) ([]byte, error) {
-	obj := map[string]json.RawMessage{}
-	if strings.TrimSpace(string(body)) != "" {
-		if err := json.Unmarshal(body, &obj); err != nil || obj == nil {
-			return nil, errNotObject
-		}
+	if len(bytes.TrimSpace(body)) == 0 {
+		body = []byte("{}")
 	}
-	ctx := map[string]json.RawMessage{}
-	if raw, ok := obj["context"]; ok && strings.TrimSpace(string(raw)) != "null" {
-		if err := json.Unmarshal(raw, &ctx); err != nil || ctx == nil {
-			return nil, errors.New("context must be a JSON object")
-		}
+	open, members, err := scanObject(body)
+	if err != nil {
+		return nil, err
 	}
-	value, _ := json.Marshal(consumer)
-	ctx["consumer"] = value
-	encoded, _ := json.Marshal(ctx)
-	obj["context"] = encoded
-	return json.Marshal(obj)
+	ctx, ok, err := find(members, "context")
+	if err != nil {
+		return nil, err
+	}
+	value := quote(consumer)
+	if !ok {
+		return insert(body, open, len(members) > 0, "context", append(append([]byte("{"), append(quote("consumer"), ':')...), append(value, '}')...)), nil
+	}
+	raw := body[ctx.start:ctx.end]
+	if string(raw) == "null" {
+		return splice(body, ctx.start, ctx.end, append(append([]byte("{"), append(quote("consumer"), ':')...), append(value, '}')...)), nil
+	}
+	cOpen, cMembers, err := scanObject(raw)
+	if err != nil {
+		return nil, errContextObject
+	}
+	cur, ok, err := find(cMembers, "consumer")
+	if err != nil {
+		return nil, err
+	}
+	var stamped []byte
+	if ok {
+		stamped = splice(raw, cur.start, cur.end, value)
+	} else {
+		stamped = insert(raw, cOpen, len(cMembers) > 0, "consumer", value)
+	}
+	return splice(body, ctx.start, ctx.end, stamped), nil
 }
