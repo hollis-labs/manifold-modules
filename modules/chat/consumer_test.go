@@ -12,8 +12,8 @@ import (
 )
 
 func TestConsumerRoute(t *testing.T) {
-	yes := []string{"/seats/worker/sessions", "/seats/worker/send", "/chat/v1/agents/seat.worker/conversation"}
-	no := []string{"/seats", "/seats//sessions", "/seats/worker/grants", "/chat/v1/agents/seat.worker/conversation/reset",
+	yes := []string{"/seats/worker/sessions", "/seats/worker/send"}
+	no := []string{"/seats", "/seats//sessions", "/seats/worker/grants", "/chat/v1/agents/seat.worker/conversation", "/chat/v1/agents/seat.worker/conversation/reset",
 		"/chat/v1/conversations/c1/turns", "/sessions/s1/start"}
 	for _, p := range yes {
 		if !consumerRoute("POST", p) {
@@ -74,14 +74,16 @@ func TestProxyStampsConsumerOnOpenAndSend(t *testing.T) {
 		t.Fatalf("send unset: %d %s", code, body)
 	}
 	_ = h.Settings.Set(ctx, settingConsumer, "tachyon")
-	for _, p := range []string{"/h/seats/worker/sessions", "/h/seats/worker/send", "/h/chat/v1/agents/seat.worker/conversation"} {
+	for _, p := range []string{"/h/seats/worker/sessions", "/h/seats/worker/send"} {
 		if code, body := h.Do("POST", p, `{"text":"hi","context":{"consumer":"ops","launch_id":"l1"}}`); code != 200 {
 			t.Fatalf("%s: %d %s", p, code, body)
 		}
 	}
-	// Not an open or send: untouched.
-	if code, body := h.Do("POST", "/h/chat/v1/conversations/c1/turns", `{"text":"hi"}`); code != 200 {
-		t.Fatalf("turns: %d %s", code, body)
+	// Not a seat open or send: untouched.
+	for _, p := range []string{"/h/chat/v1/agents/seat.worker/conversation", "/h/chat/v1/conversations/c1/turns"} {
+		if code, body := h.Do("POST", p, `{"text":"hi"}`); code != 200 {
+			t.Fatalf("%s: %d %s", p, code, body)
+		}
 	}
 	if len(got) != 5 {
 		t.Fatalf("upstream saw %d requests", len(got))
@@ -89,14 +91,16 @@ func TestProxyStampsConsumerOnOpenAndSend(t *testing.T) {
 	if c := got[0]["context"].(map[string]any); c["consumer"] != "ops" {
 		t.Errorf("unset stamped: %v", got[0])
 	}
-	for _, b := range got[1:4] {
+	for _, b := range got[1:3] {
 		c, _ := b["context"].(map[string]any)
 		if c["consumer"] != "tachyon" || c["launch_id"] != "l1" || b["text"] != "hi" {
 			t.Errorf("%v: not stamped as tachyon with other fields kept", b)
 		}
 	}
-	if _, ok := got[4]["context"]; ok {
-		t.Errorf("turns stamped: %v", got[4])
+	for _, b := range got[3:5] {
+		if _, ok := b["context"]; ok {
+			t.Errorf("conversation route stamped: %v", b)
+		}
 	}
 	if code, body := h.Do("POST", "/h/seats/worker/send", `["not","an","object"]`); code != http.StatusBadRequest || !strings.Contains(body, "bad_body") {
 		t.Errorf("non-object body: %d %s", code, body)

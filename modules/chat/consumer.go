@@ -11,9 +11,10 @@ const maxStampedBody = 4 << 20
 
 var errNotObject = errors.New("request body must be a JSON object")
 
-// consumerRoute reports whether a browser-proxied request opens or messages a session, so it
-// carries this app's consumer identity: POST /seats/{id}/sessions, POST /seats/{id}/send and
-// POST /chat/v1/agents/{id}/conversation.
+// consumerRoute reports whether a browser-proxied request opens or messages a session through a
+// seat, so it carries this app's consumer identity: POST /seats/{id}/sessions and
+// POST /seats/{id}/send. Chat conversation routes attach to existing sessions and don't take
+// context, so they are left alone.
 func consumerRoute(method, rest string) bool {
 	if method != "POST" {
 		return false
@@ -21,8 +22,6 @@ func consumerRoute(method, rest string) bool {
 	p := strings.Split(rest, "/")
 	switch {
 	case len(p) == 4 && p[1] == "seats" && p[2] != "" && (p[3] == "sessions" || p[3] == "send"):
-		return true
-	case len(p) == 6 && p[1] == "chat" && p[2] == "v1" && p[3] == "agents" && p[4] != "" && p[5] == "conversation":
 		return true
 	}
 	return false

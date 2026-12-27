@@ -75,7 +75,7 @@ func (m *mod) Manifest() module.Manifest {
 				Type: module.SettingString, Default: "", Owner: true},
 			{Key: settingKeyFile, Title: "Agent service token file", About: "File holding the optional bearer token. The token stays on the server.",
 				Type: module.SettingString, Default: "", Owner: true},
-			{Key: settingConsumer, Title: "Consumer identity", About: "Stamped as context.consumer on every session this app opens or messages on a seat host, so hosts and other systems can tell this app's sessions apart. The browser can't set or change it. Leave blank to send none; set it only once the seat host accepts context on these routes.",
+			{Key: settingConsumer, Title: "Consumer identity", About: "Stamped as context.consumer when this app opens or messages a session through a seat (open and send), so hosts and other systems can tell this app's sessions apart. The browser can't set or change it. Leave blank to send none; set it only once the seat host accepts context on these routes.",
 				Type: module.SettingString, Default: "", Owner: true},
 			{Key: "surface_mcp_url", Title: "This app's MCP endpoint for new sessions", About: "Direct new sessions to this app for cards and tool calls. Use a loopback URL such as http://127.0.0.1:8191/mcp or leave blank for the service default.",
 				Type: module.SettingString, Default: "", Owner: true},
