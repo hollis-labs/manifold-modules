@@ -400,7 +400,8 @@ func (m *mod) knowledge(ctx context.Context, _ module.Host, _ module.Situation) 
 
 func (m *mod) refs() []module.RefKind {
 	return []module.RefKind{{
-		Kind: citeKind, Label: "Usage account", ID: accountIDRe,
+		Parse: module.RefPrefixes("usage"),
+		Kind:  citeKind, Label: "Usage account", ID: accountIDRe,
 		Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 			p, _ := m.loadNow(ctx, false)
 			byID := map[string]UsageAccount{}

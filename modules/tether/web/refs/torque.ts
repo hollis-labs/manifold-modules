@@ -1,7 +1,7 @@
 import type { RefKind } from "@hollis-labs/surface-page/sdk"
 import { isWordChar, matches } from "@hollis-labs/surface-page/sdk"
 
-// Torque ids look like `CW-20261016-0101`: PREFIX-YYYYMMDD-NNNN.
+// Torque ids look like `CW-20990107-0101`: PREFIX-YYYYMMDD-NNNN.
 const ID = /(CW|EP|PRJ|SP|PL)-\d{8}-\d{4}/g
 
 interface TorqueEntity {
@@ -19,16 +19,40 @@ export const TORQUE_ENTITIES: TorqueEntity[] = [
   { id: "torque.plan", prefix: "PL", label: "Torque plan", icon: "plan" },
 ]
 
-/** Is the id standing on its own, not inside a longer token, path or file name? */
+const ID_AT = /^(?:CW|EP|PRJ|SP|PL)-\d{8}-\d{4}/
+const ID_BEFORE = /(?:^|[^\w/.#-])(?:CW|EP|PRJ|SP|PL)-\d{8}-\d{4}$/
+
+/**
+ * Does a token end at `i`, not run on into a longer token, path or file name? Sentence
+ * punctuation ends it; `CW-20990107-0101-foo`, `CW-20990107-0101.md` and `CW-…/x` continue it.
+ */
+function endsAt(text: string, i: number): boolean {
+  const c = text[i]
+  if (isWordChar(c) || c === "/" || c === "\\") return false
+  return !((c === "-" || c === ".") && isWordChar(text[i + 1]))
+}
+
+/**
+ * Is the id standing on its own, not inside a longer token, path or file name? Two written
+ * forms are read as well: an issue tracker's `#CW-…` (the # at the start of a word), and a
+ * pair of ids `CW-…/CW-…`, the slash only between two ids that both end there.
+ */
 function standalone(text: string, start: number, end: number): boolean {
   const before = text[start - 1]
-  if (isWordChar(before) || before === "-" || before === "/" || before === "\\" || before === "." || before === "#")
+  const hashed = before === "#" && !isWordChar(text[start - 2]) && text[start - 2] !== "/" && text[start - 2] !== "#"
+  const paired = before === "/" && ID_BEFORE.test(text.slice(Math.max(0, start - 20), start - 1))
+  if (
+    !hashed &&
+    !paired &&
+    (isWordChar(before) || before === "-" || before === "/" || before === "\\" || before === "." || before === "#")
+  )
     return false
-  const after = text[end]
-  if (isWordChar(after) || after === "/" || after === "\\") return false
-  // `CW-20261016-0101-foo`, `CW-20261016-0101.md`: a longer token or a file name.
-  if ((after === "-" || after === ".") && isWordChar(text[end + 1])) return false
-  return true
+  if (text[end] === "/") {
+    // Only a pair: the id after the slash must itself end there (`CW-…/CW-….md` is a file).
+    const next = ID_AT.exec(text.slice(end + 1, end + 18))
+    return next !== null && endsAt(text, end + 1 + next[0].length)
+  }
+  return endsAt(text, end)
 }
 
 /** One kind per Torque entity so each resolves and caches on its own. */
