@@ -30,7 +30,6 @@ interface Catalog {
 export function useMachines(api: ModuleAPI, enabled: boolean) {
   const [hosts, setHosts] = useState<Machine[]>([])
   const [open, show] = useState<"deploy" | { source?: string; workspace?: string } | null>(null)
-  const [tick, setTick] = useState(0)
   useEffect(() => {
     if (!enabled) return
     const ctrl = new AbortController()
@@ -41,9 +40,19 @@ export function useMachines(api: ModuleAPI, enabled: boolean) {
       })
       .catch(() => {})
     return () => ctrl.abort()
-  }, [api, enabled, open, tick])
-  /** Read the paired machines again, for example after one is connected outside Deploy agent. */
-  const refresh = () => setTick((n) => n + 1)
+  }, [api, enabled, open])
+  /** Read the paired machines again. Resolves false when the list could not be read; the last list stays. */
+  const refresh = async (): Promise<boolean> => {
+    if (!enabled) return true
+    try {
+      const v = await api.get<Machine[]>("machines")
+      if (!Array.isArray(v)) return false
+      setHosts(v)
+      return true
+    } catch {
+      return false
+    }
+  }
   return { hosts: enabled ? hosts : [], open, show, refresh }
 }
 

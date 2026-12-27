@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { providerNote, switchNote, unconnected } from "./machines-model.ts"
+import { connectable, providerNote, switchNote, unconnected } from "./machines-model.ts"
 
 test("each provider's profile says whose account it uses", () => {
   assert.match(providerNote({ id: "codex" }), /signed-in Codex account/)
@@ -30,4 +30,23 @@ test("only paired machines without a connection are offered to connect", () => {
     ["util-3", "build-1"],
   )
   assert.deepEqual(unconnected([]), [])
+})
+
+test("a machine just connected is not offered again while the paired list is stale", () => {
+  const stale = [
+    { name: "util-3", source: "" },
+    { name: "build-1", source: "" },
+  ]
+  assert.deepEqual(
+    connectable(stale, ["util-3"]).map((h) => h.name),
+    ["build-1"],
+  )
+  const fresh = [
+    { name: "util-3", source: "src_9" },
+    { name: "build-1", source: "" },
+  ]
+  assert.deepEqual(
+    connectable(fresh, []).map((h) => h.name),
+    ["build-1"],
+  )
 })

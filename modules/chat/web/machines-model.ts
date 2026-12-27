@@ -37,3 +37,11 @@ export interface PairedMachine {
 export function unconnected<T extends PairedMachine>(hosts: readonly T[]): T[] {
   return hosts.filter((h) => !h.source)
 }
+
+/**
+ * Paired machines to offer Connect for: not connected, and not just connected in this dialog while the
+ * paired list catches up (`pending` names), so a machine never shows as both online and not connected.
+ */
+export function connectable<T extends PairedMachine>(hosts: readonly T[], pending: readonly string[]): T[] {
+  return unconnected(hosts).filter((h) => !pending.includes(h.name))
+}
