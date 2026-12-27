@@ -72,6 +72,7 @@ func (m *mod) Manifest() module.Manifest {
 			},
 		}},
 		Settings: []module.Setting{
+			{Key: "front_desk_trial", Title: "Front desk shadow trial", About: "Allow the owner to preview handling for one agent at a time in Chat. This never enables replies.", Type: module.SettingBool, Default: false, Owner: true},
 			{Key: settingURL, Title: "Agent service URL", About: "Connect a service over HTTPS or loopback HTTP. Leave blank to use only local agents.",
 				Type: module.SettingString, Default: "", Owner: true},
 			{Key: settingKeyFile, Title: "Agent service token file", About: "File holding the optional bearer token. The token stays on the server.",
@@ -128,6 +129,9 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 	m.mountUsage()
 	m.mountSources()
 	m.mountMailbox()
+	for _, route := range []string{"GET /shadow", "PUT /shadow", "POST /shadow/check", "POST /shadow/review"} {
+		h.Handle(route, http.HandlerFunc(m.shadow))
+	}
 	return nil
 }
 

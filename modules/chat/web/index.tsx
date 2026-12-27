@@ -129,6 +129,7 @@ import { RosterTools } from "./roster-tools"
 import { type Choice, offersChoice, runsWith } from "./runtime-choice"
 import { type DroppedCite, droppedCite } from "./send-confirm"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
+import { useShadow } from "./shadow"
 import {
   connectionName,
   hasLifecycle,
@@ -330,12 +331,14 @@ function ChatView({ win, desk, api }: ViewProps) {
     save,
     reload: reloadPreferences,
   } = useRosterPreferences(api)
+  const trial = useSetting<boolean>("chat.front_desk_trial") && canManage
   const mail = useMailbox(
     api,
     mailbox,
     Object.keys(membership).some((k) => k.startsWith("mail:") && membership[k]),
   )
   const agents = useMemo(() => [...liveAgents, ...mail.contacts], [liveAgents, mail.contacts])
+  const shadow = useShadow(api, !!trial, agents)
   const sources = mailbox ? [...liveSources, mail.source] : liveSources
   const primary = sources.find((s) => s.primary)
   const primaryID = primary?.id
@@ -575,6 +578,11 @@ function ChatView({ win, desk, api }: ViewProps) {
     onHide: () => toggleHide(s.seat),
     onRemove: () => void changeMembership(s.seat, false).catch(rosterError),
     onDetails: () => setDetails(s),
+    onShadow:
+      trial && !s.assistant && !s.local && (s.source.primary || s.source.kind === "service" || s.source.kind === "mail")
+        ? () => shadow.open(s)
+        : undefined,
+    observing: shadow.active === s.seat,
     onAct: (verb: Lifecycle, ids: string[]) => void actOn(s, verb, ids),
     onManage:
       canManage && s.lock?.definition && machines.hosts.some((m) => m.source === s.source.id)
@@ -839,6 +847,16 @@ function ChatView({ win, desk, api }: ViewProps) {
         <RosterOrgNotes org={org} hasSeats={!!sources.length && every.length > 0} onManage={openManager} />
       </SidebarBody>
       <SidebarFooter>
+        {trial && shadow.active && (
+          <div className="flex items-center gap-1">
+            <span className="min-w-0 flex-1 truncate type-meta" title={shadow.error || shadow.name}>
+              {shadow.error ? "Check shadow source" : "Shadow"} · {shadow.name}
+            </span>
+            <Button size="xs" variant="ghost" disabled={shadow.pending} onClick={shadow.stop}>
+              Stop shadow
+            </Button>
+          </div>
+        )}
         <FootLine variant="pane">
           <FootLineCounts>
             <span>
@@ -932,6 +950,7 @@ function ChatView({ win, desk, api }: ViewProps) {
 
   return (
     <div ref={rootRef} className="h-full min-h-0 type-body">
+      {shadow.content}
       <SidebarLayout
         side="left"
         width="md"
@@ -985,6 +1004,8 @@ function SeatRow({
   onRemove,
   onDetails,
   onManage,
+  onShadow,
+  observing,
   onAct,
   onRename,
   onChanged,
@@ -1007,6 +1028,8 @@ function SeatRow({
   onRemove: () => void
   onDetails: () => void
   onManage?: () => void
+  onShadow?: () => void
+  observing?: boolean
   onAct: (verb: Lifecycle, ids: string[]) => void
   onRename: (name: string) => void
   onChanged: () => Promise<void>
@@ -1150,12 +1173,14 @@ function SeatRow({
                 onRemove={onRemove}
                 onDetails={onDetails}
                 onManage={onManage}
+                onShadow={onShadow}
                 onRename={() => setRenamingSeat(true)}
               />
             </>
           }
         >
           <span className="min-w-0 truncate">{seat.name}</span>
+          {observing && <span className="type-meta text-muted-foreground">Shadow</span>}
           {tag && <span className="shrink-0 type-label text-muted-foreground">{tag.toLowerCase()}</span>}
         </NavigationRow>
       )}
