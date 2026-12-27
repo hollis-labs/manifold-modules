@@ -12,6 +12,7 @@ require (
 	github.com/hollis-labs/libs/agent/steer v0.2.0
 	github.com/hollis-labs/libs/llm/core v0.5.0
 	github.com/hollis-labs/libs/security/redact v0.2.0
+	github.com/hollis-labs/manifold-modules/connect v0.3.1-0.20261227143623-e847d86bbc66
 	github.com/hollis-labs/nanite v0.21.0
 	github.com/hollis-labs/substrate v0.1.1-0.20261218013911-42b45b498b3b
 	github.com/hollis-labs/surface v0.39.0

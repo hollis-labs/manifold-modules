@@ -115,6 +115,16 @@ const CODE_TODO = "the selected Surface source predates ids and cited lines in c
 // code spans read, so a regression there fails instead of turning the cases into todos.
 const codeRequired = Boolean(process.env.SURFACE_SOURCE) || process.env.CITE_CORPUS_CODE === "required"
 
+// Whether the selected Surface's Markdown transform verifies a bare ULID in prose (a chip only once
+// it resolves, if-found) as it does in code. Older sources chip it unconditionally; the cases that
+// expect if-found in prose are todos until the pin moves to a Surface that does (Surface #211).
+const verifiesProse = remarked("Item 07ZZZZZZZZZZZZZZZZZZZZZZZ1 holds it.")[0]?.[2] === "if-found"
+const PROSE_TODO = "the selected Surface source chips a bare ULID in prose without a lookup (before Surface #211)"
+// Paired with a given Surface source (SURFACE_SOURCE, or CITE_CORPUS_PROSE=required), prose must be verified.
+const proseRequired = Boolean(process.env.SURFACE_SOURCE) || process.env.CITE_CORPUS_PROSE === "required"
+/** A case expecting an if-found reference in its prose (not in a code span). */
+const ifFoundInProse = (c: Case) => !c.text.includes("`") && (c.remark ?? []).some((r) => r[2] === "if-found")
+
 describe("the Cite detection corpus, as Tachyon's page reads it", () => {
   const cases = corpus.cases as Case[]
   for (const c of cases) {
@@ -122,6 +132,9 @@ describe("the Cite detection corpus, as Tachyon's page reads it", () => {
     it(`detect: ${c.id}`, { todo }, () => assert.deepEqual(detected(c.text), c.refs, c.text))
     if (!liteReads(c.text)) continue
     const code = c.remark?.length && c.text.includes("`") && !readsCode && !codeRequired ? CODE_TODO : undefined
-    it(`remark: ${c.id}`, { todo: todo ?? code }, () => assert.deepEqual(remarked(c.text), c.remark ?? c.refs, c.text))
+    const prose = ifFoundInProse(c) && !verifiesProse && !proseRequired ? PROSE_TODO : undefined
+    it(`remark: ${c.id}`, { todo: todo ?? code ?? prose }, () =>
+      assert.deepEqual(remarked(c.text), c.remark ?? c.refs, c.text),
+    )
   }
 })
