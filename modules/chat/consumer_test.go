@@ -213,3 +213,27 @@ func TestServerSideTetherCallsSendTheConsumer(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionProbeNamesTheConsumer(t *testing.T) {
+	var got []string
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.Path+"="+r.Header.Get(headerConsumer))
+		// A host that requires the header, as an enforcing consumer guard does.
+		if r.Header.Get(headerConsumer) == "" && r.URL.Path == "/seats" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"seats":[]}`))
+	}))
+	defer host.Close()
+	if _, err := checkConnection(t.Context(), "service", host.URL, "", "tachyon"); err != nil {
+		t.Fatalf("service probe with consumer: %v", err)
+	}
+	if _, err := checkConnection(t.Context(), "service", host.URL, "", ""); err == nil {
+		t.Fatal("probe without a consumer passed a host that requires one")
+	}
+	_, _ = checkConnection(t.Context(), "app", host.URL, "", "tachyon")
+	if len(got) != 3 || got[0] != "/seats=tachyon" || got[1] != "/seats=" || strings.HasSuffix(got[2], "=tachyon") {
+		t.Fatalf("probes: %v", got)
+	}
+}

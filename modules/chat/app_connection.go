@@ -26,7 +26,8 @@ func appRoute(path string) (string, bool) {
 
 // Probe just the requested directory. Never retry another protocol or send
 // credentials to a redirected URL. Do not reflect upstream error bodies.
-func checkConnection(ctx context.Context, kind, endpoint, token string) (string, error) {
+// consumer is this app's identity for a Tether host (a service connection); app connections get none.
+func checkConnection(ctx context.Context, kind, endpoint, token, consumer string) (string, error) {
 	path := "/seats"
 	if kind == "app" {
 		path, _ = appRoute(path)
@@ -52,6 +53,9 @@ func checkConnection(ctx context.Context, kind, endpoint, token string) (string,
 	}
 	if token != "" {
 		req.Header.Set(proxyHeaderAuth, "Bearer "+token)
+	}
+	if kind != "app" {
+		stampConsumerHeader(req.Header, consumer)
 	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
