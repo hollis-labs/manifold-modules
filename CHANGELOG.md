@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Connect: code highlighting through the Diff Service.** `connect.HighlightBlocks` sends a batch of code blocks to `/v1/highlight` and returns each block's lines as role-tagged tokens, never HTML, for the app's palette to colour. `connect.ShikiRole` maps the pinned github-light colours to roles. Each failed block is reported separately, and the batch fails as one on transport, denial or schema errors.
+
 - **Topics: what you and each agent are working through.** A new `topics` module, and a Topics button beside Activity in Agent Chat. Each topic has a list of items to check off, with the one in focus first and the rest in priority order; the agent sets the order and you can drag to change it. Settle & archive takes a topic off the list without checking anything off. A topic belongs to an agent and one chat manages it at a time, until it is released, settled, moved by you, or its chat is archived or deleted. With each topic the agent keeps the story so far, where you left off, how you work on it and what it relates to, so its next chat can pick it up. Select the `topics` module to get it; agents need this app's tools (`topic_*`) granted by their host. Chat now publishes `chat.session.archived`.
 
 - **Agent Chat: no "Primary" under agent names.** Agents on the app's own connection show just their name, with their sessions underneath. Agents on other connections still name theirs.
