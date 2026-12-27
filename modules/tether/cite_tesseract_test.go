@@ -91,3 +91,74 @@ func TestTesseractPreviewIsBoundedMarkdown(t *testing.T) {
 		t.Fatal("a blank body has a preview")
 	}
 }
+
+func TestTesseractRecordListsItsHistory(t *testing.T) {
+	const history = `{"results":[` +
+		`{"revision_id":"r3","item_id":"` + sampleItem + `","domain":"knowledge","namespace":"project/example/notes/handoffs","key":"sample-key","created_at":"2099-01-02T03:12:00Z","author":{"agent_id":"sample-agent"},"payload":{"body":"# Sample note\n\n- point"}},` +
+		`{"revision_id":"r2","item_id":"` + sampleItem + `","created_at":"2099-01-02T02:40:00Z","author":{"agent_id":"sample-agent"}},` +
+		`{"revision_id":"r1","item_id":"` + sampleItem + `","created_at":"2099-01-01T09:00:00Z","author":{"agent_id":"other-agent"}}]}`
+	g := &gateway{answers: map[string]string{"tesseract_history " + sampleItem: history}}
+	m := &mod{link: g}
+	h := moduletest.Start(t, m)
+	k := refKind(t, h, "tesseract.item")
+	rec, err := k.Record(context.Background(), h, sampleItem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var revs []string
+	for _, f := range rec.Fields {
+		if f.Label == "Revision" {
+			revs = append(revs, f.Value)
+		}
+	}
+	want := []string{"2099-01-02T03:12:00Z · sample-agent", "2099-01-02T02:40:00Z · sample-agent", "2099-01-01T09:00:00Z · other-agent"}
+	if strings.Join(revs, "|") != strings.Join(want, "|") {
+		t.Fatalf("history %q, want %q", revs, want)
+	}
+	// A card's preview reads the newest only, and lists no history.
+	got, err := k.Resolve(context.Background(), h, []string{sampleItem})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range got[sampleItem].Fields {
+		if f.Label == "Revision" {
+			t.Fatalf("a preview lists history: %+v", got[sampleItem].Fields)
+		}
+	}
+	if hv := historyArgs(map[string]any{}, false)["limit"]; hv != 1 {
+		t.Fatalf("preview limit %v", hv)
+	}
+	if hv := historyArgs(map[string]any{}, true)["limit"]; hv != historyLimit {
+		t.Fatalf("record limit %v", hv)
+	}
+}
+
+func TestTesseractKeepsIndentedCode(t *testing.T) {
+	body := "\n    # Keep this code\n    more code\n\nAfter the code.\n"
+	e := tesseractEntity(tesseractRevision{
+		ItemID: sampleItem, Domain: "knowledge", Namespace: "project/example/notes/handoffs", Key: "sample-key",
+		Payload: struct {
+			Summary string `json:"summary"`
+			Body    string `json:"body"`
+		}{Body: body},
+	}, true)
+	// Indented four spaces, the first line is code: no heading, so its "#" stays in the title.
+	if e.Title != "# Keep this code" {
+		t.Fatalf("title %q", e.Title)
+	}
+	want := []string{"    # Keep this code", "    more code", "", "After the code."}
+	if e.Preview == nil || strings.Join(e.Preview.Lines, "|") != strings.Join(want, "|") {
+		t.Fatalf("preview lines %q, want %q", e.Preview.Lines, want)
+	}
+	if e.Body != body {
+		t.Fatalf("record body changed: %q", e.Body)
+	}
+	// A real heading is still the title, without its "#".
+	if got := firstLine("\n# Sample note\n\ntext"); got != "Sample note" {
+		t.Fatalf("heading title %q", got)
+	}
+	// A hard line break (two trailing spaces) is kept.
+	if p := markdownPreview("line one  \nline two"); p == nil || p.Lines[0] != "line one  " {
+		t.Fatalf("trailing spaces: %+v", p)
+	}
+}

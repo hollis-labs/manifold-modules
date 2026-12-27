@@ -16,7 +16,7 @@ export function createSessionKind(): RefKind {
   return {
     id: TETHER_SESSION_KIND,
     label: "Tether session",
-    icon: "terminal",
+    icon: "agent",
     priority: 86,
     parseTach: (service, id) =>
       ["session", "tether.session"].includes(service) &&
