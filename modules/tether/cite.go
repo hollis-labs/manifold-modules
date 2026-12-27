@@ -39,6 +39,11 @@ var (
 	urnRe     = regexp.MustCompile(`^msg://[a-z][a-z0-9-]{0,31}/[A-Za-z0-9_.@:/-]{1,300}$`)
 	uuidRe    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	casterRe  = regexp.MustCompile(`^caster://[A-Za-z0-9_.-]{1,128}/[A-Za-z0-9_.:-]{1,256}$`)
+	// A bare memory key is read only under a known namespace root, as the page reads it, so
+	// "owner/repo#12" stays a pull request and "app#41" is not a key.
+	tessBareKeyRe = regexp.MustCompile(`^([a-z]{3,16}@)?(project|user|agent|shared|global|system)/`)
+	// A message as the page writes it: tach:message/<uuid> (also tach://message/ and msg/).
+	tachMessageRe = regexp.MustCompile(`(?i)^tach:/{0,2}(?:message|msg)/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)
 )
 
 func torqueRe(prefix string) *regexp.Regexp {
@@ -61,22 +66,30 @@ func (m *mod) refs() []module.RefKind {
 				}
 			}
 			// Recognize syntax before ID validation, so malformed written references
-			// still receive Cite's unsupported answer. CW in prose always names a task.
+			// still receive Cite's unsupported answer. CW in prose always names a task, also
+			// written with a leading # as in an issue tracker.
+			torque := strings.TrimPrefix(ref, "#")
 			switch id {
 			case "torque.task":
-				return ref, strings.HasPrefix(ref, "CW-")
+				return torque, strings.HasPrefix(torque, "CW-")
 			case "torque.epic":
-				return ref, strings.HasPrefix(ref, "EP-")
+				return torque, strings.HasPrefix(torque, "EP-")
 			case "torque.project":
-				return ref, strings.HasPrefix(ref, "PRJ-")
+				return torque, strings.HasPrefix(torque, "PRJ-")
 			case "torque.sprint":
-				return ref, strings.HasPrefix(ref, "SP-")
+				return torque, strings.HasPrefix(torque, "SP-")
 			case "torque.plan":
-				return ref, strings.HasPrefix(ref, "PL-")
+				return torque, strings.HasPrefix(torque, "PL-")
 			case "caster.doc":
 				return ref, strings.HasPrefix(ref, "caster://")
 			case "tether.agent":
 				return ref, strings.HasPrefix(ref, "msg://")
+			case "tesseract.key":
+				return ref, tessBareKeyRe.MatchString(ref) && re.MatchString(ref)
+			case "tether.message":
+				if m := tachMessageRe.FindStringSubmatch(ref); m != nil {
+					return strings.ToLower(m[1]), true
+				}
 			}
 			return ref, re.MatchString(ref)
 		}, Kind: id, Label: label, ID: re, Ready: ready,

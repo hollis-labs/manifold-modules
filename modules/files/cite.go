@@ -27,19 +27,36 @@ import (
 const pathKind = "path"
 
 // citePath is what a path reference may look like: absolute, from home, on a remote place, or
-// absolute on a named machine.
-var citePath = regexp.MustCompile(`^(/|~/|remote:[a-z0-9][a-z0-9-]{0,39}/|[A-Za-z0-9][A-Za-z0-9._-]{0,62}:/)[^\x00\n]*$`)
+// absolute on a named machine (whose path does not start "//", so a URL is not a machine path).
+var citePath = regexp.MustCompile(`^(/|~/|remote:[a-z0-9][a-z0-9-]{0,39}/|[A-Za-z0-9][A-Za-z0-9._-]{0,62}:/([^/\x00\n]|$))[^\x00\n]*$`)
+
+// citeLines is a path written with its cited lines after a colon, as agents write them
+// ("main.go:12", "main.go:12-20", "main.go:12:4"), which the reference id carries as "#L12-20".
+var citeLines = regexp.MustCompile(`^(.+?):(\d{1,6})(?:-(\d{1,6})|:\d{1,4})?$`)
+
+// parseCitePath reads a written path reference, its cited lines as the id carries them.
+func parseCitePath(ref, _ string) (string, bool) {
+	if !(strings.HasPrefix(ref, "/") || strings.HasPrefix(ref, "~/") || strings.HasPrefix(ref, "remote:") ||
+		(!strings.Contains(ref, "://") && citePath.MatchString(ref))) {
+		return ref, false
+	}
+	m := citeLines.FindStringSubmatch(ref)
+	if m == nil || !strings.Contains(m[1], "/") {
+		return ref, true
+	}
+	if m[3] != "" && m[3] != m[2] {
+		return m[1] + "#L" + m[2] + "-" + m[3], true
+	}
+	return m[1] + "#L" + m[2], true
+}
 
 // citeText bounds the text a path's record shows.
 const citeText = 64 << 10
 
 func (m *mod) refs() []module.RefKind {
 	return []module.RefKind{{
-		Parse: func(ref, _ string) (string, bool) {
-			return ref, strings.HasPrefix(ref, "/") || strings.HasPrefix(ref, "~/") ||
-				strings.HasPrefix(ref, "remote:") || (!strings.Contains(ref, "://") && citePath.MatchString(ref))
-		},
-		Kind: pathKind, Label: "File path", ID: citePath,
+		Parse: parseCitePath,
+		Kind:  pathKind, Label: "File path", ID: citePath,
 		Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 			out := map[string]module.RefEntity{}
 			for _, id := range ids {

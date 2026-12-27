@@ -1,0 +1,708 @@
+{
+  "about": [
+    "The Cite detection corpus: references as agents write them in Tachyon chats, each in a short neutral sentence.",
+    "Every value is synthetic; names, hosts and paths are placeholders. No transcript text.",
+    "cases: refs is what the page detector (core/detect.ts) finds, in order, as [kind, canonical]; remark, when present,",
+    "is what the Markdown transform (remark.ts) finds instead (a third entry, if-found: a chip only once it resolves).",
+    "server: what the server's reference parser makes of a written reference (an entity card's refs), as kind and id",
+    "after Normalize. status: absent means it must pass; after-cite-4 is a form the Cite 4 kinds add (a todo until",
+    "they land); undetected is deliberately not a reference, for the reason given.",
+    "A test runs the cases whose kinds its registry has. The file is in hollis-labs/surface (web/src/cite/corpus.json,",
+    "page and core kinds) and hollis-labs/manifold-modules (internal/citecorpus/corpus.json, module kinds): byte-identical."
+  ],
+  "settings": {
+    "machines": "studio,build-box=bb",
+    "thisMachine": "studio",
+    "artifactsUrl": "https://artifacts.example.com",
+    "previewDomain": "preview.example.com",
+    "repoShortcuts": ["example-org/app"]
+  },
+  "cases": [
+    {
+      "id": "torque.plain",
+      "text": "Done in CW-20990101-7001.",
+      "refs": [["torque.task", "CW-20990101-7001"]]
+    },
+    {
+      "id": "torque.list",
+      "text": "Parent CW-20990102-4711; children CW-20990102-4712 .. CW-20990102-4719.",
+      "refs": [
+        ["torque.task", "CW-20990102-4711"],
+        ["torque.task", "CW-20990102-4712"],
+        ["torque.task", "CW-20990102-4719"]
+      ]
+    },
+    {
+      "id": "torque.parens",
+      "text": "Step 4 (CW-20990102-5301) is next.",
+      "refs": [["torque.task", "CW-20990102-5301"]]
+    },
+    {
+      "id": "torque.bold",
+      "text": "**CW-20990102-5301** is next.",
+      "refs": [["torque.task", "CW-20990102-5301"]]
+    },
+    {
+      "id": "torque.possessive",
+      "text": "CW-20990102-5301's comments hold the scope.",
+      "refs": [["torque.task", "CW-20990102-5301"]]
+    },
+    {
+      "id": "torque.colon-after",
+      "text": "CW-20990102-5301: done.",
+      "refs": [["torque.task", "CW-20990102-5301"]]
+    },
+    {
+      "id": "torque.comma-list",
+      "text": "Moved CW-20990101-7001,CW-20990101-7002 to review.",
+      "refs": [["torque.task", "CW-20990101-7001"], ["torque.task", "CW-20990101-7002"]]
+    },
+    {
+      "id": "torque.slash-pair",
+      "text": "Steps 4/5 (CW-20990102-5301/CW-20990102-5302) wait on step 2.",
+      "refs": [["torque.task", "CW-20990102-5301"], ["torque.task", "CW-20990102-5302"]]
+    },
+    {
+      "id": "torque.slash-pair-file",
+      "text": "Notes in CW-20990102-4711/CW-20990102-4712.md today.",
+      "refs": [["path.relative", "CW-20990102-4711/CW-20990102-4712.md"]],
+      "note": "A file name after the slash: one path, not a pair of ids."
+    },
+    {
+      "id": "torque.slash-pair-file-review",
+      "text": "CW-20990101-8701/CW-20990101-8702.md",
+      "refs": [["path.relative", "CW-20990101-8701/CW-20990101-8702.md"]],
+      "note": "The reviewer's repro: one relative-path chip."
+    },
+    {
+      "id": "torque.slash-pair-longer",
+      "text": "Draft CW-20990102-4711/CW-20990102-4712-notes here.",
+      "refs": [],
+      "note": "The second id runs on into a longer token: not a pair, and not a path either (as before)."
+    },
+    {
+      "id": "torque.slash-pair-sentence-end",
+      "text": "Closed CW-20990102-4711/CW-20990102-4712.",
+      "refs": [["torque.task", "CW-20990102-4711"], ["torque.task", "CW-20990102-4712"]]
+    },
+    {
+      "id": "torque.slash-pair-dash",
+      "text": "Closed CW-20990102-4711/CW-20990102-4712- next.",
+      "refs": [["torque.task", "CW-20990102-4711"], ["torque.task", "CW-20990102-4712"]]
+    },
+    {
+      "id": "torque.hash",
+      "text": "Picked up #CW-20990101-7001 today.",
+      "refs": [["torque.task", "CW-20990101-7001"]]
+    },
+    {
+      "id": "torque.prefixed",
+      "text": "See torque:CW-20990101-7001 for the plan.",
+      "refs": [["torque.task", "CW-20990101-7001"]]
+    },
+    {
+      "id": "torque.containers",
+      "text": "Epic EP-20990103-0003, project PRJ-20990101-0001, sprint SP-20990104-0002 and plan PL-20990105-0001.",
+      "refs": [
+        ["torque.epic", "EP-20990103-0003"],
+        ["torque.project", "PRJ-20990101-0001"],
+        ["torque.sprint", "SP-20990104-0002"],
+        ["torque.plan", "PL-20990105-0001"]
+      ]
+    },
+    {
+      "id": "torque.channel",
+      "text": "Posted in channel CW-20990101-7003.",
+      "refs": [["torque.task", "CW-20990101-7003"]]
+    },
+    {
+      "id": "torque.table",
+      "text": "| Task | State |\n| --- | --- |\n| CW-20990101-7001 | done |",
+      "refs": [["torque.task", "CW-20990101-7001"]]
+    },
+    {
+      "id": "torque.dashes",
+      "text": "CW-20990101-7001—done, CW-20990101-7002 – next.",
+      "refs": [["torque.task", "CW-20990101-7001"], ["torque.task", "CW-20990101-7002"]]
+    },
+    {
+      "id": "torque.list-items",
+      "text": "- CW-20990101-7001 merged\n- CW-20990101-7002 open",
+      "refs": [["torque.task", "CW-20990101-7001"], ["torque.task", "CW-20990101-7002"]]
+    },
+    {
+      "id": "torque.code",
+      "text": "Task `CW-20990101-7001` is done.",
+      "refs": [],
+      "remark": [["torque.task", "CW-20990101-7001"]],
+      "note": "A code span that is wholly one reference is that reference in Markdown; plain text keeps code literal."
+    },
+    {
+      "id": "torque.lower",
+      "text": "task cw-20990101-7001 again",
+      "refs": [],
+      "status": "undetected",
+      "reason": "Not a form any tool writes; lower case is read as an ordinary word."
+    },
+    {
+      "id": "torque.short-alias",
+      "text": "children 4712 .. 4719",
+      "refs": [],
+      "status": "undetected",
+      "reason": "Bare numbers are ambiguous; the full id is the reference."
+    },
+    {
+      "id": "torque.file-names",
+      "text": "Wrote CW-20990101-7001.md and CW-20990101-7001-notes.",
+      "refs": [],
+      "status": "undetected",
+      "reason": "A file name or a longer token that contains an id is not the id."
+    },
+    {
+      "id": "torque.inside-path",
+      "text": "Notes in tasks/CW-20990101-7001/notes.md",
+      "refs": [["path.relative", "tasks/CW-20990101-7001/notes.md"]]
+    },
+    {
+      "id": "tess.item",
+      "text": "Recorded as tesseract:07ZZZZZZZZZZZZZZZZZZZZZZZ1.",
+      "refs": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ1"]]
+    },
+    {
+      "id": "tess.item-bare",
+      "text": "Item 07ZZZZZZZZZZZZZZZZZZZZZZZ1 holds the decision.",
+      "refs": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ1"]]
+    },
+    {
+      "id": "tess.item-code",
+      "text": "Item `07ZZZZZZZZZZZZZZZZZZZZZZZ1` holds the decision.",
+      "refs": [],
+      "remark": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ1", "if-found"]],
+      "note": "A bare ULID could be a run or turn id: a chip only once it resolves to a record, code otherwise."
+    },
+    {
+      "id": "tess.item-code-prefixed",
+      "text": "Item `tesseract:07ZZZZZZZZZZZZZZZZZZZZZZZ1` holds the decision.",
+      "refs": [],
+      "remark": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ1"]]
+    },
+    {
+      "id": "tess.item-kind-prefix",
+      "text": "Durable policy tesseract.item:07ZZZZZZZZZZZZZZZZZZZZZZZ3 applies.",
+      "refs": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ3"]],
+      "status": "after-cite-4",
+      "reason": "The kind-qualified form; Cite 4 owns the Tesseract kinds."
+    },
+    {
+      "id": "tess.key",
+      "text": "See tesseract:project/example/notes/ops#sample-key.",
+      "refs": [["tesseract.key", "project/example/notes/ops#sample-key"]]
+    },
+    {
+      "id": "tess.key-domain",
+      "text": "Design at tesseract:knowledge@project/example/notes/designs#sample-design.",
+      "refs": [["tesseract.key", "knowledge@project/example/notes/designs#sample-design"]]
+    },
+    {
+      "id": "tess.handoff",
+      "text": "Saved to workspace project/example/handoffs, key sample-handoff-1999-01-02.",
+      "refs": [["tesseract.key", "project/example/handoffs#sample-handoff-1999-01-02"]],
+      "status": "after-cite-4",
+      "reason": "The handoff form; Cite 4 adds it and decides its kind id."
+    },
+    {
+      "id": "registry.project",
+      "text": "Owner is registry:project:example-app.",
+      "refs": [["registry.record", "project:example-app"]]
+    },
+    {
+      "id": "registry.tool",
+      "text": "Uses registry:tool:mcp/example/item_get.",
+      "refs": [["registry.record", "tool:mcp/example/item_get"]]
+    },
+    {
+      "id": "registry.parens",
+      "text": "The service (registry:service:example-service) answers.",
+      "refs": [["registry.record", "service:example-service"]]
+    },
+    {
+      "id": "registry.code",
+      "text": "Owner is `registry:project:example-app`.",
+      "refs": [],
+      "remark": [["registry.record", "project:example-app"]]
+    },
+    {
+      "id": "registry.name-only",
+      "text": "The Registry project example-app.",
+      "refs": [],
+      "status": "undetected",
+      "reason": "A display name does not identify a record."
+    },
+    {
+      "id": "forge.pr-short",
+      "text": "Opened example-org/widget#9001.",
+      "refs": [["forge.pr", "github:example-org/widget#9001"]]
+    },
+    {
+      "id": "forge.pr-url",
+      "text": "Review https://github.com/example-org/app/pull/4242.",
+      "refs": [["forge.pr", "github:example-org/app#4242"]]
+    },
+    {
+      "id": "forge.pr-url-files",
+      "text": "Diff at https://github.com/example-org/app/pull/4242/files",
+      "refs": [["forge.pr", "github:example-org/app#4242"]]
+    },
+    {
+      "id": "forge.pr-host",
+      "text": "Also github:example-org/app#4242.",
+      "refs": [["forge.pr", "github:example-org/app#4242"]]
+    },
+    {
+      "id": "forge.pr-shortcut",
+      "text": "Merged app#41 yesterday.",
+      "refs": [["forge.pr", "github:example-org/app#41"]]
+    },
+    {
+      "id": "forge.pr-possessive",
+      "text": "example-org/app#4242's checks pass.",
+      "refs": [["forge.pr", "github:example-org/app#4242"]]
+    },
+    {
+      "id": "forge.pr-code",
+      "text": "Opened `example-org/app#4242` for review.",
+      "refs": [],
+      "remark": [["forge.pr", "github:example-org/app#4242"]]
+    },
+    {
+      "id": "forge.commit-short",
+      "text": "Built example-org/widget@0000abc.",
+      "refs": [["forge.commit", "github:example-org/widget@0000abc"]]
+    },
+    {
+      "id": "forge.commit-url",
+      "text": "Commit https://github.com/example-org/app/commit/00000000000000000000000000000000000c0de1 landed.",
+      "refs": [["forge.commit", "github:example-org/app@00000000000000000000000000000000000c0de1"]]
+    },
+    {
+      "id": "forge.issue-url",
+      "text": "Issue https://github.com/example-org/app/issues/12",
+      "refs": [["url", "https://github.com/example-org/app/issues/12"]]
+    },
+    {
+      "id": "forge.pr-bare",
+      "text": "PR #4242 is open.",
+      "refs": [],
+      "status": "undetected",
+      "reason": "No repository; write owner/repo#N."
+    },
+    {
+      "id": "forge.sha-bare",
+      "text": "Built from 0000abc, then 0000def.",
+      "refs": [],
+      "status": "undetected",
+      "reason": "A bare hash has no repository and reads like any hex word; write owner/repo@sha."
+    },
+    {
+      "id": "forge.repo-version",
+      "text": "example-org/app v9.8.7",
+      "refs": []
+    },
+    {
+      "id": "path.machine-line",
+      "text": "See studio:/data/example/app/main.go:12.",
+      "refs": [["path", "studio:/data/example/app/main.go#L12"]]
+    },
+    {
+      "id": "path.machine-range",
+      "text": "Lines studio:/data/example/app/main.go:12-20 changed.",
+      "refs": [["path", "studio:/data/example/app/main.go#L12-20"]]
+    },
+    {
+      "id": "path.machine-alias",
+      "text": "Logs at bb:/var/log/app/app.log",
+      "refs": [["path", "build-box:/var/log/app/app.log"]]
+    },
+    {
+      "id": "path.machine-unlisted",
+      "text": "Config other-box:/srv/app/config.yaml:3",
+      "refs": [["path", "other-box:/srv/app/config.yaml#L3"]]
+    },
+    {
+      "id": "path.absolute",
+      "text": "Read /data/example/app/README.md first.",
+      "refs": [["path", "/data/example/app/README.md"]]
+    },
+    {
+      "id": "path.home-line",
+      "text": "Edit ~/dev/app/main.go:42 next.",
+      "refs": [["path", "~/dev/app/main.go#L42"]]
+    },
+    {
+      "id": "path.repo-line",
+      "text": "Change web/src/cite/core/detect.ts:42 only.",
+      "refs": [["path.relative", "web/src/cite/core/detect.ts"]]
+    },
+    {
+      "id": "path.dot-relative",
+      "text": "Run ./scripts/check.sh now.",
+      "refs": [["path.relative", "./scripts/check.sh"]]
+    },
+    {
+      "id": "path.machine-code",
+      "text": "Changed `studio:/data/example/app/main.go:12-20` today.",
+      "refs": [],
+      "remark": [["path", "studio:/data/example/app/main.go#L12-20"]]
+    },
+    {
+      "id": "path.code-spaces",
+      "text": "The file `studio:/data/example/My Notes/plan.md:3` is new.",
+      "refs": [],
+      "remark": [["path", "studio:/data/example/My Notes/plan.md#L3"]]
+    },
+    {
+      "id": "path.plain-code",
+      "text": "Run `/data/example/app/run.sh` now.",
+      "refs": [],
+      "status": "undetected",
+      "reason": "A plain path in code is usually a command to run; only a path a code span alone can hold is read."
+    },
+    {
+      "id": "path.repo-code",
+      "text": "Edit `web/src/cite/remark.ts` next.",
+      "refs": [],
+      "status": "undetected",
+      "reason": "A relative path cannot be resolved; in code it stays code."
+    },
+    {
+      "id": "path.bare-name",
+      "text": "Only detect.ts:42 changed.",
+      "refs": [],
+      "status": "undetected",
+      "reason": "A file name without a directory is ambiguous (host:port, ratios)."
+    },
+    {
+      "id": "path.placeholder",
+      "text": "Cite machine:/absolute/path:line form.",
+      "refs": []
+    },
+    {
+      "id": "artifact.url",
+      "text": "Mock: https://artifacts.example.com/a/project/example/1999-01-02-sample-previews/latest/",
+      "refs": [["artifact", "https://artifacts.example.com/a/project/example/1999-01-02-sample-previews/latest/"]]
+    },
+    {
+      "id": "artifact.url-file",
+      "text": "Report https://artifacts.example.com/a/seat/example/1999-01-02-sample-report/v2/report.html.",
+      "refs": [["artifact", "https://artifacts.example.com/a/seat/example/1999-01-02-sample-report/v2/report.html"]]
+    },
+    {
+      "id": "artifact.id",
+      "text": "Published artifact:seat/example/1999-01-02-sample-report/v2/report.html today.",
+      "refs": [["artifact", "seat/example/1999-01-02-sample-report/v2/report.html"]]
+    },
+    {
+      "id": "artifact.query",
+      "text": "Open https://artifacts.example.com/a/project/example/1999-01-02-sample-mock/latest/?theme=dark",
+      "refs": [
+        ["artifact", "https://artifacts.example.com/a/project/example/1999-01-02-sample-mock/latest/?theme=dark"]
+      ]
+    },
+    {
+      "id": "preview.root",
+      "text": "Try https://sample-demo.preview.example.com/ now.",
+      "refs": [["artifact.preview", "sample-demo"]]
+    },
+    {
+      "id": "preview.page",
+      "text": "Dark: https://sample-demo.preview.example.com/chat?theme=dark",
+      "refs": [["artifact.preview", "sample-demo/chat?theme=dark"]]
+    },
+    {
+      "id": "url.plain",
+      "text": "Docs at https://example.com/docs/page.",
+      "refs": [["url", "https://example.com/docs/page"]]
+    },
+    {
+      "id": "url.angle",
+      "text": "Docs at <https://example.com/docs/page>.",
+      "refs": [["url", "https://example.com/docs/page"]]
+    },
+    {
+      "id": "url.bold",
+      "text": "Preview: **https://example.com/docs/page** (live).",
+      "refs": [["url", "https://example.com/docs/page"]]
+    },
+    {
+      "id": "url.localhost",
+      "text": "Local http://localhost:5173/ runs.",
+      "refs": [["url", "http://localhost:5173/"]]
+    },
+    {
+      "id": "url.ip",
+      "text": "Server http://127.0.0.1:18340/ is up.",
+      "refs": [["url", "http://127.0.0.1:18340/"]]
+    },
+    {
+      "id": "url.labelled",
+      "text": "Read [the docs](https://example.com/docs/page).",
+      "refs": [["url", "https://example.com/docs/page"]],
+      "remark": [],
+      "note": "A labelled link to a page stays a link."
+    },
+    {
+      "id": "url.code",
+      "text": "Open `https://example.com/docs/page` in a browser.",
+      "refs": [],
+      "status": "undetected",
+      "reason": "A URL in code stays code: it is often a placeholder or part of a command."
+    },
+    {
+      "id": "session.seat",
+      "text": "Report to session sample-seat.mz0aaaa1bbbb2c.",
+      "refs": [["tether.session", "sample-seat.mz0aaaa1bbbb2c"]],
+      "status": "after-cite-4",
+      "reason": "Cite 4 adds Tether session references."
+    },
+    {
+      "id": "session.dashed-seat",
+      "text": "Launched by example-launch.mz0aaaa1bbbb3d.",
+      "refs": [["tether.session", "example-launch.mz0aaaa1bbbb3d"]],
+      "status": "after-cite-4",
+      "reason": "Cite 4 adds Tether session references."
+    },
+    {
+      "id": "mail.address",
+      "text": "Mail someone@example-system when done.",
+      "refs": [],
+      "status": "undetected",
+      "reason": "No kind resolves a messaging address yet; a new kind, not a detection fix."
+    },
+    {
+      "id": "tether.urn",
+      "text": "Agent msg://agent/example/agt_07ZZZZZZZZZZZZZZZZZZZZZZZ1 replied.",
+      "refs": [["tether.agent", "msg://agent/example/agt_07ZZZZZZZZZZZZZZZZZZZZZZZ1"]]
+    },
+    {
+      "id": "tether.message",
+      "text": "Message tach:message/00000000-0000-4000-8000-000000000001 arrived.",
+      "refs": [["tether.message", "00000000-0000-4000-8000-000000000001"]]
+    },
+    {
+      "id": "caster.doc",
+      "text": "Doc caster://example/plan-doc changed.",
+      "refs": [["caster.doc", "caster://example/plan-doc"]]
+    },
+    {
+      "id": "ops.workstream",
+      "text": "Workstream ops:sample-stream is open.",
+      "refs": [["ops.workstream", "sample-stream"]]
+    },
+    {
+      "id": "usage.account",
+      "text": "Spend on usage:example-main is fine.",
+      "refs": [["usage.account", "example-main"]]
+    },
+    {
+      "id": "topic.id",
+      "text": "Topic top_0000aaaabbbb and mark mk_0000aaaabbbb.",
+      "refs": [],
+      "status": "undetected",
+      "reason": "Topics and marks have no Cite kind."
+    },
+    {
+      "id": "negatives",
+      "text": "Use C# and issue#12, v0.38.0, 1.2.3/4.5.6, and/or 10/12, project:x, Note:/x, N/A, 2026-12-27.",
+      "refs": []
+    }
+  ],
+  "server": [
+    {
+      "ref": "CW-20990101-7001",
+      "kind": "torque.task",
+      "id": "CW-20990101-7001"
+    },
+    {
+      "ref": "#CW-20990101-7001",
+      "kind": "torque.task",
+      "id": "CW-20990101-7001"
+    },
+    {
+      "ref": "EP-20990103-0003",
+      "kind": "torque.epic",
+      "id": "EP-20990103-0003"
+    },
+    {
+      "ref": "PRJ-20990101-0001",
+      "kind": "torque.project",
+      "id": "PRJ-20990101-0001"
+    },
+    {
+      "ref": "SP-20990104-0002",
+      "kind": "torque.sprint",
+      "id": "SP-20990104-0002"
+    },
+    {
+      "ref": "PL-20990105-0001",
+      "kind": "torque.plan",
+      "id": "PL-20990105-0001"
+    },
+    {
+      "ref": "tesseract:07ZZZZZZZZZZZZZZZZZZZZZZZ1",
+      "kind": "tesseract.item",
+      "id": "07ZZZZZZZZZZZZZZZZZZZZZZZ1"
+    },
+    {
+      "ref": "07ZZZZZZZZZZZZZZZZZZZZZZZ1",
+      "kind": "tesseract.item",
+      "id": "07ZZZZZZZZZZZZZZZZZZZZZZZ1"
+    },
+    {
+      "ref": "tesseract.item:07ZZZZZZZZZZZZZZZZZZZZZZZ3",
+      "kind": "tesseract.item",
+      "id": "07ZZZZZZZZZZZZZZZZZZZZZZZ3"
+    },
+    {
+      "ref": "tesseract:project/example/notes/ops#sample-key",
+      "kind": "tesseract.key",
+      "id": "project/example/notes/ops#sample-key"
+    },
+    {
+      "ref": "tesseract:knowledge@project/example/notes/designs#sample-design",
+      "kind": "tesseract.key",
+      "id": "knowledge@project/example/notes/designs#sample-design"
+    },
+    {
+      "ref": "workspace project/example/handoffs, key sample-handoff-1999-01-02",
+      "kind": "tesseract.key",
+      "id": "project/example/handoffs#sample-handoff-1999-01-02",
+      "status": "after-cite-4",
+      "reason": "The handoff form; Cite 4 adds it."
+    },
+    {
+      "ref": "registry:project:example-app",
+      "kind": "registry.record",
+      "id": "project:example-app"
+    },
+    {
+      "ref": "registry:tool:mcp/example/item_get",
+      "kind": "registry.record",
+      "id": "tool:mcp/example/item_get"
+    },
+    {
+      "ref": "example-org/widget#9001",
+      "kind": "forge.pr",
+      "id": "github:example-org/widget#9001"
+    },
+    {
+      "ref": "github:example-org/app#4242",
+      "kind": "forge.pr",
+      "id": "github:example-org/app#4242"
+    },
+    {
+      "ref": "https://github.com/example-org/app/pull/4242",
+      "kind": "forge.pr",
+      "id": "github:example-org/app#4242"
+    },
+    {
+      "ref": "https://github.com/example-org/app/pull/4242/files",
+      "kind": "forge.pr",
+      "id": "github:example-org/app#4242"
+    },
+    {
+      "ref": "example-org/widget@0000abc",
+      "kind": "forge.commit",
+      "id": "github:example-org/widget@0000abc"
+    },
+    {
+      "ref": "https://github.com/example-org/app/commit/00000000000000000000000000000000000c0de1",
+      "kind": "forge.commit",
+      "id": "github:example-org/app@00000000000000000000000000000000000c0de1"
+    },
+    {
+      "ref": "app#41",
+      "kind": "",
+      "id": "",
+      "status": "after-cite-4",
+      "reason": "A repository shortcut needs the Cite config, which a parser does not read, so it is no reference without a hint. Today tesseract.key's ID (any word#key) claims it as a bare id; Cite 4 should require a namespace root there, as the page does."
+    },
+    {
+      "ref": "artifact:seat/example/1999-01-02-sample-report/v2/report.html",
+      "kind": "artifact",
+      "id": "seat/example/1999-01-02-sample-report/v2/report.html"
+    },
+    {
+      "ref": "https://artifacts.example.com/a/seat/example/1999-01-02-sample-report/v2/report.html",
+      "kind": "",
+      "id": "",
+      "status": "undetected",
+      "reason": "Which URLs are artifacts depends on the configured service; the server parser reads no settings. Give the hint artifact."
+    },
+    {
+      "ref": "https://sample-demo.preview.example.com/",
+      "kind": "",
+      "id": "",
+      "status": "undetected",
+      "reason": "The preview domain is a setting; the server parser reads no settings. Give the hint artifact.preview."
+    },
+    {
+      "ref": "studio:/data/example/app/main.go:12",
+      "kind": "path",
+      "id": "studio:/data/example/app/main.go#L12"
+    },
+    {
+      "ref": "studio:/data/example/app/main.go:12-20",
+      "kind": "path",
+      "id": "studio:/data/example/app/main.go#L12-20"
+    },
+    {
+      "ref": "~/dev/app/main.go:42",
+      "kind": "path",
+      "id": "~/dev/app/main.go#L42"
+    },
+    {
+      "ref": "/data/example/app/README.md",
+      "kind": "path",
+      "id": "/data/example/app/README.md"
+    },
+    {
+      "ref": "web/src/cite/core/detect.ts:42",
+      "kind": "",
+      "id": "",
+      "status": "undetected",
+      "reason": "A relative path has no server kind: nothing says where it is relative to."
+    },
+    {
+      "ref": "msg://agent/example/agt_07ZZZZZZZZZZZZZZZZZZZZZZZ1",
+      "kind": "tether.agent",
+      "id": "msg://agent/example/agt_07ZZZZZZZZZZZZZZZZZZZZZZZ1"
+    },
+    {
+      "ref": "tach:message/00000000-0000-4000-8000-000000000001",
+      "kind": "tether.message",
+      "id": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "ref": "caster://example/plan-doc",
+      "kind": "caster.doc",
+      "id": "caster://example/plan-doc"
+    },
+    {
+      "ref": "ops:sample-stream",
+      "kind": "ops.workstream",
+      "id": "sample-stream"
+    },
+    {
+      "ref": "usage:example-main",
+      "kind": "usage.account",
+      "id": "example-main"
+    },
+    {
+      "ref": "sample-seat.mz0aaaa1bbbb2c",
+      "kind": "tether.session",
+      "id": "sample-seat.mz0aaaa1bbbb2c",
+      "status": "after-cite-4",
+      "reason": "Cite 4 adds Tether session references."
+    }
+  ]
+}
