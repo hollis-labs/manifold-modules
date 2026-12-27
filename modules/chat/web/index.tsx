@@ -38,10 +38,10 @@ import {
   type Desk,
   handleComposerSmallPieceShortcut,
   Icon,
+  keepPlainReferences,
   type ModuleAPI,
   type ModuleWeb,
   ObjectActionsMenu,
-  rememberPlainReferences,
   setSetting,
   useComposerChips,
   useCurrentSmallPiece,
@@ -245,23 +245,26 @@ const runtimeKey = (at: QueuedSession) => `${at.base}:${at.session}`
  */
 const queuedPlain = new Map<string, string[]>()
 
-/** Send a queued message; the turn it makes takes what it keeps as text, a refused send takes nothing. */
+/**
+ * Send a queued message. The store draws its turn as the send starts (before it awaits the host),
+ * so what the message keeps as text is bound to that turn's own id, never matched by its text.
+ * Kept for the next try until a send is taken.
+ */
 async function sendKeeping<T extends { ok: boolean }>(
+  store: { get(): { ids: readonly string[]; items: Readonly<Record<string, { kind: string }>> } },
   id: string | undefined,
-  text: string,
   send: () => Promise<T>,
 ): Promise<T> {
   const keys = id ? queuedPlain.get(id) : undefined
-  const held = keys?.length ? rememberPlainReferences(text, keys) : undefined
-  try {
-    const result = await send()
-    if (!result.ok) held?.withdraw()
-    else if (id) queuedPlain.delete(id)
-    return result
-  } catch (err) {
-    held?.withdraw()
-    throw err
-  }
+  if (!keys?.length) return send()
+  const before = new Set(store.get().ids)
+  const sending = send()
+  const now = store.get()
+  const turn = now.ids.find((i) => !before.has(i) && now.items[i]?.kind === "user")
+  if (turn) keepPlainReferences(turn, keys)
+  const result = await sending
+  if (result.ok && id) queuedPlain.delete(id)
+  return result
 }
 
 /** Hold the session's runtime (its conversation and its queue), opening it if it is not open. */
@@ -272,8 +275,8 @@ function acquireRuntime(at: QueuedSession): SessionRuntime {
     const queue = createSessionQueue(
       {
         send: (text, quick, id) =>
-          sendKeeping(id, text, () => store.trySend(text, { queued: true, ...(quick ? { quick: true } : {}) })),
-        sendNow: (text, id) => sendKeeping(id, text, () => store.trySend(text, { queued: true, now: true })),
+          sendKeeping(store, id, () => store.trySend(text, { queued: true, ...(quick ? { quick: true } : {}) })),
+        sendNow: (text, id) => sendKeeping(store, id, () => store.trySend(text, { queued: true, now: true })),
         onRunEnd: store.onRunEnd,
         inputElsewhere: () => {
           const holder = store.get().holder
@@ -1974,10 +1977,15 @@ function Composer({
     if (quickModel && original) setQuickChoice(original.quick === true)
     const current = shared.get()
     const next = current.trim() ? `${text}\n\n${current}` : text
-    // What it kept as text comes back with it: its references are first in the draft, as they were.
-    const plain = queuedPlain.get(id)
+    // What it kept as text comes back with it, at the start of the draft; what the draft kept moves
+    // past it. The edit says exactly what went where (the text alone cannot when they repeat).
+    const plain = queuedPlain.get(id) ?? []
     queuedPlain.delete(id)
-    if (plain) refChips.keepAsText(next, plain)
+    refChips.keepAsText(
+      next,
+      plain,
+      current.trim() ? { start: 0, end: 0, text: `${text}\n\n` } : { start: 0, end: current.length, text },
+    )
     setDraft(next)
     // After the chip (and a menu opened on it) has gone, so nothing hands the focus back elsewhere.
     requestAnimationFrame(() => {
