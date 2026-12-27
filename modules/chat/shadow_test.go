@@ -109,3 +109,76 @@ func TestShadowAudienceAndDecision(t *testing.T) {
 		t.Fatal("bad proposal")
 	}
 }
+
+func TestShadowIndependentAsks(t *testing.T) {
+	m := &mod{}
+	h := moduletest.Start(t, m)
+	ctx := t.Context()
+	if err := h.Settings.Set(ctx, "front_desk_trial", true); err != nil {
+		t.Fatal(err)
+	}
+	db := h.Store()
+	const viewer = "user:owner"
+	if _, err := db.Exec("INSERT INTO chat_shadow(viewer,origin,since,revision) VALUES(?,?,?,1)", viewer, "source:worker", "2026-12-27T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	in := sample{Thread: "first/chat", Message: "r1/m1", Excerpt: "Which host? Can we deploy tonight?", Observed: "2026-12-27T00:10:00Z"}
+	save := func() {
+		t.Helper()
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if err := saveSample(ctx, tx, viewer, "source:worker", in); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	owner := module.User{ID: "owner", Kind: "user", Role: "owner"}
+	review := func(method, path, body string) []sample {
+		t.Helper()
+		var s shadowState
+		if err := json.Unmarshal([]byte(sourceRequest(t, h, owner, method, path, body, 200)), &s); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.Samples) != 2 {
+			t.Fatal(s)
+		}
+		return s.Samples
+	}
+	parts := review("GET", "/shadow", "")
+	if parts[0].ID == parts[1].ID || parts[0].Position != 1 || parts[1].Total != 2 || parts[0].Proposal != "clarify" || parts[1].Proposal != "owner" {
+		t.Fatal(parts)
+	}
+	review("POST", "/shadow/review", fmt.Sprintf(`{"revision":1,"id":%d,"correction":"owner"}`, parts[0].ID))
+	save()
+	again := review("GET", "/shadow", "")
+	if again[0].ID != parts[0].ID || again[1].ID != parts[1].ID || again[0].Correction != "owner" || again[1].Correction != "" {
+		t.Fatal(again)
+	}
+}
+
+func TestShadowBoundaries(t *testing.T) {
+	for _, x := range []struct {
+		body string
+		n    int
+		hold bool
+	}{
+		{"Use a or b?", 1, false},
+		{"Is the URL https://example.test/?q=X valid? Who owns it?", 2, false},
+		{"What changed and which host failed?", 1, true},
+		{"1. Confirm target\n2. Select owner", 2, false},
+		{"Which host? Is it ready? No rush.", 2, false},
+		{"Quoted:\n> Who?\n> Where?", 1, true},
+		{strings.Repeat("Ask? ", 34), 1, true},
+	} {
+		parts, hold := splitAsks(x.body)
+		if hold != x.hold || len(parts) != x.n {
+			t.Errorf("parts %q hold %v", parts, hold)
+		}
+	}
+}

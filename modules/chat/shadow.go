@@ -23,6 +23,9 @@ type shadowState struct {
 	Samples  []sample `json:"samples"`
 }
 type sample struct {
+	kind       string
+	Position   int    `json:"position"`
+	Total      int    `json:"total"`
 	ID         int64  `json:"id"`
 	Thread     string `json:"thread"`
 	Message    string `json:"message"`
@@ -58,11 +61,8 @@ func (s *shadowState) add(thread, id, at, kind, body string) {
 	if when.Before(since) || strings.TrimSpace(body) == "" {
 		return
 	}
-	excerpt := []rune(strings.TrimSpace(body))
-	if len(excerpt) > 1600 {
-		excerpt = append(excerpt[:1600], '…')
-	}
-	s.Samples = append(s.Samples, sample{Thread: thread, Message: id, Observed: at, Excerpt: string(excerpt), Proposal: proposal(kind, body)})
+	s.Samples = append(s.Samples, sample{Thread: thread, Message: id, Observed: at, Excerpt: strings.TrimSpace(body), kind: kind})
+
 }
 
 func (m *mod) shadowMail(ctx context.Context, s *shadowState, key string) error {
@@ -331,7 +331,7 @@ func (m *mod) shadow(w http.ResponseWriter, r *http.Request) {
 			fail(400, "Invalid correction.")
 			return
 		}
-		result, err := db.ExecContext(ctx, `UPDATE chat_shadow_samples SET correction=? WHERE viewer=? AND origin=? AND id=?
+		result, err := db.ExecContext(ctx, `UPDATE chat_shadow_items SET correction=? WHERE sample IN (SELECT id FROM chat_shadow_samples WHERE viewer=? AND origin=?) AND id=?
    AND EXISTS (SELECT 1 FROM chat_shadow WHERE viewer=? AND revision=?)`, in.Correction, viewer, state.Origin, in.ID, viewer, state.Revision)
 		if err != nil {
 			unavailable()
@@ -359,8 +359,7 @@ func (m *mod) shadow(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, v := range state.Samples {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO chat_shadow_samples(viewer,origin,thread,message,observed,excerpt,proposal)
-    VALUES(?,?,?,?,?,?,?) ON CONFLICT(viewer,origin,thread,message) DO NOTHING`, viewer, state.Origin, v.Thread, v.Message, v.Observed, v.Excerpt, v.Proposal); err != nil {
+			if err := saveSample(ctx, tx, viewer, state.Origin, v); err != nil {
 				unavailable()
 				return
 			}
@@ -372,16 +371,21 @@ func (m *mod) shadow(w http.ResponseWriter, r *http.Request) {
 	}
 	state.Samples = nil
 	if state.Origin != "" {
-		rows, err := db.QueryContext(ctx, `SELECT id,thread,message,observed,excerpt,proposal,correction FROM chat_shadow_samples
-  WHERE viewer=? AND origin=? ORDER BY id DESC LIMIT 100`, viewer, state.Origin)
+		rows, err := db.QueryContext(ctx, `SELECT i.id,s.thread,s.message,s.observed,i.excerpt,i.proposal,i.correction,i.position,i.total
+  FROM chat_shadow_samples s JOIN chat_shadow_items i ON i.sample=s.id
+  WHERE s.viewer=? AND s.origin=? ORDER BY s.id DESC,i.position LIMIT 101`, viewer, state.Origin)
 		if err != nil {
 			unavailable()
 			return
 		}
 		defer rows.Close()
 		for rows.Next() {
+			if len(state.Samples) == 100 {
+				state.Warning += " Showing the latest 100 proposals. Older items remain stored."
+				break
+			}
 			var v sample
-			if rows.Scan(&v.ID, &v.Thread, &v.Message, &v.Observed, &v.Excerpt, &v.Proposal, &v.Correction) != nil {
+			if rows.Scan(&v.ID, &v.Thread, &v.Message, &v.Observed, &v.Excerpt, &v.Proposal, &v.Correction, &v.Position, &v.Total) != nil {
 				unavailable()
 				return
 			}

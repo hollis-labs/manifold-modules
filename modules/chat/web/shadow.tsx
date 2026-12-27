@@ -16,7 +16,9 @@ type Sample = {
   message: string
   observed: string
   excerpt: string
-  proposal: Choice
+  position: number
+  total: number
+  proposal: Choice | "review"
   correction: Choice | ""
 }
 interface Review {
@@ -138,10 +140,16 @@ export function useShadow(api: ModuleAPI, enabled: boolean, agents: Seat[]) {
                 {review.samples?.map((item) => (
                   <section key={item.id} className="flex flex-col gap-2 border-t pt-3">
                     <div className="break-all type-meta text-muted-foreground">
-                      {new Date(item.observed).toLocaleString()} · {item.thread} · {item.message}
+                      {new Date(item.observed).toLocaleString()} · {item.thread} · {item.message} · #{item.id}
+                      {item.total > 1 && ` · Part ${item.position} of ${item.total}`}
                     </div>
                     <p className="whitespace-pre-wrap break-words">{item.excerpt}</p>
-                    <p className="type-label">Proposed · {choices[item.proposal]}</p>
+                    <p className="type-label">
+                      Proposed ·{" "}
+                      {item.proposal === "review"
+                        ? "Check the complete request in the original thread"
+                        : choices[item.proposal]}
+                    </p>
                     {item.proposal === "clarify" && (
                       <p>What are the options, your recommendation and the main trade-off?</p>
                     )}
