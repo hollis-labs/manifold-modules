@@ -46,7 +46,7 @@ func TestMailboxBoundToOwnerAndEndpoint(t *testing.T) {
 				if r.URL.Query().Get("with") != "a@test" {
 					t.Error("wrong history filter")
 				}
-				fmt.Fprint(w, `{"messages":[{"id":"m2","from":"a@other","to":"me@test","text":"private"},{"id":"m1","from":"a@test","to":"me@test","text":"mine"}]}`)
+				fmt.Fprint(w, `{"messages":[{"id":"m2","from":"a@other","to":"me@test","text":"private"},{"id":"m1","from":"a@test","to":"me@test","text":"mine","created_at":"2099-01-01T00:00:00Z"}]}`)
 				return
 			}
 			var payload map[string]any
@@ -94,6 +94,15 @@ func TestMailboxBoundToOwnerAndEndpoint(t *testing.T) {
 	if got := call("GET", path, "", 200); !strings.Contains(got, "mine") || strings.Contains(got, "private") {
 		t.Fatal("history crossed addresses")
 	}
+	if err := h.Settings.Set(t.Context(), "front_desk_trial", true); err != nil {
+		t.Fatal(err)
+	}
+	call("PUT", "/shadow", fmt.Sprintf(`{"origin":"mail:%s","revision":0}`, key), 200)
+	var trial shadowState
+	if json.Unmarshal([]byte(call("POST", "/shadow/check", `{"revision":1}`, 200)), &trial) != nil || len(trial.Samples) != 1 || trial.Samples[0].Excerpt != "mine" || sends.Load() != 0 {
+		t.Fatalf("mail trial crossed a boundary: %+v", trial)
+	}
+	call("PUT", "/shadow", `{"origin":"","revision":1}`, 200)
 	input := `{"id":"00000000-0000-4000-8000-000000000000","text":"answer","reply":"m1","sent":"2026-01-01T00:00:00Z"}`
 	call("POST", path, strings.Replace(input, "m1", "m2", 1), 400)
 	call("POST", path, strings.Replace(input, "{", `{"to":"a@other",`, 1), 400)

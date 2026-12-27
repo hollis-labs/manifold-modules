@@ -117,3 +117,13 @@ Choose a machine tab in **Manage agents**, or choose **Manage agent** from an in
 - **Review changes → Save changes** changes the provider or model for one installation. The next message starts a fresh provider session. Existing messages stay visible in chat. Earlier turns are not forwarded to the new session.
 - **Remove from machine → Confirm removal** stops the agent and takes it out of service for everyone using that machine. Its saved workspace and history remain there. Find it under **Manage agents → [machine] → Removed** to restore it.
 - For a personal list change, use **Hide from the roster** or **Remove from chat**. These never modify the installation.
+
+## Front desk shadow trial
+
+An owner can enable **Front desk shadow trial** in Chat settings. It defaults off. In an eligible service agent or mailbox contact’s action menu, choose **Front desk** and **Start shadow**. One source and agent pair per owner can participate at a time. A mail contact and a session agent remain separate even when their names match.
+
+While Chat is open, the panel checks every 30 seconds. Refresh checks immediately. Normal delivery continues. The observer reads the latest 25 runs for each open conversation or 100 mailbox messages. Long histories, closed sessions, unavailable sources or clock differences may leave gaps. There is no ingestion guarantee. Only completed assistant text and incoming mail after enrollment are eligible. Hosts must correctly label automated and peer turns. No message is sent, acknowledged, collected or marked read by the observer.
+
+The preview uses simple rules to propose an owner decision, a clarification or a digest. Corrections are review data only. The owner’s private Chat store keeps source identifiers, excerpts of up to 1,600 characters and the latest correction separately from the original proposal. The panel shows the most recent 100 stored entries for that origin, including earlier trials. Choose **Return to Direct** or **Stop shadow** to stop sampling. This preserves previous review records. Turning off the setting suspends the trial until re-enabled. Relay and automatic decisions are unavailable.
+
+The host assigns a separate item ID to each clear question or list item before proposing a disposition. Stable item IDs are private to this store. They are review references only. A correction changes one item and has no delivery effect. Ambiguous requests and text too long for a complete preview require checking the source. Existing single-item reviews keep their IDs and previous corrections when upgrading.

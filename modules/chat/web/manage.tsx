@@ -93,6 +93,7 @@ export function SeatMenu({
   onRemove,
   onDetails,
   onManage,
+  onShadow,
   onRename,
 }: {
   seat: SeatInfo
@@ -107,6 +108,7 @@ export function SeatMenu({
   onRemove: () => void
   onDetails: () => void
   onManage?: () => void
+  onShadow?: () => void
   onRename: () => void
 }) {
   return (
@@ -123,6 +125,11 @@ export function SeatMenu({
         }
       />
       <DropdownMenuContent align="end">
+        {onShadow && (
+          <DropdownMenuItem onClick={onShadow}>
+            <Icon name="inbox" size={13} /> Front desk
+          </DropdownMenuItem>
+        )}
         {onNew && (
           <DropdownMenuItem onClick={onNew}>
             <Icon name="plus" size={13} /> New session
