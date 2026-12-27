@@ -240,18 +240,21 @@ func TestConnectionProbeNamesTheConsumer(t *testing.T) {
 
 func TestWithoutAnyConsumer(t *testing.T) {
 	cases := map[string]string{
-		"":                                   "",
-		"a=1&b=2":                            "a=1&b=2",
-		"q=a+b&x=%2F&&y=&z":                  "q=a+b&x=%2F&&y=&z", // byte for byte, empty parts too
-		"any_consumer=1":                     "",
-		"a=1&any_consumer=1&b=x%20y":         "a=1&b=x%20y",
-		"any_consumer=1&any_consumer=0&a=1":  "a=1", // repeated, any value
-		"ANY_CONSUMER=1&Any_Consumer=1&a=2":  "a=2", // any letter case
-		"any%5Fconsumer=1&%61ny_consumer=1":  "",    // escaped names
-		"any_consumer&a=1":                   "a=1", // no value
-		"many_consumers=1&any_consumer_x=1":  "many_consumers=1&any_consumer_x=1",
-		"consumer=ops&context.consumer=ops":  "consumer=ops&context.consumer=ops", // a narrowing filter, not the break glass
-		"since=2026-01-01T00%3A00%3A00Z&n=5": "since=2026-01-01T00%3A00%3A00Z&n=5",
+		"":                                  "",
+		"a=1&b=2":                           "a=1&b=2",
+		"q=a+b&x=%2F&&y=&z":                 "q=a+b&x=%2F&&y=&z", // byte for byte, empty parts too
+		"any_consumer=1":                    "",
+		"a=1&any_consumer=1&b=x%20y":        "a=1&b=x%20y",
+		"any_consumer=1&any_consumer=0&a=1": "a=1", // repeated, any value
+		"ANY_CONSUMER=1&Any_Consumer=1&a=2": "a=2", // any letter case
+		"any%5Fconsumer=1&%61ny_consumer=1": "",    // escaped names
+		"any_consumer&a=1":                  "a=1", // no value
+		"many_consumers=1&any_consumer_x=1": "many_consumers=1&any_consumer_x=1",
+		// Not the parameter: a name with spaces around it is another parameter to a query parser.
+		"%20any_consumer=1&any_consumer+=1&a=1": "%20any_consumer=1&any_consumer+=1&a=1",
+		"+ANY_CONSUMER=1&Any_Consumer%20=1":     "+ANY_CONSUMER=1&Any_Consumer%20=1",
+		"consumer=ops&context.consumer=ops":     "consumer=ops&context.consumer=ops", // a narrowing filter, not the break glass
+		"since=2026-01-01T00%3A00%3A00Z&n=5":    "since=2026-01-01T00%3A00%3A00Z&n=5",
 	}
 	for in, want := range cases {
 		if got := withoutAnyConsumer(in); got != want {
