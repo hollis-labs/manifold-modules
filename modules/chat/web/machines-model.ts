@@ -47,24 +47,27 @@ export function unconnected<T extends PairedMachine>(hosts: readonly T[]): T[] {
 export interface PairedState {
   hosts: PairedMachine[]
   applied: number
-  local: Record<string, { source: string; after: number }>
+  local: ReadonlyMap<string, { source: string; after: number }>
 }
 
-export const emptyPaired: PairedState = { hosts: [], applied: 0, local: {} }
+export const emptyPaired: PairedState = { hosts: [], applied: 0, local: new Map() }
 
 /** Apply a server read issued as number `seq`; stale reads are ignored. */
 export function applyRead(state: PairedState, seq: number, hosts: PairedMachine[]): PairedState {
   if (seq <= state.applied) return state
-  const local = Object.fromEntries(Object.entries(state.local).filter(([, v]) => v.after >= seq))
+  const local = new Map([...state.local].filter(([, v]) => v.after >= seq))
   return { hosts, applied: seq, local }
 }
 
 /** Record a connect (`source` set) or disconnect (`source` empty) made here, before read `issued + 1`. */
 export function markSource(state: PairedState, name: string, source: string, issued: number): PairedState {
-  return { ...state, local: { ...state.local, [name]: { source, after: issued } } }
+  return { ...state, local: new Map(state.local).set(name, { source, after: issued }) }
 }
 
 /** The paired machines with local changes applied. */
 export function pairedView(state: PairedState): PairedMachine[] {
-  return state.hosts.map((h) => (h.name in state.local ? { ...h, source: state.local[h.name].source } : h))
+  return state.hosts.map((h) => {
+    const change = state.local.get(h.name)
+    return change ? { ...h, source: change.source } : h
+  })
 }

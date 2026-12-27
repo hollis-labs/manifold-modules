@@ -57,7 +57,7 @@ test("a connect made here holds until a newer read confirms it", () => {
     { name: "util-3", source: "src_9" },
     { name: "build-1", source: "" },
   ])
-  assert.deepEqual(st.local, {})
+  assert.equal(st.local.size, 0)
   assert.deepEqual(names(st), ["build-1"])
 })
 
@@ -71,4 +71,19 @@ test("a disconnect made here offers the machine again before the read returns", 
   let st = applyRead(emptyPaired, 1, [{ name: "util-3", source: "src_9" }])
   st = markSource(st, "util-3", "", 1)
   assert.deepEqual(names(st), ["util-3"])
+})
+
+test("machine names that are Object.prototype keys are ordinary names", () => {
+  for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+    const st = applyRead(emptyPaired, 1, [
+      { name, source: "src_1" },
+      { name: "util-3", source: "" },
+    ])
+    assert.deepEqual(names(st), ["util-3"], name)
+    assert.equal(pairedView(st)[0].source, "src_1", name)
+    const off = markSource(st, name, "", 1)
+    assert.deepEqual(names(off), [name, "util-3"], name)
+    const settled = applyRead(off, 2, [{ name, source: "" }])
+    assert.equal(settled.local.size, 0, name)
+  }
 })
