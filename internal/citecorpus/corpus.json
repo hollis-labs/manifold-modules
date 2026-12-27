@@ -171,7 +171,9 @@
     {
       "id": "tess.item-bare",
       "text": "Item 07ZZZZZZZZZZZZZZZZZZZZZZZ1 holds the decision.",
-      "refs": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ1"]]
+      "refs": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ1"]],
+      "remark": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ1", "if-found"]],
+      "note": "In prose as in code, a bare ULID could be a run or turn id: a chip only once it resolves to a record, text otherwise."
     },
     {
       "id": "tess.item-code",
