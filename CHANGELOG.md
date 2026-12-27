@@ -2,10 +2,17 @@
 
 ## Unreleased
 
+## [0.11.0] - 2026-12-27
+
+- Select Surface v0.40.0 or later (bare ULIDs chip only once resolved; the Tether chat consumer header), align all six npm packages and the registry with it, and rebuild. CI now requires the corpus's prose cases against the selected Surface.
 - **Agent Chat: the consumer identity on every Tether call.** With Consumer identity (`consumer`) set, every request chat makes to a Tether host carries `X-Tether-Consumer`: everything the page reaches through the proxy (opens, sends, lists, session reads and controls, conversations) and chat's own calls (status, session lifecycle, session chips, usage, paired-machine installs, the mailbox). It overrides whatever the page sent, and a page's break glass is always dropped: the `X-Tether-Any-Consumer` header and the `any_consumer` query parameter (in any case or escaping; other parameters byte for byte). App connections get neither. The body stamp on open and send is unchanged. Empty sends none.
 - **Connect: fixed request headers and the Tether consumer.** `connect.HTTP` has a `Header` sent on every request, and `HTTP.WithTetherConsumer` sets `X-Tether-Consumer` for the Tether reads (`TetherSessions`, `TetherSeats`, `TetherSession`, `TetherEvents`) and the launch and close writes of `EnableTetherWrites`.
 - **Cite: Torque and Tesseract references resolve over HTTP.** The tether module has four new owner settings (Integrations): `torque_url`, `tesseract_url` and an optional token file for each. With a URL set, Torque tasks, epics, projects, sprints and plans, and Tesseract items and keys, are read from that service's HTTP API through Connect, so their chips, cards and records work without a Tether gateway. The gateway still answers agents, messages and Caster, and stands in for a service whose URL is empty. Previews and records are unchanged. Each kind is ready when its own service is reachable one way or the other.
 - **Connect: record reads.** `connect.TorqueRecords` (`Task`, `TaskComments`, `Epic`, `Project`, `Sprint`, `Plan`) and `connect.TesseractRecords` (`ItemHistory`, `Item`, `KeyHistory`, `WorkspaceCurrent`) read one record by id as the provider answers it. A refusal is a `*connect.RecordError` with the provider's code, matching `connect.ErrNotFound`, `ErrDenied` or `ErrUnavailable`.
+
+## [connect/v0.4.0] - 2026-12-27
+
+- `connect.TorqueRecords` and `connect.TesseractRecords` record reads, `connect.HTTP.Header` and `HTTP.WithTetherConsumer` (listed under 0.11.0).
 
 ## [0.10.0] - 2026-12-27
 
