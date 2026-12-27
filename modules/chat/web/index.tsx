@@ -39,11 +39,13 @@ import {
   type Desk,
   handleComposerSmallPieceShortcut,
   Icon,
+  keepPlainReferences,
   type ModuleAPI,
   type ModuleWeb,
   ObjectActionsMenu,
   setSetting,
   showObjectActionToast,
+  useComposerChips,
   useCurrentSmallPiece,
   useSetting,
   type ViewProps,
@@ -55,6 +57,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -241,6 +244,34 @@ const sessionRuntimes = createSessionRuntimeRegistry<SessionRuntime>(
 )
 const runtimeKey = (at: QueuedSession) => `${at.base}:${at.session}`
 
+/**
+ * What each queued message keeps as plain text (the composer's keys in its text), by its queue
+ * id, in this page: it goes with the message when it is sent, and back to the composer on Edit.
+ */
+const queuedPlain = new Map<string, string[]>()
+
+/**
+ * Send a queued message. The store draws its turn as the send starts (before it awaits the host),
+ * so what the message keeps as text is bound to that turn's own id, never matched by its text.
+ * Kept for the next try until a send is taken.
+ */
+async function sendKeeping<T extends { ok: boolean }>(
+  store: { get(): { ids: readonly string[]; items: Readonly<Record<string, { kind: string }>> } },
+  id: string | undefined,
+  send: () => Promise<T>,
+): Promise<T> {
+  const keys = id ? queuedPlain.get(id) : undefined
+  if (!keys?.length) return send()
+  const before = new Set(store.get().ids)
+  const sending = send()
+  const now = store.get()
+  const turn = now.ids.find((i) => !before.has(i) && now.items[i]?.kind === "user")
+  if (turn) keepPlainReferences(turn, keys)
+  const result = await sending
+  if (result.ok && id) queuedPlain.delete(id)
+  return result
+}
+
 /** Hold the session's runtime (its conversation and its queue), opening it if it is not open. */
 function acquireRuntime(at: QueuedSession): SessionRuntime {
   const key = runtimeKey(at)
@@ -248,8 +279,9 @@ function acquireRuntime(at: QueuedSession): SessionRuntime {
     const store = createConversationStore({ base: at.base, agent: at.session, historyRuns: at.historyRuns })
     const queue = createSessionQueue(
       {
-        send: (text, quick) => store.trySend(text, { queued: true, ...(quick ? { quick: true } : {}) }),
-        sendNow: (text) => store.trySend(text, { queued: true, now: true }),
+        send: (text, quick, id) =>
+          sendKeeping(store, id, () => store.trySend(text, { queued: true, ...(quick ? { quick: true } : {}) })),
+        sendNow: (text, id) => sendKeeping(store, id, () => store.trySend(text, { queued: true, now: true })),
         onRunEnd: store.onRunEnd,
         inputElsewhere: () => {
           const holder = store.get().holder
@@ -1932,14 +1964,19 @@ function Composer({
   const refusal = useSyncExternalStore(sessionQueue.subscribe, sessionQueue.refusal)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const chips = useRef<HTMLUListElement>(null)
+  // Known references in the draft show as chips behind the text; the text itself is never changed.
+  const refChips = useComposerChips(draft)
+  const refsLive = useId()
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const text = appendContextRefs(shared.get().trim(), contextChips)
     if (!text || needsFull) return
+    const plain = refChips.plainKeys(text)
     setDraft("")
     onClearContext?.()
-    sessionQueue.enqueue(text, quick)
+    const id = sessionQueue.enqueue(text, quick)
+    if (plain.length) queuedPlain.set(id, plain)
     // Read the store, not this render: a send accepted a moment ago already made the agent busy.
     if (!store.get().run) void sessionQueue.flush()
   }
@@ -1948,9 +1985,12 @@ function Composer({
   const sendNow = () => {
     const text = appendContextRefs(shared.get().trim(), contextChips)
     if (!text) return
+    const plain = refChips.plainKeys(text)
     setDraft("")
     onClearContext?.()
-    void sessionQueue.sendNow(sessionQueue.enqueue(text))
+    const id = sessionQueue.enqueue(text)
+    if (plain.length) queuedPlain.set(id, plain)
+    void sessionQueue.sendNow(id)
   }
   const offerNow = busy && steer && !quickModel
 
@@ -1962,6 +2002,15 @@ function Composer({
     if (quickModel && original) setQuickChoice(original.quick === true)
     const current = shared.get()
     const next = current.trim() ? `${text}\n\n${current}` : text
+    // What it kept as text comes back with it, at the start of the draft; what the draft kept moves
+    // past it. The edit says exactly what went where (the text alone cannot when they repeat).
+    const plain = queuedPlain.get(id) ?? []
+    queuedPlain.delete(id)
+    refChips.keepAsText(
+      next,
+      plain,
+      current.trim() ? { start: 0, end: 0, text: `${text}\n\n` } : { start: 0, end: current.length, text },
+    )
     setDraft(next)
     // After the chip (and a menu opened on it) has gone, so nothing hands the focus back elsewhere.
     requestAnimationFrame(() => {
@@ -1974,6 +2023,7 @@ function Composer({
   /** Out of the queue; the keyboard's place moves to the next queued item, or to the message. */
   const removeChip = (id: string, index: number) => {
     sessionQueue.remove(id)
+    queuedPlain.delete(id)
     requestAnimationFrame(() => {
       const left = chips.current?.querySelectorAll<HTMLElement>('[data-slot="queued-message"] button')
       const next = left?.[Math.min(index, left.length - 1)]
@@ -2141,7 +2191,14 @@ function Composer({
                   : `${seatName} is working. Enter queues your message.`
             }
             onChange={(e) => setDraft(e.target.value)}
+            marks={refChips.marks}
+            aria-describedby={refsLive}
+            onPaste={refChips.onPaste}
+            onSelect={refChips.onSelect}
             onKeyDown={(e) => {
+              // Backspace just after a chip, or Escape just after a paste, keeps it as text.
+              refChips.onKeyDown(e)
+              if (e.defaultPrevented) return
               if (offerNow && e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 sendNow()
@@ -2168,6 +2225,9 @@ function Composer({
             />
           </PromptInputFooter>
         </PromptInput>
+        <p id={refsLive} role="status" aria-live="polite" className="sr-only">
+          {refChips.announcement}
+        </p>
       </div>
     </div>
   )

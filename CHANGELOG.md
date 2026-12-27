@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## [0.10.0] - 2026-12-27
+
+- **Cite: more references are recognised, and a corpus keeps it that way.** A shared detection corpus (`internal/citecorpus`, fabricated values, byte-identical to Surface's) runs through the module kinds and server parsers. The misses it found are fixed, and inline code that is wholly one id becomes that reference.
+- **Cite: Tesseract and Tether session references.** New `tesseract.item`, `tesseract.key` and `tether.session` kinds with resolvers, so a knowledge item, a handoff key or a session id shows as a chip with its own card (Handoff and History for knowledge items).
+- **Agent Chat: Send to….** A reference can be sent to an agent, a session or a new session from its card, its record or the actions menu, or dropped on an agent in the roster. Every send asks for confirmation first.
+- **Agent Chat: Connections lists your paired machines.** The Connections dialog shows each paired machine with a Connect button, and Disconnect removes the right one.
+- **Agent Chat: a consumer identity on what chat opens.** A new owner setting, Consumer identity (`consumer`), stamps `context.consumer` on the sessions chat opens and the messages it sends through Tether, overriding anything the page supplied. Only those two routes are changed, the rest of each body is forwarded byte for byte, and an empty setting changes nothing.
+- Select Surface v0.39.0 or later, align all six npm packages and the registry with it, and rebuild.
+
+- **Agent Chat: references you paste or type become chips.** A task id, a path, an artifact, pull request, image or web address in the message you are writing shows as a chip behind your text, and stays a chip in your sent message. Backspace just after a chip, or Escape just after pasting it, keeps that one as plain text, in the message it is sent in (bound to that message as it is sent); a queued message keeps its choice through Edit, and so does the draft it is put back into. The text sent to the agent is unchanged. Needs a Surface page SDK with `useComposerChips` (`plainKeys`, `keepAsText`) and the `prompt-input` registry item with `marks`.
+
 - **Connect: code highlighting through the Diff Service.** `connect.HighlightBlocks` sends a batch of code blocks to `/v1/highlight` and returns each block's lines as role-tagged tokens, never HTML, for the app's palette to colour. `connect.ShikiRole` maps the pinned github-light colours to roles. Each failed block is reported separately, and the batch fails as one on transport, denial or schema errors.
 
 - **Topics: what you and each agent are working through.** A new `topics` module, and a Topics button beside Activity in Agent Chat. Each topic has a list of items to check off, with the one in focus first and the rest in priority order; the agent sets the order and you can drag to change it. Settle & archive takes a topic off the list without checking anything off. A topic belongs to an agent and one chat manages it at a time, until it is released, settled, moved by you, or its chat is archived or deleted. With each topic the agent keeps the story so far, where you left off, how you work on it and what it relates to, so its next chat can pick it up. Select the `topics` module to get it; agents need this app's tools (`topic_*`) granted by their host. Chat now publishes `chat.session.archived`.
@@ -13,6 +24,10 @@
 - **Agent Chat: start, restart and stop from the roster.** The "…" menu on an agent and on each of its sessions has Start, Restart and Stop, whichever apply. On an agent with several sessions they act on all of them, and the menu says how many. An agent's menu also has New session.
 
 - **Manifold Connect** adds typed write operations (`Operation`, `EnableOperations`, `Execute`): opt-in, source-scoped, revision-checked, idempotency-keyed writes with typed conflict, denial and unknown-outcome errors, no blind retry, scoped cache invalidation, catalog diffing and generated client methods. Existing `Action` / `Mutation` are unchanged. See `connect/WRITES.md`.
+
+## [connect/v0.3.0] - 2026-12-27
+
+- `connect.HighlightBlocks` and `connect.ShikiRole` for the Diff Service (listed under 0.10.0), plus the typed Pipeline, Fleet, Tether, Ops and Registry operations merged since connect/v0.2.0.
 
 ## [0.9.0] - 2026-12-19
 

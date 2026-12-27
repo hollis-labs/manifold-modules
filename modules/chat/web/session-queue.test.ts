@@ -807,3 +807,31 @@ test("quick replies stay text-only across a queue and cannot steer an active too
   assert.deepEqual(modes, [true, false])
   queue.dispose()
 })
+
+test("a queued message's id goes with its send and its Send now, so what the page keeps with it can follow", async () => {
+  const seen: [string, string | undefined][] = []
+  const runEnd = new Set<(run: string) => void>()
+  const queue = createSessionQueue({
+    send: async (text, _quick, id) => {
+      seen.push([text, id])
+      return true
+    },
+    sendNow: async (text, id) => {
+      seen.push([`now:${text}`, id])
+      return true
+    },
+    onRunEnd: (fn) => {
+      runEnd.add(fn)
+      return () => runEnd.delete(fn)
+    },
+  })
+  const first = queue.enqueue("first")
+  await queue.flush()
+  const second = queue.enqueue("second")
+  await queue.sendNow(second)
+  assert.deepEqual(seen, [
+    ["first", first],
+    ["now:second", second],
+  ])
+  queue.dispose()
+})
