@@ -237,3 +237,59 @@ func TestConnectionProbeNamesTheConsumer(t *testing.T) {
 		t.Fatalf("probes: %v", got)
 	}
 }
+
+func TestWithoutAnyConsumer(t *testing.T) {
+	cases := map[string]string{
+		"":                                   "",
+		"a=1&b=2":                            "a=1&b=2",
+		"q=a+b&x=%2F&&y=&z":                  "q=a+b&x=%2F&&y=&z", // byte for byte, empty parts too
+		"any_consumer=1":                     "",
+		"a=1&any_consumer=1&b=x%20y":         "a=1&b=x%20y",
+		"any_consumer=1&any_consumer=0&a=1":  "a=1", // repeated, any value
+		"ANY_CONSUMER=1&Any_Consumer=1&a=2":  "a=2", // any letter case
+		"any%5Fconsumer=1&%61ny_consumer=1":  "",    // escaped names
+		"any_consumer&a=1":                   "a=1", // no value
+		"many_consumers=1&any_consumer_x=1":  "many_consumers=1&any_consumer_x=1",
+		"consumer=ops&context.consumer=ops":  "consumer=ops&context.consumer=ops", // a narrowing filter, not the break glass
+		"since=2026-01-01T00%3A00%3A00Z&n=5": "since=2026-01-01T00%3A00%3A00Z&n=5",
+	}
+	for in, want := range cases {
+		if got := withoutAnyConsumer(in); got != want {
+			t.Errorf("withoutAnyConsumer(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestProxyDropsTheAnyConsumerQuery(t *testing.T) {
+	var got []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.RawQuery)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer upstream.Close()
+	h := moduletest.Start(t, &mod{})
+	ctx := t.Context()
+	_ = h.Settings.Set(ctx, settingURL, upstream.URL)
+	_ = h.Settings.Set(ctx, settingKeyFile, "")
+	for _, consumer := range []string{"", "tachyon"} {
+		_ = h.Settings.Set(ctx, settingConsumer, consumer)
+		for _, p := range []string{
+			"/h/seats?any_consumer=1",
+			"/h/sessions/s1?ANY_CONSUMER=1&any_consumer=1",
+			"/h/chat/v1/conversations/c1/events?after=7&any%5Fconsumer=1&x=a%2Bb",
+		} {
+			if code, body := h.Do("GET", p, ""); code != 200 {
+				t.Fatalf("%s: %d %s", p, code, body)
+			}
+		}
+	}
+	want := []string{"", "", "after=7&x=a%2Bb"}
+	for i, q := range got {
+		if q != want[i%3] {
+			t.Errorf("request %d reached Tether with query %q, want %q", i, q, want[i%3])
+		}
+	}
+	if len(got) != 6 {
+		t.Fatalf("upstream saw %d requests", len(got))
+	}
+}

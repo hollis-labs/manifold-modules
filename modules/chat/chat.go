@@ -255,7 +255,8 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 			pr.SetURL(u)
 			pr.Out.URL.Path = strings.TrimRight(u.Path, "/") + rest
 			pr.Out.URL.RawPath = ""
-			pr.Out.URL.RawQuery = r.URL.RawQuery
+			// The page's query as sent, but never the any_consumer break glass.
+			pr.Out.URL.RawQuery = withoutAnyConsumer(r.URL.RawQuery)
 			pr.Out.Host = u.Host
 			pr.Out.Header.Del("Cookie")
 			pr.Out.Header.Del("X-Adopt-Writer")
