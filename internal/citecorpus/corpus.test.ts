@@ -34,7 +34,8 @@ registerHooks({
     specifier === "@hollis-labs/surface-page/sdk" ? { url: sdk, shortCircuit: true } : next(specifier, context),
 })
 
-type Ref = [kind: string, canonical: string]
+/** [kind, canonical], and "if-found" for a chip only once it resolves. */
+type Ref = [kind: string, canonical: string, condition?: "if-found"]
 interface Case {
   id: string
   text: string
@@ -95,7 +96,8 @@ function remarked(md: string): Ref[] {
   const out: Ref[] = []
   const walk = (n: MdNode) => {
     const p = n.data?.hProperties
-    if (n.type === "cite" && p) out.push([p.dataCiteKind, p.dataCiteId])
+    if (n.type === "cite" && p)
+      out.push(p.dataCiteVerify ? [p.dataCiteKind, p.dataCiteId, "if-found"] : [p.dataCiteKind, p.dataCiteId])
     for (const c of n.children ?? []) walk(c)
   }
   walk(tree)

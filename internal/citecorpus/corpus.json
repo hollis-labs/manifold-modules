@@ -131,6 +131,13 @@
       "refs": [["torque.task", "CW-20990101-7001"], ["torque.task", "CW-20990101-7002"]]
     },
     {
+      "id": "torque.code",
+      "text": "Task `CW-20990101-7001` is done.",
+      "refs": [],
+      "remark": [["torque.task", "CW-20990101-7001"]],
+      "note": "A code span that is wholly one reference is that reference in Markdown; plain text keeps code literal."
+    },
+    {
       "id": "torque.lower",
       "text": "task cw-20990101-7001 again",
       "refs": [],
@@ -165,6 +172,19 @@
       "id": "tess.item-bare",
       "text": "Item 07ZZZZZZZZZZZZZZZZZZZZZZZ1 holds the decision.",
       "refs": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ1"]]
+    },
+    {
+      "id": "tess.item-code",
+      "text": "Item `07ZZZZZZZZZZZZZZZZZZZZZZZ1` holds the decision.",
+      "refs": [],
+      "remark": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ1", "if-found"]],
+      "note": "A bare ULID could be a run or turn id: a chip only once it resolves to a record, code otherwise."
+    },
+    {
+      "id": "tess.item-code-prefixed",
+      "text": "Item `tesseract:07ZZZZZZZZZZZZZZZZZZZZZZZ1` holds the decision.",
+      "refs": [],
+      "remark": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ1"]]
     },
     {
       "id": "tess.item-kind-prefix",
@@ -206,6 +226,12 @@
       "refs": [["registry.record", "service:example-service"]]
     },
     {
+      "id": "registry.code",
+      "text": "Owner is `registry:project:example-app`.",
+      "refs": [],
+      "remark": [["registry.record", "project:example-app"]]
+    },
+    {
       "id": "registry.name-only",
       "text": "The Registry project example-app.",
       "refs": [],
@@ -241,6 +267,12 @@
       "id": "forge.pr-possessive",
       "text": "example-org/app#4242's checks pass.",
       "refs": [["forge.pr", "github:example-org/app#4242"]]
+    },
+    {
+      "id": "forge.pr-code",
+      "text": "Opened `example-org/app#4242` for review.",
+      "refs": [],
+      "remark": [["forge.pr", "github:example-org/app#4242"]]
     },
     {
       "id": "forge.commit-short",
