@@ -4,12 +4,15 @@ import type { ModuleAPI } from "@hollis-labs/surface-page/sdk"
 import { answerApprovals, approvalKey, createSeatApprovalRequests, pendingApprovals } from "./request-model.ts"
 import {
   agentsAt,
+  CONNECTION_LIST,
   fromSource,
   hasLifecycle,
   local,
   ref,
   resolveSession,
   scopedAPI,
+  sessionOwner,
+  settleRound,
   sourceTitle,
   wire,
 } from "./sources.ts"
@@ -39,6 +42,37 @@ test("routes, session keys and wire bases come from the connection, even with co
   assert.equal(resolveSession(ref(b, "session"), [agents[0]]), "b:session")
   const api = scopedAPI({ url: (s: string) => s } as ModuleAPI, b)
   assert.equal(api.url("h/sessions/session"), "sources/b/h/sessions/session")
+})
+
+test("a session opened as an item: its one owner over every connection, once each has answered", () => {
+  const on = (source: typeof a, sessions: string[]) =>
+    fromSource(source, { seat: "same", name: "Builder", sessions: sessions.map((id) => ({ id })) })
+  const answered = (status: Record<string, "connecting" | "online" | "offline"> = {}) =>
+    [a, b].map((s) => ({ ...s, status: status[s.id] ?? "online" }))
+  // Only the secondary connection lists it: it opens there (an old desk link would not).
+  const secondary = [on(a, ["other"]), on(b, ["session"])]
+  const owner = sessionOwner("session", secondary, answered())
+  assert.equal(owner.status === "one" && ref(owner.owner.source, "session"), "b:session")
+  assert.equal(resolveSession("session", secondary), "")
+  // A still reading: nothing is decided, even though B has answered with it.
+  assert.deepEqual(sessionOwner("session", [on(b, ["session"])], answered({ a: "connecting" })), { status: "checking" })
+  // B still reading: nothing is decided, even though A has answered with it (either order).
+  assert.deepEqual(sessionOwner("session", [on(a, ["session"])], answered({ b: "connecting" })), { status: "checking" })
+  // Listed by two connections: ambiguous as soon as both are seen.
+  assert.deepEqual(sessionOwner("session", [on(a, ["session"]), on(b, ["session"])], answered()), {
+    status: "ambiguous",
+    count: 2,
+  })
+  // A connection that could not answer might list it: not decided.
+  assert.deepEqual(sessionOwner("session", [on(b, ["session"])], answered({ a: "offline" })), {
+    status: "unverified",
+    offline: ["First"],
+  })
+  // Listed by none, empty, qualified, or no connections read yet.
+  assert.deepEqual(sessionOwner("missing", secondary, answered()), { status: "none" })
+  assert.deepEqual(sessionOwner("", secondary, answered()), { status: "none" })
+  assert.deepEqual(sessionOwner(ref(b, "session"), secondary, answered()), { status: "none" })
+  assert.deepEqual(sessionOwner("session", secondary, []), { status: "checking" })
 })
 
 function fixture() {
@@ -172,4 +206,65 @@ test("approvals from an opt-in connection only include selected agents and never
 test("only agents on another connection carry its name", () => {
   assert.equal(sourceTitle({ name: "Builder", source: { id: "a", name: "Primary", primary: true } }), "Builder")
   assert.equal(sourceTitle({ name: "Builder", source: { id: "b", name: "Office" } }), "Builder · Office")
+})
+
+test("ownership is decided over completed rounds only: never one connection's new answer beside another's old one", () => {
+  const on = (source: typeof a, sessions: string[]) =>
+    fromSource(source, { seat: "same", name: "Builder", sessions: sessions.map((id) => ({ id })) })
+  // Round 1: both online, neither lists the session.
+  const round1 = settleRound(
+    [
+      { source: a, agents: [on(a, [])] },
+      { source: b, agents: [on(b, [])] },
+    ],
+    true,
+  )
+  assert.ok(round1)
+  assert.deepEqual(sessionOwner("session", round1.agents, round1.sources, round1.listed), { status: "none" })
+  // Round 2, while B's read is held: A answered with the session, B has not. Nothing settles, so
+  // the decision stays round 1's; A's new row is never paired with B's old empty list.
+  assert.equal(settleRound([{ source: a, agents: [on(a, ["session"])] }, null], true), null)
+  // Round 2 complete: both list it. Ambiguous.
+  const round2 = settleRound(
+    [
+      { source: a, agents: [on(a, ["session"])] },
+      { source: b, agents: [on(b, ["session"])] },
+    ],
+    true,
+  )
+  assert.ok(round2)
+  assert.deepEqual(sessionOwner("session", round2.agents, round2.sources, round2.listed), {
+    status: "ambiguous",
+    count: 2,
+  })
+  // A connection that could not answer this round is offline in it.
+  const round3 = settleRound(
+    [
+      { source: a, agents: [on(a, ["session"])] },
+      { source: b, agents: null },
+    ],
+    true,
+  )
+  assert.deepEqual(
+    round3?.sources.map((s) => s.status),
+    ["online", "offline"],
+  )
+  assert.deepEqual(sessionOwner("session", round3?.agents ?? [], round3?.sources ?? [], round3?.listed), {
+    status: "unverified",
+    offline: ["Second"],
+  })
+})
+
+test("a connection list that could not be read decides nothing, even when the local agents list the session", () => {
+  // GET sources failed: the round has only the local agents, which list the session.
+  const round = settleRound(
+    [{ source: local, agents: [fromSource(local, { seat: "same", name: "Builder", sessions: [{ id: "session" }] })] }],
+    false,
+  )
+  assert.ok(round)
+  assert.equal(round.listed, false)
+  assert.deepEqual(sessionOwner("session", round.agents, round.sources, round.listed), {
+    status: "unverified",
+    offline: [CONNECTION_LIST],
+  })
 })

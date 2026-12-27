@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"github.com/hollis-labs/surface/module"
+
+	"github.com/hollis-labs/manifold-modules/modules/chat/sessionref"
 )
 
 func init() { module.Register(&mod{}) }
@@ -57,6 +59,14 @@ func (m *mod) Manifest() module.Manifest {
 		Version: "0.1.0",
 		About:   "Chat with local and connected agents. Manage sessions where supported.",
 		Refs:    m.refs(),
+		// A Tether session opens in the chat window on that session: what a session chip and a
+		// card's Open chat do. The id is bare, and the window finds it on whichever connection
+		// lists it ("open_session"; exactly one must). Its "session" argument stays as it was: a
+		// bare id there is an old desk link, read on the app and the primary service only.
+		Kinds: []module.Kind{{
+			Kind: sessionref.Kind, View: viewID,
+			Args: func(id string) map[string]any { return map[string]any{"open_session": id} },
+		}},
 		Views: []module.View{{
 			ID: viewID, Title: "Agent chat", Icon: "messages-square", Width: 1100, Height: 760,
 			Menu: true, Bare: true,

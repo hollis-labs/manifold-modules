@@ -131,3 +131,19 @@ func TestSessionEntityFallbacks(t *testing.T) {
 		t.Fatalf("host from the connection: %+v", e.Fields)
 	}
 }
+
+func TestSessionOpensInTheChatWindow(t *testing.T) {
+	m := &mod{}
+	var found *module.Kind
+	for _, k := range m.Manifest().Kinds {
+		if k.Kind == "tether.session" {
+			found = &k
+		}
+	}
+	if found == nil || found.View != viewID {
+		t.Fatalf("tether.session does not open in %s: %+v", viewID, m.Manifest().Kinds)
+	}
+	if a := found.KindArgs("worker.mz0aaaa1bbbb2c"); a["open_session"] != "worker.mz0aaaa1bbbb2c" || a["session"] != nil {
+		t.Fatalf("args %v", a)
+	}
+}

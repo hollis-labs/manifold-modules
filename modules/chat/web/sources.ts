@@ -119,6 +119,65 @@ export function resolveSession(selected: string, agents: (AgentOrigin & { sessio
   return matches.length === 1 ? ref(matches[0].source, selected) : ""
 }
 
+/** What the connections are called when their list itself could not be read. */
+export const CONNECTION_LIST = "The connection list"
+
+/** Who owns a session, asked of every connection: settled only once each has answered. */
+export type SessionOwner<A> =
+  | { status: "checking" }
+  | { status: "none" }
+  | { status: "ambiguous"; count: number }
+  | { status: "unverified"; offline: string[] }
+  | { status: "one"; owner: A }
+
+/**
+ * The one seat that lists a session, across every connection: the whole directory, not only the
+ * roster or the seats that can be sent to. The agents and sources must be one completed round of
+ * reads (useAgents' settled), never one connection's new answer beside another's old one.
+ * Nothing is decided while a connection has not answered ("checking") or could not
+ * ("unverified": it might list the session too), nor when the connection list itself could not be
+ * read (listed false: the connections are not known). Two seats that list it are ambiguous as soon
+ * as both are seen. So an item never opens, and a message never goes, on a connection that merely
+ * answered first.
+ */
+export function sessionOwner<A extends { sessions?: readonly unknown[] }>(
+  id: string,
+  agents: readonly A[],
+  sources: readonly { name: string; status: SourceStatus }[],
+  listed = true,
+): SessionOwner<A> {
+  if (!id || id.includes(":")) return { status: "none" }
+  const owners = agents.filter((a) =>
+    (a.sessions ?? []).some((s) => typeof s === "object" && s !== null && (s as { id?: unknown }).id === id),
+  )
+  if (owners.length > 1) return { status: "ambiguous", count: owners.length }
+  if (sources.length === 0 || sources.some((s) => s.status === "connecting")) return { status: "checking" }
+  const offline = [
+    ...(listed ? [] : [CONNECTION_LIST]),
+    ...sources.filter((s) => s.status === "offline").map((s) => s.name),
+  ]
+  if (offline.length) return { status: "unverified", offline }
+  return owners.length === 1 ? { status: "one", owner: owners[0] } : { status: "none" }
+}
+
+/**
+ * One completed round of reads, settled together: each connection with what it answered this
+ * round (online with its seats, or offline), and whether the connection list itself was read.
+ * Null when the round was abandoned (a newer one started): an incomplete round settles nothing.
+ */
+export function settleRound<S extends Source, A>(
+  round: readonly ({ source: S; agents: readonly A[] | null } | null)[],
+  listed: boolean,
+): { sources: (S & { status: SourceStatus })[]; agents: A[]; listed: boolean } | null {
+  if (round.some((r) => r === null)) return null
+  const done = round as { source: S; agents: readonly A[] | null }[]
+  return {
+    sources: done.map((r) => ({ ...r.source, status: r.agents ? ("online" as const) : ("offline" as const) })),
+    agents: done.flatMap((r) => r.agents ?? []),
+    listed,
+  }
+}
+
 export async function directory(api: ModuleAPI, signal?: AbortSignal) {
   return api.get<Connections>("sources", { signal })
 }

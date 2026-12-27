@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { canOpenSession, droppedCite, sendQuestion } from "./send-confirm.ts"
+import { canOpenSession, droppedCite, sendQuestion, sessionSeatID } from "./send-confirm.ts"
 
 describe("sending asks first", () => {
   it("the question names the target and what goes to it", () => {
@@ -37,5 +37,13 @@ describe("New session is offered only where it opens one", () => {
   it("not when the seat does not say", () => {
     assert.equal(canOpenSession({}), false)
     assert.equal(canOpenSession({ shape: "concurrent" }), false)
+  })
+})
+
+describe("a session's seat", () => {
+  it("is what precedes the session id's last dot, the seat's id on its host", () => {
+    assert.equal(sessionSeatID("worker.mz0aaaa1bbbb2c"), "worker")
+    assert.equal(sessionSeatID("sample-seat.mz0aaaa1bbbb3d"), "sample-seat")
+    assert.equal(sessionSeatID("no-dot"), "")
   })
 })

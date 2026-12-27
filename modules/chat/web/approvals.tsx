@@ -35,7 +35,7 @@ import {
 import { Markdown } from "@/components/ui/markdown"
 import { RiskBadge } from "@/components/ui/risk-badge"
 import { OPEN_APPROVALS_EVENT, queueRows } from "./approvals-model"
-import { setForwardSeats } from "./forward"
+import { setForwardSeats, setSessionDirectory } from "./forward"
 import { useRosterPreferences } from "./preferences"
 import { answerApprovals, approvalKey, approvalTitle, pendingApprovals, type SeatApproval } from "./request-model"
 import { agentLabel, inRoster } from "./roster"
@@ -203,7 +203,7 @@ export function ApprovalsOverlay({
   useEvent("cards.changed", () => void loadCards())
 
   // The overlay keeps Forward available when there is no chat window.
-  const { agents, sources, error: sourceError } = useAgents(api, 30000)
+  const { agents, sources, error: sourceError, settled } = useAgents(api, 30000)
   useEffect(() => {
     if (sources.length && !sourceError) onSources?.(sources)
   }, [sources, sourceError, onSources])
@@ -214,6 +214,10 @@ export function ApprovalsOverlay({
       ),
     [agents, aliases, membership],
   )
+  // Who owns a session is decided over a completed round of every connection's seats.
+  useEffect(() => {
+    if (settled) setSessionDirectory(settled)
+  }, [settled])
 
   // The chat in front shows its own session's approvals inline: the queue is for the others.
   const front = useFocusedWindow()

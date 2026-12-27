@@ -53,6 +53,7 @@ import {
   type DragEvent,
   type FormEvent,
   memo,
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -101,7 +102,7 @@ import { ApprovalsOverlay } from "./approvals"
 import { openApprovalsQueue } from "./approvals-model"
 import { sessionTemplate } from "./cite.ts"
 import { TaskThread } from "./exo"
-import { sendRefToSeat, setForwardConfirm, setForwardSeats } from "./forward"
+import { sendRefToSeat, setForwardConfirm, setForwardSeats, setSessionDirectory } from "./forward"
 import type { Lifecycle } from "./lifecycle"
 import { useMachines } from "./machines"
 import { MailThread, useMailbox } from "./mailbox"
@@ -125,6 +126,7 @@ import { ROSTER_MAX, ROSTER_MIN } from "./roster-split"
 import { RosterTools } from "./roster-tools"
 import { type Choice, offersChoice, runsWith } from "./runtime-choice"
 import { type DroppedCite, droppedCite } from "./send-confirm"
+import { registerSessionActions, SessionMessageDialog } from "./session-actions"
 import { createSessionQueue, createSessionRuntimeRegistry, type QueueRefusal, type SessionQueue } from "./session-queue"
 import {
   connectionName,
@@ -138,6 +140,7 @@ import {
   type Source,
   type State,
   scopedAPI,
+  sessionOwner,
   sourceTitle,
   wire,
 } from "./sources"
@@ -283,11 +286,18 @@ function reconcileSessions(sources: Source[]) {
 }
 
 function ChatOverlay(props: ComponentProps<typeof ApprovalsOverlay>) {
-  return <ApprovalsOverlay {...props} onSources={reconcileSessions} />
+  // Message and Open chat on session cards (Cite 2 pages), for as long as the module is mounted.
+  useEffect(() => registerSessionActions(), [])
+  return (
+    <>
+      <ApprovalsOverlay {...props} onSources={reconcileSessions} />
+      <SessionMessageDialog />
+    </>
+  )
 }
 
 function ChatView({ win, desk, api }: ViewProps) {
-  const { agents: liveAgents, sources: liveSources, canManage, error, reload, mailbox } = useAgents(api)
+  const { agents: liveAgents, sources: liveSources, canManage, error, reload, mailbox, settled } = useAgents(api)
   const {
     aliases,
     filter,
@@ -312,6 +322,10 @@ function ChatView({ win, desk, api }: ViewProps) {
     [api, primaryID],
   )
   const wanted = String(win.args?.session ?? "")
+  // A session opened as an item (/api/open/tether.session/<id>): found on any connection.
+  // Opened as an item, the window follows who owns the session, round by round, until the owner
+  // picks a session themselves (select clears it).
+  const opening = String(win.args?.open_session ?? "")
   const [groupID, setGroupID] = useState("")
   const [sourceID, setSourceID] = useState("")
   const [busy, setBusy] = useState("")
@@ -345,7 +359,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     (id: string) => {
       restoreComposer.current = true
       setShowRoster(false)
-      writeArgs({ session: id })
+      writeArgs({ session: id, open_session: "" })
     },
     [writeArgs],
   )
@@ -417,7 +431,64 @@ function ChatView({ win, desk, api }: ViewProps) {
     [agents, aliases],
   )
   const every = useMemo(() => available.filter((a) => inRoster(a, membership)), [available, membership])
-  const selected = resolveSession(wanted, every)
+  // A session opened as an item is decided only once every connection has answered, and only when
+  // exactly one lists it (sessionOwner); nothing is selected before. Its agent must be in the
+  // roster: one outside it is named, not added.
+  const owning = useMemo(
+    () =>
+      opening ? sessionOwner(opening, settled?.agents ?? [], settled?.sources ?? [], settled?.listed ?? true) : null,
+    [opening, settled],
+  )
+  const owner = owning?.status === "one" ? owning.owner : undefined
+  const ownerOutside = Boolean(owner && !inRoster(owner, membership))
+  const selected = opening ? (owner && !ownerOutside ? ref(owner.source, opening) : "") : resolveSession(wanted, every)
+  // The item's session, on its connection, is the window's session while one connection owns it;
+  // when a later round finds it ambiguous or unconfirmed, the window lets it go (fails closed).
+  useEffect(() => {
+    if (!opening) return
+    if (selected && selected !== wanted) writeArgs({ session: selected })
+    else if (!selected && wanted) writeArgs({ session: "" })
+  }, [opening, selected, wanted, writeArgs])
+  /** What the window says with no conversation: why an opened session is not shown, if it is not. */
+  const emptyState = (): { title: string; description: ReactNode } => {
+    if (opening && owning?.status === "checking")
+      return { title: "Opening the session…", description: "Waiting for every connection to answer." }
+    if (opening && owner && ownerOutside)
+      return {
+        title: "This session's agent isn't in your roster",
+        description: (
+          <>
+            {agentLabel(owner, aliases)} on {owner.source.name}.
+            <span className="mt-3 block">
+              <Button
+                size="xs"
+                variant="outline"
+                data-slot="chat-add-to-roster"
+                onClick={() => void changeMembership(owner.seat, true).catch(rosterError)}
+              >
+                Add to roster
+              </Button>
+            </span>
+          </>
+        ),
+      }
+    if (opening && owning?.status === "ambiguous")
+      return {
+        title: "Session unavailable",
+        description: "More than one connection lists this session, so it is not opened.",
+      }
+    if (opening && owning?.status === "unverified")
+      return {
+        title: "Session unavailable",
+        description: `${owning.offline.join(", ")} did not answer, so it is not clear which connection has this session.`,
+      }
+    if ((wanted || opening) && !session)
+      return { title: "Session unavailable", description: "Check the original connection or pick another agent." }
+    return {
+      title: "Pick an agent",
+      description: "Some agents keep a single conversation. Others can run several sessions.",
+    }
+  }
   // An intentional removal clears the selected thread in each open window.
   // Keep the selection during a source outage so reconnect still works.
   const selectedAgent = available.find((a) => a.sessions.some((s) => ref(a.source, s.id) === selected))?.seat
@@ -428,7 +499,7 @@ function ChatView({ win, desk, api }: ViewProps) {
     const key = lastSelection.current?.agent
     if (key && membership[key] === false) {
       lastSelection.current = null
-      writeArgs({ session: "" })
+      writeArgs({ session: "", open_session: "" })
       if (slim) setShowRoster(true)
     }
   }, [wanted, selectedAgent, membership, writeArgs, slim])
@@ -438,6 +509,10 @@ function ChatView({ win, desk, api }: ViewProps) {
     savePreferences({ aliases: next })
   }
   useEffect(() => setForwardSeats(every), [every])
+  // Who owns a session is decided over a completed round of every connection's seats.
+  useEffect(() => {
+    if (settled) setSessionDirectory(settled)
+  }, [settled])
   useEffect(() => setForwardConfirm((q) => desk.confirm(q)), [desk])
   const [showHidden, setShowHidden] = useState(false)
   const group = groups.find((g) => g.id === groupID)
@@ -884,15 +959,7 @@ function ChatView({ win, desk, api }: ViewProps) {
       ) : (
         <div className="flex h-full min-h-0 flex-col">
           <ViewHeader compact leading={<SidebarToggle />} title="Agent chat" />
-          <ConversationEmptyState
-            icon={<Icon name="messages-square" size={28} />}
-            title={wanted && !session ? "Session unavailable" : "Pick an agent"}
-            description={
-              wanted && !session
-                ? "Check the original connection or pick another agent."
-                : "Some agents keep a single conversation. Others can run several sessions."
-            }
-          />
+          <ConversationEmptyState icon={<Icon name="messages-square" size={28} />} {...emptyState()} />
         </div>
       )}
     </main>

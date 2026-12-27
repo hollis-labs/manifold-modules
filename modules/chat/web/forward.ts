@@ -15,6 +15,7 @@ import * as sdk from "@hollis-labs/surface-page/sdk"
 import { formatObjectRef, type ObjectRef, registerObjectAction } from "@hollis-labs/surface-page/sdk"
 
 import { canOpenSession, type SeatShape, sendQuestion } from "./send-confirm"
+import { createSessionDirectory, type SessionDirectory } from "./session-message"
 import { type AgentOrigin, localAgents, route, sourceTitle } from "./sources"
 
 type SeatName = AgentOrigin & SeatShape & { name: string; chat_only?: boolean }
@@ -36,6 +37,44 @@ const slot = sdk as unknown as {
 
 let known = ""
 let unregister: (() => void) | undefined
+// The seats last offered, with the sessions each lists: a session card's Message finds the one
+// seat that lists its session (session-message.ts). Views that depend on them subscribe
+// (onSeatsChange), since the seats arrive after the page draws.
+let offered: readonly SeatName[] = []
+let seatsVersion = 0
+const seatListeners = new Set<() => void>()
+
+/** Be told when the offered seats change: a subscribe for useSyncExternalStore. */
+export function onSeatsChange(fn: () => void): () => void {
+  seatListeners.add(fn)
+  return () => seatListeners.delete(fn)
+}
+export const getSeatsVersion = () => seatsVersion
+/** The seats last offered, each with its connection and the sessions it lists. */
+export const offeredSeats = (): readonly SeatName[] => offered
+
+// Every connection and every seat, as last read (in the roster or not, sendable or not): who owns
+// a session is decided over all of it (session-message.ts).
+const directory = createSessionDirectory()
+let directoryKey = ""
+/** The whole directory, as last read: the newest completed round any reader published. */
+export const sessionDirectory = (): SessionDirectory => directory.get()
+/** Numbers a round of reads as it is issued, from the sequence every reader shares. */
+export const issueDirectoryRound = (): number => directory.issue()
+
+/** Whoever read the connections hands over the whole directory. Cheap to call on every poll. */
+export function setSessionDirectory(next: SessionDirectory) {
+  const key = JSON.stringify([
+    next.listed ?? true,
+    next.sources.map((s) => [s.id, s.status]),
+    next.agents.map((a) => [a.seat, a.agentID, sessionIDs(a)]),
+  ])
+  if (!directory.set(next)) return
+  if (key === directoryKey) return
+  directoryKey = key
+  seatsVersion++
+  for (const fn of seatListeners) fn()
+}
 
 type Confirm = (q: { title: string; message?: string; confirmLabel?: string }) => Promise<boolean>
 // The desk's confirmation, set by the chat window (setForwardConfirm). Until then the browser's,
@@ -99,11 +138,21 @@ async function confirmThenSend(target: SendTarget, obj: ObjectRef, notify: (mess
   }
 }
 
+const sessionIDs = (s: SeatShape) =>
+  (s.sessions ?? []).map((x) => (typeof x === "object" && x !== null ? String((x as { id?: unknown }).id ?? "") : ""))
+
 /** Sets the seats Send to… offers. Cheap to call on every poll: it re-registers only on change. */
 export function setForwardSeats(agents: SeatName[]) {
   // App assistants have a native conversation but no additional-agent send route.
   const seats = agents.filter((a) => !a.assistant && !a.chat_only && a.source.kind !== "mail")
   const key = JSON.stringify(seats.map((s) => [s.seat, sourceTitle(s), canOpenSession(s)]))
+  const listed = (list: readonly SeatName[]) => JSON.stringify(list.map((s) => [s.seat, s.agentID, sessionIDs(s)]))
+  const changed = key !== known || listed(seats) !== listed(offered)
+  offered = seats
+  if (changed) {
+    seatsVersion++
+    for (const fn of seatListeners) fn()
+  }
   if (key === known) return
   known = key
   unregister?.()

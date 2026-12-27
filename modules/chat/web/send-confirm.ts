@@ -50,3 +50,9 @@ export function canOpenSession(seat: SeatShape): boolean {
   const open = seat.sessions?.length ?? 0
   return typeof seat.max_sessions === "number" && open < seat.max_sessions
 }
+
+/** The seat a Tether session id names on its host: what precedes its last dot ("" for none). */
+export function sessionSeatID(sessionID: string): string {
+  const i = sessionID.lastIndexOf(".")
+  return i > 0 ? sessionID.slice(0, i) : ""
+}
