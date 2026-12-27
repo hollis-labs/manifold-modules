@@ -67,7 +67,7 @@ func (m *mod) lifecycle(w http.ResponseWriter, r *http.Request) {
 	}
 	defer m.changing.Delete(key)
 	endpoint := strings.TrimRight(u.String(), "/") + "/sessions/" + url.PathEscape(id)
-	st, reason := changeSession(ctx, endpoint, token, id, in)
+	st, reason := changeSession(ctx, endpoint, token, m.consumer(), id, in)
 	if reason != "" {
 		fail(409, reason)
 		return
@@ -77,7 +77,7 @@ func (m *mod) lifecycle(w http.ResponseWriter, r *http.Request) {
 
 // Stop, select a runtime, start and release are separate decisions. A failed
 // recovery never sends a prompt, retries with a fresh runtime or lifts a hold.
-func changeSession(ctx context.Context, endpoint, token, id string, in lifecycleRequest) (tetherStatus, string) {
+func changeSession(ctx context.Context, endpoint, token, consumer, id string, in lifecycleRequest) (tetherStatus, string) {
 	var st tetherStatus
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	call := func(method, suffix string, body any) bool {
@@ -94,6 +94,7 @@ func changeSession(ctx context.Context, endpoint, token, id string, in lifecycle
 		if token != "" {
 			req.Header.Set(proxyHeaderAuth, "Bearer "+token)
 		}
+		stampConsumerHeader(req.Header, consumer)
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}

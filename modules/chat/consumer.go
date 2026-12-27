@@ -5,8 +5,64 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/url"
 	"strings"
 )
+
+// The headers a Tether host reads a caller's consumer identity from. Hosts guard launch, presence
+// and owner/chat calls on the first; the second asks a host to act across consumers, which a page
+// may never do.
+const (
+	headerConsumer    = "X-Tether-Consumer"
+	headerAnyConsumer = "X-Tether-Any-Consumer"
+)
+
+// anyConsumerParam is the query parameter a Tether host also reads as asking to act across consumers
+// (?any_consumer=1). Like headerAnyConsumer, a page may never send it.
+const anyConsumerParam = "any_consumer"
+
+// withoutAnyConsumer is a raw query with every any_consumer parameter removed, whatever its value,
+// however its name is escaped and in any letter case; every other parameter is kept byte for byte.
+func withoutAnyConsumer(raw string) string {
+	if raw == "" || !strings.Contains(strings.ToLower(raw), "any") && !strings.Contains(raw, "%") {
+		return raw
+	}
+	parts := strings.Split(raw, "&")
+	kept := parts[:0]
+	for _, p := range parts {
+		name, _, _ := strings.Cut(p, "=")
+		if decoded, err := url.QueryUnescape(name); err == nil {
+			name = decoded
+		}
+		// Exactly the name a query parser yields (no trimming: " any_consumer" is another parameter),
+		// in any letter case.
+		if strings.EqualFold(name, anyConsumerParam) {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	return strings.Join(kept, "&")
+}
+
+// stampConsumerHeader sets this app's consumer identity on a request bound for a Tether host and
+// drops any consumer header already there, so neither the page nor a caller can choose another.
+// An empty consumer sends none.
+func stampConsumerHeader(h http.Header, consumer string) {
+	h.Del(headerConsumer)
+	h.Del(headerAnyConsumer)
+	if consumer != "" {
+		h.Set(headerConsumer, consumer)
+	}
+}
+
+// consumer is the owner's Consumer identity setting, read at the moment of use.
+func (m *mod) consumer() string {
+	if m.h == nil {
+		return ""
+	}
+	return strings.TrimSpace(m.h.Config().String(settingConsumer))
+}
 
 // maxStampedBody bounds a session open or seat send read for stamping.
 const maxStampedBody = 4 << 20

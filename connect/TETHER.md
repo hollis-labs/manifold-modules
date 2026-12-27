@@ -17,6 +17,10 @@ A `tether.launch` key does not reach `/presence/v1`, and a `tether.presence` key
 
 **Denial handling.** HTTP 401 and 403 are `ErrDenied` on reads and writes. For a write the whole source cache is retired. A 403 on close also means the session was opened by another principal (the provider's ownership rule), so it cannot be told apart from a missing scope; check the session first with `tether.session`.
 
+## Consumer identity
+
+A Tether host with a consumer guard keeps each consumer app to its own sessions on the launch, presence and owner routes. Bind the `HTTP` with `h.WithTetherConsumer("<app>")`, so every read and write here carries `X-Tether-Consumer`. It never sends `X-Tether-Any-Consumer`.
+
 ## Reads
 
 | Source | Route | Notes |

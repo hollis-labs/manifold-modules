@@ -30,6 +30,7 @@ type mailbox struct {
 	Credential string `json:"credential"`
 	Directory  string `json:"directory"`
 	token      string
+	consumer   string
 }
 type contact struct {
 	ID        string `json:"id"`
@@ -112,6 +113,7 @@ func (box *mailbox) call(ctx context.Context, path string, body, target any) err
 		return errMail
 	}
 	req.Header.Set("Authorization", "Bearer "+box.token)
+	stampConsumerHeader(req.Header, box.consumer)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -230,6 +232,9 @@ func (m *mod) selectedRef(ctx context.Context, key string) bool {
 func (m *mod) mail(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	box := userMailbox(r.Context())
+	if box != nil {
+		box.consumer = m.consumer()
+	}
 	fail := func(code int, msg string) { writeJSON(w, code, map[string]string{"message": msg}) }
 	if box == nil {
 		fail(403, "No mailbox for this account.")

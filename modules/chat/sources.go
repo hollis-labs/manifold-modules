@@ -188,7 +188,7 @@ func (m *mod) addSource(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var err error
-		target, err = checkConnection(r.Context(), body.Kind, endpoint, token)
+		target, err = checkConnection(r.Context(), body.Kind, endpoint, token, m.consumer())
 		if err != nil {
 			writeJSON(w, 422, map[string]string{"message": err.Error()})
 			return

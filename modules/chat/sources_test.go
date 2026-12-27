@@ -235,14 +235,14 @@ func TestCheckConnectionRejectsRedirectsAndAmbiguousSources(t *testing.T) {
 	}))
 	defer mock.Close()
 	for _, path := range []string{"/redirect", "/missing", "/mixed"} {
-		if _, err := checkConnection(t.Context(), "service", mock.URL+path, "private"); err == nil {
+		if _, err := checkConnection(t.Context(), "service", mock.URL+path, "private", ""); err == nil {
 			t.Errorf("accepted %s", path)
 		}
 	}
 	if followed.Load() {
 		t.Fatal("followed redirect")
 	}
-	if _, err := checkConnection(t.Context(), "service", mock.URL, ""); err != nil {
+	if _, err := checkConnection(t.Context(), "service", mock.URL, "", ""); err != nil {
 		t.Fatal(err)
 	}
 }

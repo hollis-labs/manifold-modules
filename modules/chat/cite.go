@@ -57,9 +57,10 @@ func (m *mod) sessionsConfigured(ctx context.Context) bool {
 
 // sessionConnection is a Tether service this viewer may ask about a session.
 type sessionConnection struct {
-	label string
-	url   *url.URL
-	token string
+	label    string
+	url      *url.URL
+	token    string
+	consumer string
 }
 
 // sessionConnections are the primary service and the viewer's own service connections, in that
@@ -70,7 +71,7 @@ func (m *mod) sessionConnections(ctx context.Context) []sessionConnection {
 	}
 	var out []sessionConnection
 	if u, token, err := m.target(); err == nil && u != nil {
-		out = append(out, sessionConnection{label: "Primary", url: u, token: token})
+		out = append(out, sessionConnection{label: "Primary", url: u, token: token, consumer: m.consumer()})
 	}
 	owner := sourceOwner(ctx)
 	if owner == "" || m.h.Store() == nil {
@@ -91,7 +92,7 @@ func (m *mod) sessionConnections(ctx context.Context) []sessionConnection {
 	_ = rows.Close()
 	for _, r := range found {
 		if u, token, kind, err := m.sourceTarget(ctx, r.id); err == nil && kind == "service" {
-			out = append(out, sessionConnection{label: r.label, url: u, token: token})
+			out = append(out, sessionConnection{label: r.label, url: u, token: token, consumer: m.consumer()})
 		}
 	}
 	return out
@@ -177,6 +178,7 @@ func getSession(ctx context.Context, c sessionConnection, id string) (tetherSess
 	if c.token != "" {
 		req.Header.Set(proxyHeaderAuth, "Bearer "+c.token)
 	}
+	stampConsumerHeader(req.Header, c.consumer)
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
