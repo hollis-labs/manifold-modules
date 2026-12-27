@@ -34,17 +34,36 @@ var citeAllowed = tetherlink.Allowed{
 const citeConcurrency = 6
 
 var (
-	ulidRe    = regexp.MustCompile(`^[0-7][0-9A-HJKMNP-TV-Z]{25}$`)
-	tessKeyRe = regexp.MustCompile(`^([a-z]{3,16}@)?[a-z][A-Za-z0-9_./-]{0,400}#[A-Za-z0-9_.:-]{1,160}$`)
-	urnRe     = regexp.MustCompile(`^msg://[a-z][a-z0-9-]{0,31}/[A-Za-z0-9_.@:/-]{1,300}$`)
-	uuidRe    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	casterRe  = regexp.MustCompile(`^caster://[A-Za-z0-9_.-]{1,128}/[A-Za-z0-9_.:-]{1,256}$`)
-	// A bare memory key is read only under a known namespace root, as the page reads it, so
-	// "owner/repo#12" stays a pull request and "app#41" is not a key.
-	tessBareKeyRe = regexp.MustCompile(`^([a-z]{3,16}@)?(project|user|agent|shared|global|system)/`)
+	ulidRe = regexp.MustCompile(`^[0-7][0-9A-HJKMNP-TV-Z]{25}$`)
+	// A memory key's namespace starts with one of Tesseract's roots (app, org, project, session,
+	// system, user, and the older agent, shared and global) and, but for system, the scope's id, as
+	// the page reads it: a bare "owner/repo#12" stays a pull request and "app#41" is no key.
+	tessKeyRe = regexp.MustCompile(`^([a-z]{3,16}@)?` + tessNamespace + `#[A-Za-z0-9_.:-]{1,160}$`)
+	// The handoff form agents write for a workspace item: "workspace NAMESPACE, key KEY".
+	tessHandoffRe = regexp.MustCompile(`(?i)^workspace\s+(` + tessNamespace + `),?\s+key\s+([A-Za-z0-9_.:-]{1,160})$`)
+	urnRe         = regexp.MustCompile(`^msg://[a-z][a-z0-9-]{0,31}/[A-Za-z0-9_.@:/-]{1,300}$`)
+	uuidRe        = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	casterRe      = regexp.MustCompile(`^caster://[A-Za-z0-9_.-]{1,128}/[A-Za-z0-9_.:-]{1,256}$`)
 	// A message as the page writes it: tach:message/<uuid> (also tach://message/ and msg/).
 	tachMessageRe = regexp.MustCompile(`(?i)^tach:/{0,2}(?:message|msg)/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)
 )
+
+// tessNamespace is a Tesseract namespace: "system" alone or with more segments, or another root
+// with its id ("project/surface/knowledge/designs").
+const tessNamespace = `(?:system(?:/[A-Za-z0-9_.-]{1,64}){0,10}|(?:app|org|project|session|user|agent|shared|global)(?:/[A-Za-z0-9_.-]{1,64}){1,10})`
+
+// tesseractKeyRef reads a written memory key: [domain@]namespace#key, or the handoff form
+// "workspace NAMESPACE, key KEY" (a workspace item). "" when it is neither.
+func tesseractKeyRef(ref string) string {
+	ref = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ref), "tesseract:"))
+	if m := tessHandoffRe.FindStringSubmatch(strings.TrimSuffix(ref, ".")); m != nil {
+		return "workspace@" + m[1] + "#" + m[2]
+	}
+	if tessKeyRe.MatchString(ref) {
+		return ref
+	}
+	return ""
+}
 
 func torqueRe(prefix string) *regexp.Regexp {
 	return regexp.MustCompile(`^` + prefix + `-\d{8}-\d{4}$`)
@@ -61,6 +80,12 @@ func (m *mod) refs() []module.RefKind {
 	kind := func(id, label string, re *regexp.Regexp, one func(ctx context.Context, c tetherlink.Caller, id string, full bool) (module.RefEntity, error)) module.RefKind {
 		return module.RefKind{Parse: func(ref, hint string) (string, bool) {
 			if id == "tesseract.item" || id == "tesseract.key" {
+				if value, ok := strings.CutPrefix(ref, "tesseract.item:"); ok && id == "tesseract.item" {
+					return strings.ToUpper(value), value != ""
+				}
+				if key := tesseractKeyRef(ref); key != "" && id == "tesseract.key" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(ref)), "workspace") {
+					return key, true
+				}
 				if value, ok := module.RefPrefixes("tesseract")(ref, hint); ok {
 					return value, strings.Contains(value, "#") == (id == "tesseract.key")
 				}
@@ -84,15 +109,13 @@ func (m *mod) refs() []module.RefKind {
 				return ref, strings.HasPrefix(ref, "caster://")
 			case "tether.agent":
 				return ref, strings.HasPrefix(ref, "msg://")
-			case "tesseract.key":
-				return ref, tessBareKeyRe.MatchString(ref) && re.MatchString(ref)
 			case "tether.message":
 				if m := tachMessageRe.FindStringSubmatch(ref); m != nil {
 					return strings.ToLower(m[1]), true
 				}
 			}
 			return ref, re.MatchString(ref)
-		}, Kind: id, Label: label, ID: re, Ready: ready,
+		}, Kind: id, Label: label, ID: re, Ready: ready, Normalize: normalize(id),
 			Resolve: func(ctx context.Context, _ module.Host, ids []string) (map[string]module.RefEntity, error) {
 				c, err := m.citeClient()
 				if err != nil {
@@ -124,6 +147,27 @@ func (m *mod) refs() []module.RefKind {
 		kind("tether.message", "Tether message", uuidRe, tetherMessage),
 		kind("caster.doc", "Caster document", casterRe, casterDoc),
 	}
+}
+
+// normalize maps a written form of a Tesseract reference to its canonical id; other kinds keep
+// theirs.
+func normalize(kind string) func(context.Context, module.Host, string) string {
+	switch kind {
+	case "tesseract.item":
+		return func(_ context.Context, _ module.Host, id string) string {
+			id = strings.TrimSpace(id)
+			id = strings.TrimPrefix(strings.TrimPrefix(id, "tesseract.item:"), "tesseract:")
+			return strings.ToUpper(id)
+		}
+	case "tesseract.key":
+		return func(_ context.Context, _ module.Host, id string) string {
+			if key := tesseractKeyRef(id); key != "" {
+				return key
+			}
+			return id
+		}
+	}
+	return nil
 }
 
 // citeClient is a client that may call the read tools in citeAllowed only.
@@ -445,11 +489,13 @@ func tesseractEntity(r tesseractRevision, full bool) module.RefEntity {
 		Title: title, Subtitle: strings.TrimSpace("Tesseract " + r.Domain), Description: excerpt(r.Payload.Summary, 320),
 		UpdatedAt: updated, ChipLabel: tesseractType(r.Namespace) + ": " + title, Status: status(r.Status),
 	}
+	e.Fields = addField(e.Fields, "Kind", tesseractType(r.Namespace), false)
 	e.Fields = addField(e.Fields, "Namespace", r.Namespace, true)
 	e.Fields = addField(e.Fields, "Key", key, true)
 	e.Fields = addField(e.Fields, "Tags", strings.Join(r.Tags, ", "), false)
 	e.Fields = addField(e.Fields, "Author", r.Author.AgentID, true)
 	e.Fields = addField(e.Fields, "Version", r.VersionToken, true)
+	e.Preview = markdownPreview(r.Payload.Body)
 	if full {
 		e.Body = r.Payload.Body
 		if e.Body == "" {
@@ -457,6 +503,30 @@ func tesseractEntity(r tesseractRevision, full bool) module.RefEntity {
 		}
 	}
 	return e
+}
+
+// previewLines bounds the Markdown a Tesseract preview carries.
+const previewLines = 8
+
+// markdownPreview is the start of a note's Markdown body, for the card: its first lines (blank
+// lines between paragraphs kept), nil when there is no body.
+func markdownPreview(body string) *module.RefPreview {
+	body = strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	if body == "" {
+		return nil
+	}
+	lines := strings.Split(body, "\n")
+	p := &module.RefPreview{Kind: "text", Start: 1, Total: len(lines)}
+	if len(lines) > previewLines {
+		lines, p.Truncated = lines[:previewLines], true
+	}
+	for i, l := range lines {
+		if r := []rune(l); len(r) > 240 {
+			lines[i] = string(r[:240]) + "…"
+		}
+	}
+	p.Lines = lines
+	return p
 }
 
 func tesseractItem(ctx context.Context, c tetherlink.Caller, id string, full bool) (module.RefEntity, error) {

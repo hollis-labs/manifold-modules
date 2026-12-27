@@ -1,7 +1,7 @@
 /**
  * The Cite detection corpus (./corpus.json) through the page as Tachyon composes it: Surface's
  * own kinds and detector (core/detect.ts) and Markdown transform (remark.ts), from the Surface
- * source go.mod selects, with the scanners of the collection's modules Tachyon selects (tether,
+ * source go.mod selects, with the scanners of the collection's modules Tachyon selects (tether, chat,
  * registry, ops, usage). SURFACE_SOURCE=<checkout> runs it against another Surface source.
  *
  * The Markdown here is read by a small stand-in for the page's parser (paragraphs, inline code
@@ -55,7 +55,7 @@ interface MdNode {
 const cite = await import(pathToFileURL(join(core, "index.ts")).href)
 const { citeTransform } = await import(pathToFileURL(join(surface, "web/src/cite/remark.ts")).href)
 const modules = await Promise.all(
-  ["tether", "registry", "ops", "usage"].map((id) => import(`../../modules/${id}/web/refs.ts`)),
+  ["tether", "registry", "ops", "usage", "chat"].map((id) => import(`../../modules/${id}/web/refs.ts`)),
 )
 
 const corpus = JSON.parse(readFileSync(join(here, "corpus.json"), "utf8"))

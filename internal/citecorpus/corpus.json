@@ -189,9 +189,7 @@
     {
       "id": "tess.item-kind-prefix",
       "text": "Durable policy tesseract.item:07ZZZZZZZZZZZZZZZZZZZZZZZ3 applies.",
-      "refs": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ3"]],
-      "status": "after-cite-4",
-      "reason": "The kind-qualified form; Cite 4 owns the Tesseract kinds."
+      "refs": [["tesseract.item", "07ZZZZZZZZZZZZZZZZZZZZZZZ3"]]
     },
     {
       "id": "tess.key",
@@ -206,9 +204,29 @@
     {
       "id": "tess.handoff",
       "text": "Saved to workspace project/example/handoffs, key sample-handoff-1999-01-02.",
-      "refs": [["tesseract.key", "project/example/handoffs#sample-handoff-1999-01-02"]],
-      "status": "after-cite-4",
-      "reason": "The handoff form; Cite 4 adds it and decides its kind id."
+      "refs": [["tesseract.key", "workspace@project/example/handoffs#sample-handoff-1999-01-02"]]
+    },
+    {
+      "id": "tess.handoff-no-comma",
+      "text": "Handoff in workspace project/example/handoffs key sample-handoff.",
+      "refs": [["tesseract.key", "workspace@project/example/handoffs#sample-handoff"]]
+    },
+    {
+      "id": "tess.key-root-needed",
+      "text": "Not keys: org#41, project#12 and notes/x#y.",
+      "refs": [],
+      "note": "A namespace root, and but for system its scope id, comes before #."
+    },
+    {
+      "id": "tess.key-canonical",
+      "text": "Key workspace@project/example/handoffs#sample-handoff is current.",
+      "refs": [["tesseract.key", "workspace@project/example/handoffs#sample-handoff"]],
+      "note": "A canonical key read again keeps its domain: workspace@… is not the knowledge item of the same name."
+    },
+    {
+      "id": "tess.key-forwarded",
+      "text": "Forwarded tesseract.key:workspace@project/example/handoffs#sample-handoff.",
+      "refs": [["tesseract.key", "workspace@project/example/handoffs#sample-handoff"]]
     },
     {
       "id": "registry.project",
@@ -460,16 +478,34 @@
     {
       "id": "session.seat",
       "text": "Report to session sample-seat.mz0aaaa1bbbb2c.",
-      "refs": [["tether.session", "sample-seat.mz0aaaa1bbbb2c"]],
-      "status": "after-cite-4",
-      "reason": "Cite 4 adds Tether session references."
+      "refs": [["tether.session", "sample-seat.mz0aaaa1bbbb2c"]]
     },
     {
       "id": "session.dashed-seat",
       "text": "Launched by example-launch.mz0aaaa1bbbb3d.",
-      "refs": [["tether.session", "example-launch.mz0aaaa1bbbb3d"]],
-      "status": "after-cite-4",
-      "reason": "Cite 4 adds Tether session references."
+      "refs": [["tether.session", "example-launch.mz0aaaa1bbbb3d"]]
+    },
+    {
+      "id": "session.prefixed",
+      "text": "See tether.session:sample-seat.mz0aaaa1bbbb2c for the run.",
+      "refs": [["tether.session", "sample-seat.mz0aaaa1bbbb2c"]]
+    },
+    {
+      "id": "session.not-ids",
+      "text": "Files example.mz0aaaa1bbbb2c.md, worker.abcdefghijklmn and v1.mz0aaaa1bbbb2 are not sessions.",
+      "refs": [],
+      "note": "A session id is seat.<14 letters and digits, both present>, standing alone."
+    },
+    {
+      "id": "session.prefix-forms",
+      "text": "Also session:worker.mz0aaaa1bbbb2c and tether:session/sample-seat.mz0aaaa1bbbb3d.",
+      "refs": [["tether.session", "worker.mz0aaaa1bbbb2c"], ["tether.session", "sample-seat.mz0aaaa1bbbb3d"]]
+    },
+    {
+      "id": "session.backslash-path",
+      "text": "Logs at C:\\runs\\worker.mz0aaaa1bbbb2c and D:\\x\\sample-seat.mz0aaaa1bbbb3d\\out.",
+      "refs": [],
+      "note": "A path's part, with either separator, is not a session."
     },
     {
       "id": "mail.address",
@@ -575,9 +611,7 @@
     {
       "ref": "workspace project/example/handoffs, key sample-handoff-1999-01-02",
       "kind": "tesseract.key",
-      "id": "project/example/handoffs#sample-handoff-1999-01-02",
-      "status": "after-cite-4",
-      "reason": "The handoff form; Cite 4 adds it."
+      "id": "workspace@project/example/handoffs#sample-handoff-1999-01-02"
     },
     {
       "ref": "registry:project:example-app",
@@ -623,8 +657,8 @@
       "ref": "app#41",
       "kind": "",
       "id": "",
-      "status": "after-cite-4",
-      "reason": "A repository shortcut needs the Cite config, which a parser does not read, so it is no reference without a hint. Today tesseract.key's ID (any word#key) claims it as a bare id; Cite 4 should require a namespace root there, as the page does."
+      "status": "undetected",
+      "reason": "A repository shortcut needs the Cite config, which a parser does not read; without a hint it is no reference, and tesseract.key's ID needs a namespace root."
     },
     {
       "ref": "artifact:seat/example/1999-01-02-sample-report/v2/report.html",
@@ -700,9 +734,32 @@
     {
       "ref": "sample-seat.mz0aaaa1bbbb2c",
       "kind": "tether.session",
-      "id": "sample-seat.mz0aaaa1bbbb2c",
-      "status": "after-cite-4",
-      "reason": "Cite 4 adds Tether session references."
+      "id": "sample-seat.mz0aaaa1bbbb2c"
+    },
+    {
+      "ref": "tether.session:example-launch.mz0aaaa1bbbb3d",
+      "kind": "tether.session",
+      "id": "example-launch.mz0aaaa1bbbb3d"
+    },
+    {
+      "ref": "workspace@project/example/handoffs#sample-handoff",
+      "kind": "tesseract.key",
+      "id": "workspace@project/example/handoffs#sample-handoff"
+    },
+    {
+      "ref": "tesseract.key:workspace@project/example/handoffs#sample-handoff",
+      "kind": "tesseract.key",
+      "id": "workspace@project/example/handoffs#sample-handoff"
+    },
+    {
+      "ref": "session:worker.mz0aaaa1bbbb2c",
+      "kind": "tether.session",
+      "id": "worker.mz0aaaa1bbbb2c"
+    },
+    {
+      "ref": "tether:session/sample-seat.mz0aaaa1bbbb3d",
+      "kind": "tether.session",
+      "id": "sample-seat.mz0aaaa1bbbb3d"
     }
   ]
 }

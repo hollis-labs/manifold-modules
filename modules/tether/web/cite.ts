@@ -17,3 +17,17 @@ export const agentTemplate: CiteTemplate = (_ref, entity) => {
     excerpt: entity?.description,
   }
 }
+
+// A Tesseract note's card: the start of its Markdown body (the preview's lines), with its facts.
+export const tesseractTemplate: CiteTemplate = (_ref, entity) => {
+  const lines = entity?.preview?.kind === "text" ? (entity.preview.lines ?? []) : []
+  const body = lines.join("\n").trim()
+  return {
+    lead: entity?.subtitle,
+    visual: body
+      ? { type: "code", code: entity?.preview?.truncated ? `${body}\n…` : body, lang: "markdown" }
+      : undefined,
+    facts: entity?.fields,
+    excerpt: body ? undefined : entity?.description,
+  }
+}

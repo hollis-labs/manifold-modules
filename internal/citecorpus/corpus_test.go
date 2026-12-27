@@ -13,6 +13,7 @@ import (
 	"github.com/hollis-labs/surface/module"
 
 	// The modules with reference kinds that Tachyon selects.
+	_ "github.com/hollis-labs/manifold-modules/modules/chat"
 	_ "github.com/hollis-labs/manifold-modules/modules/files"
 	_ "github.com/hollis-labs/manifold-modules/modules/ops"
 	_ "github.com/hollis-labs/manifold-modules/modules/registry"
@@ -34,7 +35,7 @@ var coreKinds = map[string]bool{"forge.pr": true, "forge.commit": true, "artifac
 func kinds(t *testing.T) map[string]module.RefKind {
 	t.Helper()
 	out := map[string]module.RefKind{}
-	for _, id := range []string{"files", "ops", "registry", "tether", "usage"} {
+	for _, id := range []string{"chat", "files", "ops", "registry", "tether", "usage"} {
 		m, ok := module.Lookup(id)
 		if !ok {
 			t.Fatalf("module %s is not registered", id)

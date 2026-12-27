@@ -4,14 +4,20 @@ import { isWordChar, matches, trimTrailing } from "@hollis-labs/surface-page/sdk
 // Item ids are ULIDs: 26 Crockford base32 characters, first one 0-7.
 const ULID = /[0-7][0-9A-HJKMNP-TV-Z]{25}/g
 
-// `tesseract:[domain@]namespace#key` is explicit. Bare `namespace#key` is
-// accepted when the namespace starts with a known root, which keeps
-// `issue#12` and `C#` out.
-const KEY_BODY = "([a-z][a-z0-9_.-]{0,63}(?:\\/[A-Za-z0-9_.-]{1,64}){0,10})#([A-Za-z0-9_.:-]{1,160})"
-const EXPLICIT = new RegExp(`tesseract:(?:([a-z]{3,16})@)?${KEY_BODY}`, "g")
-const BARE =
-  /(?:project|user|agent|shared|global|system)\/[A-Za-z0-9_.-]{1,64}(?:\/[A-Za-z0-9_.-]{1,64}){0,9}#[A-Za-z0-9_.:-]{1,160}/g
-const EXPLICIT_ULID = /tesseract:([0-7][0-9A-HJKMNP-TV-Z]{25})/g
+// A namespace starts with one of Tesseract's roots (app, org, project, session, system, user,
+// and the older agent, shared and global) and, but for system, the scope's id. That keeps
+// `issue#12`, `C#`, `owner/repo#12` and `app#41` out, and matches the server (tether/cite.go).
+const NAMESPACE =
+  "(?:system(?:\\/[A-Za-z0-9_.-]{1,64}){0,10}|(?:app|org|project|session|user|agent|shared|global)(?:\\/[A-Za-z0-9_.-]{1,64}){1,10})"
+const KEY = "[A-Za-z0-9_.:-]{1,160}"
+// A key as written: `[domain@]namespace#key`, bare or after `tesseract:` or `tesseract.key:`. The
+// domain is part of its identity (workspace@… is not the knowledge item of the same name), so a
+// canonical key read again is the same key, as the server reads it.
+const KEYREF = new RegExp(`(?:tesseract(?:\\.key)?:)?(?:[a-z]{3,16}@)?${NAMESPACE}#${KEY}`, "g")
+// The handoff form agents write for a workspace item: "workspace NAMESPACE, key KEY".
+const HANDOFF = new RegExp(`workspace\\s+(${NAMESPACE}),?\\s+key\\s+(${KEY})`, "gi")
+// `tesseract:<ULID>` and the kind-qualified `tesseract.item:<ULID>`.
+const EXPLICIT_ULID = /tesseract(?:\.item)?:([0-7][0-9A-HJKMNP-TV-Z]{25})/gi
 
 function isUlid(s: string): boolean {
   return /\d/.test(s) && /[A-Z]/.test(s)
@@ -32,9 +38,9 @@ export function parseTesseractKey(canonical: string): { domain?: string; namespa
 
 function keyHit(text: string, start: number, end: number): RefHit | null {
   const before = text[start - 1]
-  if (isWordChar(before) || before === "/" || before === "." || before === "-") return null
+  if (isWordChar(before) || before === "/" || before === "." || before === "-" || before === "@") return null
   const e = trimTrailing(text, start, end)
-  const raw = text.slice(start, e).replace(/^tesseract:/, "")
+  const raw = text.slice(start, e).replace(/^tesseract(?:\.key)?:/, "")
   if (!parseTesseractKey(raw)) return null
   return { start, end: e, canonical: raw }
 }
@@ -55,7 +61,7 @@ export function createTesseractKinds(): RefKind[] {
         const before = text[m.index - 1]
         if (isWordChar(before)) continue
         if (isWordChar(text[m.index + m[0].length])) continue
-        hits.push({ start: m.index, end: m.index + m[0].length, canonical: m[1] })
+        hits.push({ start: m.index, end: m.index + m[0].length, canonical: m[1].toUpperCase() })
       }
       for (const m of matches(ULID, text)) {
         const start = m.index
@@ -82,13 +88,16 @@ export function createTesseractKinds(): RefKind[] {
     priority: 90,
     scan(text) {
       const hits: RefHit[] = []
-      for (const m of matches(EXPLICIT, text)) {
+      for (const m of matches(KEYREF, text)) {
         const h = keyHit(text, m.index, m.index + m[0].length)
         if (h) hits.push(h)
       }
-      for (const m of matches(BARE, text)) {
-        const h = keyHit(text, m.index, m.index + m[0].length)
-        if (h) hits.push(h)
+      for (const m of matches(HANDOFF, text)) {
+        if (isWordChar(text[m.index - 1])) continue
+        const end = trimTrailing(text, m.index, m.index + m[0].length)
+        const key = m[2].slice(0, m[2].length - (m.index + m[0].length - end))
+        if (!key) continue
+        hits.push({ start: m.index, end, canonical: tesseractKeyCanonical(m[1], key, "workspace") })
       }
       return hits
     },

@@ -56,6 +56,7 @@ func (m *mod) Manifest() module.Manifest {
 		Store:   &module.Store{Migrations: migrations, Dir: "migrations"},
 		Version: "0.1.0",
 		About:   "Chat with local and connected agents. Manage sessions where supported.",
+		Refs:    m.refs(),
 		Views: []module.View{{
 			ID: viewID, Title: "Agent chat", Icon: "messages-square", Width: 1100, Height: 760,
 			Menu: true, Bare: true,
