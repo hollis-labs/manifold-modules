@@ -320,7 +320,7 @@ function ChatOverlay(props: ComponentProps<typeof ApprovalsOverlay>) {
 }
 
 function ChatView({ win, desk, api }: ViewProps) {
-  const { agents: liveAgents, sources: liveSources, canManage, error, reload, mailbox } = useAgents(api)
+  const { agents: liveAgents, sources: liveSources, fleet, canManage, error, reload, mailbox } = useAgents(api)
   const {
     aliases,
     filter,
@@ -348,7 +348,8 @@ function ChatView({ win, desk, api }: ViewProps) {
   )
   const wanted = String(win.args?.session ?? "")
   const [groupID, setGroupID] = useState("")
-  const [sourceID, setSourceID] = useState("")
+  const [chosenSource, setSourceID] = useState<string>()
+  const sourceID = chosenSource ?? (fleet ? sources[0]?.id : "") ?? ""
   const [busy, setBusy] = useState("")
   // A dev copy of the app names its own MCP endpoint, so new sessions' cards come here.
   const surfaceMCP = (useSetting<string>("chat.surface_mcp_url") ?? "").trim()
@@ -721,6 +722,7 @@ function ChatView({ win, desk, api }: ViewProps) {
       </SidebarHeader>
       <SidebarBody>
         <RosterTools
+          fleet={fleet}
           machines={machines}
           api={api}
           sources={sources}

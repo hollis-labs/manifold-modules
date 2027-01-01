@@ -29,6 +29,7 @@ import { inRoster, type Membership, type PersonalGroup } from "./roster"
 import { connectionName, route, type Seat, type SourceState, sourceTitle } from "./sources"
 
 interface Props {
+  fleet: boolean
   machines: ReturnType<typeof useMachines>
   api: ModuleAPI
   sources: SourceState[]
@@ -68,7 +69,7 @@ export function RosterTools(props: Props) {
               <Button
                 variant="ghost"
                 size="xs"
-                aria-label={`Filter agents — ${name}`}
+                aria-label={props.fleet ? `Choose machine — ${name}` : `Filter agents — ${name}`}
                 className="min-w-0 flex-1 justify-start"
               >
                 <Icon name="list-filter" />
@@ -110,14 +111,16 @@ export function RosterTools(props: Props) {
           icon={<Icon name={group ? "pencil" : "folder-plus"} />}
           onClick={() => setPanel("group")}
         />
-        <IconButton
-          label="Connections"
-          title="Connections"
-          variant="chrome-icon"
-          size="icon-xs"
-          icon={<Icon name="plug" />}
-          onClick={() => setPanel("connections")}
-        />
+        {!props.fleet && (
+          <IconButton
+            label="Connections"
+            title="Connections"
+            variant="chrome-icon"
+            size="icon-xs"
+            icon={<Icon name="plug" />}
+            onClick={() => setPanel("connections")}
+          />
+        )}
       </div>
       <Button
         variant="ghost"
@@ -131,17 +134,19 @@ export function RosterTools(props: Props) {
         <Icon name="search" /> Browse agents
       </Button>
       {props.canManage && <LocalSetup api={props.api} />}
-      <Machines
-        roster={<RosterList {...props} />}
-        machines={props.machines}
-        api={props.api}
-        reload={props.reload}
-        add={props.changeMembership}
-        browse={() => {
-          void props.discover()
-          setPanel("browse")
-        }}
-      />
+      {!props.fleet && (
+        <Machines
+          roster={<RosterList {...props} />}
+          machines={props.machines}
+          api={props.api}
+          reload={props.reload}
+          add={props.changeMembership}
+          browse={() => {
+            void props.discover()
+            setPanel("browse")
+          }}
+        />
+      )}
       {offline.length > 0 && (
         <MessageNotice tone="error">{offline.map((s) => s.name).join(", ")} unavailable</MessageNotice>
       )}

@@ -127,3 +127,20 @@ While Chat is open, the panel checks every 30 seconds. Refresh checks immediatel
 The preview uses simple rules to propose an owner decision, a clarification or a digest. Corrections are review data only. The owner’s private Chat store keeps source identifiers, excerpts of up to 1,600 characters and the latest correction separately from the original proposal. The panel shows the most recent 100 stored entries for that origin, including earlier trials. Choose **Return to Direct** or **Stop shadow** to stop sampling. This preserves previous review records. Turning off the setting suspends the trial until re-enabled. Relay and automatic decisions are unavailable.
 
 The host assigns a separate item ID to each clear question or list item before proposing a disposition. Stable item IDs are private to this store. They are review references only. A correction changes one item and has no delivery effect. Ambiguous requests and text too long for a complete preview require checking the source. Existing single-item reviews keep their IDs and previous corrections when upgrading.
+
+### Portable fleet mode
+
+Set SURFACE_CHAT_FLEET to a private JSON file alongside the portable tar archives.
+Set chat.consumer to its consumer. Only the signed-in SURFACE_CHAT_MACHINES owner
+gets sources. A host name must occur in both files and its launch URL must be
+the paired URL plus /launch/v1. The session and launch keys are distinct private
+files. An invalid fleet file yields an empty directory. Unset the variable to
+restore standard discovery. This filters listings, with no access control implied.
+
+The manifest has consumer, hosts (by name) and agents (array). Each host gives
+url, key_file and options keyed by runtime ID (fixed trusted Tether runtime
+fields such as env_files), or native=true for pre-rendered personal seats.
+Each agent gives seat, name, summary, digest (sha256 of adjacent SEAT.tar)
+and runtimes (id, label, adapter, model, models, effort, efforts). Use only
+clean, credential-free inputs. A staged session carries context.agent and
+the personal- seat prefix. The machine dropdown selects a placement.

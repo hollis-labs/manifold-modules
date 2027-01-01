@@ -219,6 +219,9 @@ func (m *mod) proxy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"code": "not_configured", "message": err.Error()})
 		return
 	}
+	if fleetPath() != "" && m.fleetRoute(w, r, id, rest) {
+		return
+	}
 	if exoKind(kind) {
 		http.Error(w, "Use task threads for this connection.", 404)
 		return
