@@ -953,4 +953,19 @@ function MarkCard({ mark, selected, onSelect }: { mark: Mark; selected: boolean;
   )
 }
 
-export default { views: { "drafts/main": DraftsView } } satisfies ModuleWeb
+export default {
+  saveAs: {
+    id: "send.drafts",
+    label: "Create Draft from object",
+    icon: "file-pen",
+    when: (obj) => !obj.meta?.selection,
+    async save(obj, ref, ctx) {
+      const title = obj.title || obj.id
+      await ctx.runCommand("drafts.new", {
+        title,
+        body: `# ${title}\n\nSource: ${ref}\n\n${obj.body || obj.subtitle || ""}\n`,
+      })
+    },
+  },
+  views: { "drafts/main": DraftsView },
+} satisfies ModuleWeb

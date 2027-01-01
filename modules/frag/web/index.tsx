@@ -113,9 +113,9 @@ function CaptureBox({ win, desk, api }: ViewProps) {
   useEffect(loadDraft, [loadDraft])
   useEffect(loadStatus, [loadStatus])
   useEvent("frag.status", loadStatus)
-  // Committed elsewhere (another window, the agent): show what is left.
-  useEvent<{ committed?: number }>("frag.draft", (ev) => {
-    if (ev.data?.committed && timer.current === undefined) loadDraft()
+  // Started or committed elsewhere (another window, the agent): show what is left.
+  useEvent<{ committed?: number; started?: boolean }>("frag.draft", (ev) => {
+    if ((ev.data?.committed || ev.data?.started) && timer.current === undefined && !saving.current) loadDraft()
   })
   // Follow the last capture until it is delivered.
   useEvent<{ sequence?: number }>("frag.outbox", (ev) => {
@@ -447,4 +447,18 @@ function Outbox({ win, desk, api, onBackToCapture }: ViewProps & { onBackToCaptu
   )
 }
 
-export default { citeKinds, views: { "frag/capture": CaptureBox, "frag/outbox": Outbox } } satisfies ModuleWeb
+export default {
+  saveAs: {
+    id: "send.frag",
+    label: "Send to Frag Capture",
+    icon: "zap",
+    when: (obj) => !obj.meta?.selection,
+    async save(obj, ref, ctx, api) {
+      const content = `${obj.title ? `${obj.title} — ` : ""}${ref}${obj.subtitle ? `\n${obj.subtitle}` : ""}`
+      await api.put("draft", { content, tags: obj.kind.split(".")[0], createOnly: true })
+      await ctx.openView("frag")
+    },
+  },
+  citeKinds,
+  views: { "frag/capture": CaptureBox, "frag/outbox": Outbox },
+} satisfies ModuleWeb

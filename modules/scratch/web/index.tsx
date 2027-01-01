@@ -147,4 +147,17 @@ function Scratch({ win, desk, api }: ViewProps) {
   )
 }
 
-export default { views: { "scratch/main": Scratch } } satisfies ModuleWeb
+export default {
+  saveAs: {
+    id: "send.scratch",
+    label: "Append to Scratchpad",
+    icon: "sticky-note",
+    when: (obj) => !obj.meta?.selection,
+    async save(obj, ref, ctx) {
+      const text = `- **${obj.title || ref}** (\`${ref}\`)${obj.subtitle ? ` — ${obj.subtitle}` : ""}`
+      await ctx.runCommand("scratch.add", { text, kind: "note" })
+      await ctx.openView("scratch")
+    },
+  },
+  views: { "scratch/main": Scratch },
+} satisfies ModuleWeb
