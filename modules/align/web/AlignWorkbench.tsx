@@ -107,7 +107,7 @@ export interface DropPadCollection {
 const SEED_PROPOSALS: AlignProposal[] = [
   {
     id: "prop-arch-surface-v2",
-    title: "Surface ADE ↔ Agent OS Event & Card Federation Architecture",
+    title: "Surface ADE ↔ Agent Fabric Event & Card Federation Architecture",
     summary:
       "Proposed architecture connecting Surface Desk modules (Ops, Registry, Align, Trackers) with Tether MCP and live entity cards.",
     subtype: "architecture",
@@ -345,8 +345,8 @@ const SEED_PROPOSALS: AlignProposal[] = [
 const SEED_DROPPADS: DropPadCollection[] = [
   {
     id: "dp-basalisk-migration",
-    title: "Basalisk v1 → Surface ADE Reference Collection",
-    summary: "Curated code paths, data snapshots, and architecture refs for migrating OS-level Basalisk features.",
+    title: "Basalisk → Surface ADE Reference Collection",
+    summary: "Curated code paths, data snapshots, and architecture refs for migrating Basalisk features.",
     mode: "collection",
     operation: "reference",
     targetDir: "example-host:/srv/data/backups/laptop-basalisk-snapshot-20261122",
@@ -972,7 +972,7 @@ export function AlignWorkbench({
                   <SelectContent>
                     <SelectItem value="client">Client Tier</SelectItem>
                     <SelectItem value="core">Core / Modules</SelectItem>
-                    <SelectItem value="fabric">Agent OS Fabric</SelectItem>
+                    <SelectItem value="fabric">Agent Fabric</SelectItem>
                   </SelectContent>
                 </Select>
                 <Button
@@ -1017,7 +1017,7 @@ export function AlignWorkbench({
                 [
                   { id: "client", title: "1. Client & ADE Surface Tier", subtitle: "React 19 · Windows · Cards" },
                   { id: "core", title: "2. Surface Kernel & Module Stores", subtitle: "Go Host · Cite Bus · SQLite" },
-                  { id: "fabric", title: "3. Agent OS & Tether Fabric", subtitle: "MCP Gateway · Specialist Seats" },
+                  { id: "fabric", title: "3. Agent Fabric & Tether", subtitle: "MCP Gateway · Specialist Seats" },
                 ] as const
               ).map((lane) => {
                 const laneNodes = (activeProposal.archNodes ?? []).filter((n) => n.lane === lane.id)

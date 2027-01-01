@@ -237,7 +237,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     wiki: {
       overviewMd:
-        "**Tether** is the communication bus, durable mailbox, and MCP gateway connecting all Agent OS tools and agent sessions.",
+        "**Tether** is the communication bus, durable mailbox, and MCP gateway connecting all fleet tools and agent sessions.",
       architectureMd:
         "- **Daemon**: `tetherd` listening on `/var/lib/agents/tether/run/tetherd.sock`\n- **Gateway**: `mcp_server:tether-gateway`",
       runbookMd: "- **Check Status**: Inspect `mcp_server:tether-gateway` or run `tether status` on `host:ops-host`.",
@@ -288,7 +288,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       schema: "project/2",
       key: "cerberus",
       name: "Cerberus",
-      summary: "Fleet health monitor, host telemetry probe, and watchdog service across Agent OS nodes.",
+      summary: "Fleet health monitor, host telemetry probe, and watchdog service across fleet nodes.",
       owner: "agency:hollis-labs",
       lifecycle: "active",
       authority: "registry",
@@ -454,7 +454,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       schema: "agency/1",
       key: "hollis-labs",
       name: "Hollis Labs",
-      summary: "Primary engineering and autonomous operations agency owning the Agent OS and Surface portfolio.",
+      summary: "Primary engineering and autonomous operations agency owning the agent fabric and Surface portfolio.",
       owner: "user:chrispian",
       lifecycle: "active",
       authority: "registry",
@@ -476,7 +476,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     wiki: {
       overviewMd:
-        "**Hollis Labs** is the core engineering and autonomous operations agency. It governs the **Agent OS** control plane, **Surface** ADE, **Tether** communication & MCP gateway, **Torque** work tracker, **Cerberus** fleet monitor, **Caster** execution planner, and **Tesseract** institutional memory.",
+        "**Hollis Labs** is the core engineering and autonomous operations agency. It governs the **agent fabric** control plane, **Surface** ADE, **Tether** communication & MCP gateway, **Torque** work tracker, **Cerberus** fleet monitor, **Caster** execution planner, and **Tesseract** institutional memory.",
       architectureMd:
         "### Agency Governance & Cell Topology\n- **Principal Owner**: `user:chrispian`\n- **Architecture & Conventions Lead**: `agent:archie`\n- **Operations Manager**: `agent:agent-ops`\n- **Fleet & Watchdog Authority**: `agent:cerberus`",
       runbookMd:
@@ -497,7 +497,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
         authority: "ops",
         kind: "workstream",
         ref: "workstream:01M7WTS6GFK47R5B339NEGZ8T1",
-        label: "Agent OS: Ops Bootstrap Workstream",
+        label: "Agent fabric: Ops Bootstrap Workstream",
         role: "portfolio_workstream",
       },
     ],
@@ -663,7 +663,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     wiki: {
       overviewMd:
-        "**`host:ops-host`** is the primary compute node for the Agent OS fabric. Monitored continuously by **Cerberus Fleet**, it hosts the Tether MCP gateway daemon (`tetherd`), Registry database, Torque scheduler, and nightly backup configs.",
+        "**`host:ops-host`** is the primary compute node for the agent fabric. Monitored continuously by **Cerberus Fleet**, it hosts the Tether MCP gateway daemon (`tetherd`), Registry database, Torque scheduler, and nightly backup configs.",
       architectureMd:
         "- **Fabric Root**: `/var/lib/agents`\n- **Tether Socket**: `unix:/var/lib/agents/tether/run/tetherd.sock`\n- **Backup Policy**: Configured by `config:backup-ops-host-nightly`",
       runbookMd:
@@ -717,7 +717,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     wiki: {
       overviewMd:
-        "**Tether MCP Gateway** is the central tool and mailbox router across the Agent OS fabric. Every Surface module (`ops`, `registry`) communicates with backend authorities through `tetherlink`.",
+        "**Tether MCP Gateway** is the central tool and mailbox router across the agent fabric. Every Surface module (`ops`, `registry`) communicates with backend authorities through `tetherlink`.",
       architectureMd:
         "- **Discovery Modes**: `flat` and `mux_discover`\n- **Authorities Routed**: `registry_*`, `torque_*`, `cerberus_*`, `caster_*`, `tesseract_*`, `mail_*`",
       runbookMd:

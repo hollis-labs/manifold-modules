@@ -345,7 +345,7 @@ func TestNowEnforcesUnknownNullParentBlockedCostKindSeparationAndErrorSeparation
 }
 
 func TestTrendsAndIntelligenceFixtureFallbackAndLivePromotion(t *testing.T) {
-	// Phase 1: Station returns 404 / route_not_mapped for /series, /periods, /spend, /insights, /resets.
+	// Phase 1: the usage monitor returns 404 / route_not_mapped for /series, /periods, /spend, /insights, /resets.
 	f := newFakeStation(t, false)
 	h, _ := startUsageTest(t, f)
 
@@ -358,7 +358,7 @@ func TestTrendsAndIntelligenceFixtureFallbackAndLivePromotion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if trends.SeriesSource != "fixture" || trends.PeriodsSource != "fixture" || trends.SpendSource != "fixture" {
-		t.Fatalf("expected fixture provenance when Station returns route_not_mapped, got %+v", trends)
+		t.Fatalf("expected fixture provenance when the usage monitor returns route_not_mapped, got %+v", trends)
 	}
 	if len(trends.Series) == 0 || len(trends.Periods) == 0 || len(trends.Spend) == 0 {
 		t.Fatalf("expected non-empty contract fixtures for series, periods, and spend, got %+v", trends)
@@ -379,7 +379,7 @@ func TestTrendsAndIntelligenceFixtureFallbackAndLivePromotion(t *testing.T) {
 		t.Fatalf("expected populated intelligence sections, got %+v", intel)
 	}
 
-	// Phase 2: Station maps /series, /periods, /spend, /insights, /resets -> switches to "live" seamlessly.
+	// Phase 2: the usage monitor maps /series, /periods, /spend, /insights, /resets -> switches to "live" seamlessly.
 	f.mapTrendsAndInsights = true
 	code, body = h.Do("GET", "/trends?refresh=1", "")
 	if code != http.StatusOK {
@@ -389,7 +389,7 @@ func TestTrendsAndIntelligenceFixtureFallbackAndLivePromotion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if trends.SeriesSource != "live" || trends.PeriodsSource != "live" || trends.SpendSource != "live" {
-		t.Fatalf("expected live provenance after Station maps routes, got %+v", trends)
+		t.Fatalf("expected live provenance after the usage monitor maps routes, got %+v", trends)
 	}
 
 	code, body = h.Do("GET", "/intelligence?refresh=1", "")

@@ -1,5 +1,5 @@
 // Package usage is the Usage Monitor module: a four-view operational cockpit (Now, Trends,
-// Intelligence, Sources) over the Station Usage Monitor v1 API, enforcing strict separation
+// Intelligence, Sources) over the usage monitor v1 API, enforcing strict separation
 // of cost_kind buckets, unknown values as nil (never 0), parent-blocked quota window shading,
 // and server-side key isolation.
 package usage
@@ -50,7 +50,7 @@ func (m *mod) Manifest() module.Manifest {
 		ID:      "usage",
 		Title:   "Usage Monitor",
 		Version: "0.1.0",
-		About:   "Subscription capacity, use-it-or-lose-it forfeiture prevention, reset countdowns, cost_kind spend trends, and usage intelligence from Station Usage Monitor v1.",
+		About:   "Subscription capacity, use-it-or-lose-it forfeiture prevention, reset countdowns, cost_kind spend trends, and usage intelligence from the usage monitor v1.",
 		Views: []module.View{{
 			ID: viewID, Title: "Usage Monitor", Icon: "gauge", Width: 1220, Height: 780,
 			Menu: true, Bare: true,
@@ -70,7 +70,7 @@ func (m *mod) Manifest() module.Manifest {
 			{
 				Key:     "url",
 				Title:   "Usage monitor URL",
-				About:   "Station Usage Monitor v1 API base URL (https, or http on loopback).",
+				About:   "The usage monitor v1 API base URL (https, or http on loopback).",
 				Type:    module.SettingString,
 				Default: defaultURL,
 				Owner:   true,
@@ -91,7 +91,7 @@ func (m *mod) Manifest() module.Manifest {
 			About: "subscription quota windows, use-it-or-lose-it expiring capacity, reset countdowns, gateway spend separated by cost_kind, and usage recommendations",
 			Views: []string{viewID},
 			Tools: []string{"usage_now", "usage_trends", "usage_intelligence", "usage_sources"},
-			Where: "Station Usage Monitor v1 (/accounts, /sources, /capacity, /summary, /series, /periods, /spend, /insights, /resets)",
+			Where: "Usage monitor v1 (/accounts, /sources, /capacity, /summary, /series, /periods, /spend, /insights, /resets)",
 			Instructions: "Never sum different cost_kind values (api_billed, api_estimated, subscription_equivalent, local_compute). " +
 				"Report nil/null values as Unknown, never 0. Prioritize expiring subscription capacity in use_it_or_lose_it before it resets.",
 			Knowledge: m.knowledge,
@@ -459,7 +459,7 @@ func (m *mod) tools() []module.Tool {
 		{
 			Name:        "usage_now",
 			Level:       module.LevelRead,
-			Description: "Read live subscription capacity, ranked use-it-or-lose-it expiring windows, next reset countdowns, and all accounts from Station Usage Monitor.",
+			Description: "Read live subscription capacity, ranked use-it-or-lose-it expiring windows, next reset countdowns, and all accounts from the usage monitor.",
 			Input:       raw(`{"type":"object","properties":{"refresh":{"type":"boolean"}}}`),
 			Run: func(ctx context.Context, _ module.Host, in json.RawMessage) (any, error) {
 				var a struct {

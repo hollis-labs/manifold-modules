@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	// No default Station URL: the owner sets usage.url. The key file defaults to the
+	// No default usage-monitor URL: the owner sets usage.url. The key file defaults to the
 	// conventional path under the home directory.
 	defaultURL     = ""
 	defaultKeyFile = "~/.config/station/usage/keys/surface-usage-module.key"
@@ -27,7 +27,7 @@ const (
 
 var (
 	errNotConfigured  = errors.New("usage: set usage.url and usage.key_file in Settings")
-	errRouteNotMapped = errors.New("usage: route not mapped on Station")
+	errRouteNotMapped = errors.New("usage: route not mapped on the usage monitor")
 )
 
 // ---- Shared API Response Contracts (matching modules/usage/web/types.ts) ----
@@ -329,7 +329,7 @@ type UsageIntelligencePayload struct {
 	ResetsCalendar    []ResetCalendarEvent    `json:"resets_calendar"`
 }
 
-// ---- Upstream Station Usage Monitor v1 Raw Wire Types ----
+// ---- Upstream usage monitor v1 Raw Wire Types ----
 
 type stationObservationData struct {
 	ID         string         `json:"id"`
@@ -442,7 +442,7 @@ func newStationClient(base, keyFile string) (*stationClient, error) {
 		http: &http.Client{
 			Timeout: 15 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return errors.New("usage: Station answered with a redirect")
+				return errors.New("usage: the usage monitor answered with a redirect")
 			},
 		},
 	}, nil
@@ -517,7 +517,7 @@ func (c *stationClient) getRaw(ctx context.Context, path string) ([]byte, error)
 	req.Header.Set("Accept", "application/json")
 	res, err := c.http.Do(req) //nolint:gosec // host is validated by newStationClient
 	if err != nil {
-		return nil, fmt.Errorf("usage: Station cannot be reached (%s)", redactErr(err))
+		return nil, fmt.Errorf("usage: the usage monitor cannot be reached (%s)", redactErr(err))
 	}
 	defer func() { _ = res.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
@@ -539,7 +539,7 @@ func (c *stationClient) getRaw(ctx context.Context, path string) ([]byte, error)
 				return nil, errRouteNotMapped
 			}
 		}
-		return nil, fmt.Errorf("usage: Station answered HTTP %d on %s", res.StatusCode, path)
+		return nil, fmt.Errorf("usage: the usage monitor answered HTTP %d on %s", res.StatusCode, path)
 	}
 	var probe struct {
 		Error string `json:"error"`

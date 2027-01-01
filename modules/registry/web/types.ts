@@ -261,7 +261,7 @@ export const KIND_META: Record<
     plural: "Services",
     icon: "radio",
 
-    description: "Running daemon, station, HTTP endpoint, or background worker on a fleet host.",
+    description: "Running daemon, HTTP endpoint, or background worker on a fleet host.",
     defaultSchema: "service/1",
   },
   host: {

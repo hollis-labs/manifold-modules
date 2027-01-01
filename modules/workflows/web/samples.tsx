@@ -617,7 +617,7 @@ function FleetOperationsWorkflowMock() {
               { host: "surface-desk.local (127.0.0.1:8190)", role: "Canary · Local ADE", state: "verified" },
               {
                 host: "ops-host-core.tailnet:8190",
-                role: "Primary Agent OS Host",
+                role: "Primary Fleet Host",
                 state: approved ? "verified" : "staged",
               },
               {
