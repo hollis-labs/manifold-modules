@@ -672,7 +672,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     edges: [
       makeEdge("host:ops-host", "owned_by", "agency:hollis-labs"),
       makeEdge("service:surface-desk", "runs_on", "host:ops-host"),
-      makeEdge("service:audio-station", "runs_on", "host:ops-host"),
+      makeEdge("service:audio-suite", "runs_on", "host:ops-host"),
       makeEdge("mcp_server:tether-gateway", "runs_on", "host:ops-host"),
       makeEdge("config:backup-ops-host-nightly", "configures", "host:ops-host"),
     ],
