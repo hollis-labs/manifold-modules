@@ -13,6 +13,7 @@ export const hasLifecycle = (source: Source) =>
   source.id !== "local" && source.kind !== "app" && source.kind !== "mail" && !isExo(source)
 
 export interface Connections {
+  fleet?: boolean
   sources: Source[]
   mailbox?: boolean
   canManage: boolean

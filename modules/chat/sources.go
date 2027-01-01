@@ -102,6 +102,13 @@ func (m *mod) listSources(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	owner := sourceOwner(r.Context())
 	sources := []source{}
+	if fleetPath() != "" {
+		for _, p := range m.placements(r.Context()) {
+			sources = append(sources, source{ID: p.sourceID(), Name: p.Name})
+		}
+		writeJSON(w, 200, map[string]any{"sources": sources, "fleet": true, "canManage": false})
+		return
+	}
 	if strings.TrimSpace(m.h.Config().String(settingURL)) != "" {
 		sources = append(sources, source{ID: m.primaryID(), Name: "Primary", Primary: true})
 	}
@@ -258,6 +265,15 @@ func (m *mod) removeSource(w http.ResponseWriter, r *http.Request) {
 var errSourceUnavailable = errors.New("connection unavailable")
 
 func (m *mod) sourceTarget(ctx context.Context, id string) (*url.URL, string, string, error) {
+	if fleetPath() != "" {
+		p, ok := m.placement(ctx, id)
+		token := strings.TrimSpace(string(machineFile(p.Session)))
+		if !ok || token == "" {
+			return nil, "", "", errSourceUnavailable
+		}
+		u, err := url.Parse(p.URL)
+		return u, token, "service", err
+	}
 	if id == "" {
 		u, token, err := m.target()
 		return u, token, "", err

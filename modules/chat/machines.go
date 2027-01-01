@@ -58,6 +58,10 @@ func (m *mod) machineSource(ctx context.Context, p pairedMachine) string {
 }
 func (m *mod) machines(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	if fleetPath() != "" {
+		writeJSON(w, 200, []any{})
+		return
+	}
 	hosts := paired(r.Context())
 	list := []map[string]string{}
 	for _, p := range hosts {
@@ -68,6 +72,10 @@ func (m *mod) machines(w http.ResponseWriter, r *http.Request) {
 func (m *mod) machine(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	fail := func(code int, msg string) { writeJSON(w, code, map[string]string{"message": msg}) }
+	if fleetPath() != "" {
+		http.NotFound(w, r)
+		return
+	}
 	var p pairedMachine
 	for _, host := range paired(r.Context()) {
 		if host.Name == r.PathValue("machine") {

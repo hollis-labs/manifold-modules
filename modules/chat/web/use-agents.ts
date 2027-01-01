@@ -8,6 +8,7 @@ const pollMs = 4000
 // delay the local roster or keep live controls on a failed connection.
 export function useAgents(api: ModuleAPI, interval = pollMs) {
   const [sources, setSources] = useState<SourceState[]>([])
+  const [fleet, setFleet] = useState(false)
   const [mailbox, setMailbox] = useState(false)
   const [canManage, setCanManage] = useState(false)
   const [error, setError] = useState("")
@@ -20,10 +21,11 @@ export function useAgents(api: ModuleAPI, interval = pollMs) {
     const signal = AbortSignal.any([ctrl.signal, AbortSignal.timeout(3500)])
     const connected = await directory(api, signal).catch(() => null)
     if (ctrl.signal.aborted) return
+    setFleet(connected?.fleet ?? false)
     setMailbox(connected?.mailbox ?? false)
     setCanManage(connected?.canManage ?? false)
     setError(connected ? "" : "Could not load connections.")
-    const next = [local, ...(connected?.sources ?? [])]
+    const next = !connected ? [] : connected.fleet ? connected.sources : [local, ...connected.sources]
     setSources((prev) =>
       next.map((s) => ({ ...s, status: prev.find((old) => old.id === s.id)?.status ?? "connecting" })),
     )
@@ -57,5 +59,5 @@ export function useAgents(api: ModuleAPI, interval = pollMs) {
     if (key === "chat.url" || key === "chat.key_file") void reload()
   })
   const agents = useMemo(() => sources.flatMap((s) => rows[s.id] ?? []), [sources, rows])
-  return { sources, canManage, agents, error, reload, mailbox }
+  return { sources, fleet, canManage, agents, error, reload, mailbox }
 }
