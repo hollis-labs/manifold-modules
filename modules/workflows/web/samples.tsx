@@ -614,7 +614,7 @@ function FleetOperationsWorkflowMock() {
           <span className="type-label font-semibold text-muted-foreground uppercase">Fleet Target Nodes</span>
           <div className="flex flex-col gap-1.5">
             {[
-              { host: "surface-desk.local (127.0.0.1:8190)", role: "Canary · Local ADE", state: "verified" },
+              { host: "canary.local (127.0.0.1:8190)", role: "Canary · Local ADE", state: "verified" },
               {
                 host: "ops-host-core.tailnet:8190",
                 role: "Primary Fleet Host",
@@ -645,7 +645,7 @@ function FleetOperationsWorkflowMock() {
             <span className="flex-1 type-chrome text-foreground">
               {approved
                 ? "All 3 fleet nodes synced and verified against registry checksum."
-                : "Canary verified on surface-desk.local. Promote to tailnet nodes?"}
+                : "Canary verified on canary.local. Promote to tailnet nodes?"}
             </span>
             <Button size="xs" onClick={() => setApproved((a) => !a)}>
               {approved ? "Reset Mock" : "Approve Fleet Rollout"}
