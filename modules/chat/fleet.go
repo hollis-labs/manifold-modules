@@ -88,7 +88,7 @@ func (m *mod) placement(ctx context.Context, id string) (placement, bool) {
 	return placement{}, false
 }
 
-func (p placement) launch(ctx context.Context, path, content string, data []byte, out any) bool {
+func (p placement) launch(ctx context.Context, path, content string, data io.Reader, out any) bool {
 	key := strings.TrimSpace(string(machineFile(p.host.Key)))
 	if key == "" || key == strings.TrimSpace(string(machineFile(p.Session))) {
 		return false
@@ -97,7 +97,7 @@ func (p placement) launch(ctx context.Context, path, content string, data []byte
 	if data != nil {
 		method = "POST"
 	}
-	req, err := http.NewRequestWithContext(ctx, method, p.host.URL+path, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, method, p.host.URL+path, data)
 	if err != nil {
 		return false
 	}
@@ -174,12 +174,17 @@ func (p placement) stage(ctx context.Context, a fleetAgent) string {
 		return ""
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 64<<20+1))
-	if err != nil || len(data) > 64<<20 || fmt.Sprintf("sha256:%x", sha256.Sum256(data)) != a.Digest {
+	// Check the local bundle before handing it to the transport. Tether
+	// verifies the bytes again before publishing the immutable reference.
+	hash := sha256.New()
+	if _, err = io.Copy(hash, f); err != nil || fmt.Sprintf("sha256:%x", hash.Sum(nil)) != a.Digest {
+		return ""
+	}
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
 		return ""
 	}
 	var stage struct{ Ref, Digest string }
-	if !p.launch(ctx, "/staging?digest="+url.QueryEscape(a.Digest), "application/x-tar", data, &stage) || stage.Digest != a.Digest {
+	if !p.launch(ctx, "/staging?digest="+url.QueryEscape(a.Digest), "application/x-tar", f, &stage) || stage.Digest != a.Digest {
 		return ""
 	}
 	return stage.Ref
@@ -227,7 +232,7 @@ func (p placement) open(w http.ResponseWriter, r *http.Request, a fleetAgent) {
 	}
 	data, _ := json.Marshal(body)
 	var s fleetSession
-	if !p.launch(r.Context(), "/sessions", "application/json", data, &s) || s.ID == "" || s.Closed || s.Seat != p.label(a) || s.Context["consumer"] != p.consumer || s.LaunchState == "failed" || s.State == "crashed" {
+	if !p.launch(r.Context(), "/sessions", "application/json", bytes.NewReader(data), &s) || s.ID == "" || s.Closed || s.Seat != p.label(a) || s.Context["consumer"] != p.consumer || s.LaunchState == "failed" || s.State == "crashed" {
 		fail(502, "Launch failed or unconfirmed. Check the machine roster before retrying.")
 		return
 	}
