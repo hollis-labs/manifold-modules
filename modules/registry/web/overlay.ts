@@ -899,7 +899,11 @@ export function buildEnrichedDetail(
       const hostId = hostRef.startsWith("host:") ? hostRef : `host:${hostRef}`
       const key = `runs_on:${hostId}`
       const derived = makeEdge(id, "runs_on", hostId)
-      if (!outMap.has(key) && !GlobalRemovedIds.has(derived.id)) outMap.set(key, derived)
+      // A recorded relationship to that host, even one the owner unlinked, stands in for the derived one.
+      const recorded = [...(liveDetail?.outgoing ?? []), ...crossOutgoing, ...(ov?.addedEdges ?? [])].some(
+        (e) => e.relation.from.id === id && e.relation.type === "runs_on" && e.relation.to.id === hostId,
+      )
+      if (!outMap.has(key) && !recorded && !GlobalRemovedIds.has(derived.id)) outMap.set(key, derived)
     }
   }
   const operatorVal = typeof mergedPayload.operator === "string" ? mergedPayload.operator : undefined

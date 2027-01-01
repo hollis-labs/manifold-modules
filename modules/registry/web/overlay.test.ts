@@ -86,6 +86,10 @@ test("a recorded edge is preferred and not duplicated", () => {
   )
   assert.equal(runsOn(svc).length, 1)
   assert.equal(runsOn(svc)[0].id, "edge:payload:recorded-1")
+  // Unlinking the recorded edge must not bring the same relationship back under a derived ID.
+  const detail = live("service:example-svc", "service", { host: "example-box" }, "active", [recorded])
+  const unlinked = buildEnrichedDetail("service:example-svc", detail, override("service:example-svc", [recorded.id]))
+  assert.deepEqual(runsOn(unlinked), [])
 })
 
 test("a service that is not active, or names no host, gets no derived edge", () => {
