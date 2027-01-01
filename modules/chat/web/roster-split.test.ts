@@ -71,6 +71,7 @@ describe("the roster's width is the owner's (in Chrome)", () => {
   let browser: ReturnType<typeof spawn> | undefined
   let page:
     | {
+        navigate: (url: string) => Promise<void>
         evaluate: (expr: string) => Promise<unknown>
         send: (m: string, p?: Record<string, unknown>) => Promise<unknown>
         close: () => void
@@ -133,7 +134,7 @@ describe("the roster's width is the owner's (in Chrome)", () => {
         "--disable-gpu",
         `--remote-debugging-port=${cdp}`,
         `--user-data-dir=${profile}`,
-        `http://127.0.0.1:${port}/`,
+        "about:blank",
       ],
       { stdio: "ignore", detached: true },
     )
@@ -151,11 +152,16 @@ describe("the roster's width is the owner's (in Chrome)", () => {
       await sleep(100)
     }
     page = await openPage(cdp)
+    // Navigate the attached page explicitly. On first run Chrome may have opened
+    // a different page by the time the debugger lists its targets.
+    await page?.send("Page.enable")
+    await page?.navigate(`http://127.0.0.1:${port}/`)
     await viewport(1280, 900)
     for (let i = 0; i < 100; i++) {
-      if (await page?.evaluate(`!!document.querySelector('[data-slot="resizable-handle"]')`)) break
+      if (await page?.evaluate(`!!document.querySelector('[data-slot="resizable-handle"]')`)) return
       await sleep(50)
     }
+    throw new Error("The roster fixture did not mount")
   })
   after(async () => {
     await page?.send("Browser.close").catch(() => {})
