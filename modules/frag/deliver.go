@@ -251,6 +251,7 @@ type job struct {
 
 // worker delivers the queue. It does nothing while delivery is off or not configured.
 type worker struct {
+	clock   func() time.Time // One clock for claim, lease validity and retry deadlines.
 	st      *store
 	cl      *client
 	cfg     func() (fe, tokenFile string, on bool)
@@ -329,7 +330,7 @@ func (w *worker) claim(ctx context.Context) (job, error) {
 		return j, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	t := time.Now().Unix()
+	t := w.clock().Unix()
 	err = tx.QueryRowContext(ctx, `SELECT sequence,payload,manifest,delivery_origin,upstream_capture_id,receipt,attempts FROM submissions
 		WHERE state='queued' AND next_attempt<=? AND lease_until<=? ORDER BY next_attempt,sequence LIMIT 1`, t, t).
 		Scan(&j.seq, &j.payload, &j.manifest, &j.origin, &j.upstream, &j.receipt, &j.attempts)
@@ -360,7 +361,7 @@ func (w *worker) update(ctx context.Context, j job, set string, args ...any) err
 // held checks that the attempt still holds the row (the owner may have discarded it).
 func (w *worker) held(ctx context.Context, j job) error {
 	var one int
-	return w.st.db.QueryRowContext(ctx, `SELECT 1 FROM submissions WHERE sequence=? AND state='queued' AND lease_token=? AND lease_until>?`, j.seq, j.lease, time.Now().Unix()).Scan(&one)
+	return w.st.db.QueryRowContext(ctx, `SELECT 1 FROM submissions WHERE sequence=? AND state='queued' AND lease_token=? AND lease_until>?`, j.seq, j.lease, w.clock().Unix()).Scan(&one)
 }
 
 // failed records a failed attempt: a retryable one backs off from 5 s to 5 min, any other
@@ -375,7 +376,7 @@ func (w *worker) failed(ctx context.Context, j job, cause error) error {
 		}
 	}
 	delay := backoff(j.attempts)
-	return w.update(ctx, j, `state=?,code=?,attempts=attempts+1,next_attempt=?,lease_token='',lease_until=0,updated_at=?`, state, code, time.Now().Unix()+int64(delay), stamp())
+	return w.update(ctx, j, `state=?,code=?,attempts=attempts+1,next_attempt=?,lease_token='',lease_until=0,updated_at=?`, state, code, w.clock().Unix()+int64(delay), stamp())
 }
 
 // backoff is the wait in seconds after a capture's nth failed attempt.
