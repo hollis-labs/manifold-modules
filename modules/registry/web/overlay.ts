@@ -7,8 +7,8 @@ import type {
   LocalRecordOverride,
   Overview,
   WikiSynthesizedData,
-} from "./types"
-import { getKindMeta } from "./types"
+} from "./types.ts"
+import { getKindMeta } from "./types.ts"
 
 const STORAGE_KEY = "surface.registry.overlay.v2"
 
@@ -609,7 +609,6 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     edges: [
       makeEdge("host:ops-host", "owned_by", "agency:hollis-labs"),
-      makeEdge("service:audio-suite", "runs_on", "host:ops-host"),
       makeEdge("mcp_server:tether-gateway", "runs_on", "host:ops-host"),
       makeEdge("config:backup-ops-host-nightly", "configures", "host:ops-host"),
     ],
@@ -889,6 +888,16 @@ export function buildEnrichedDetail(
     const key = `owned_by:${ownerId}`
     if (!outMap.has(key)) {
       outMap.set(key, makeEdge(id, "owned_by", ownerId))
+    }
+  }
+  // A host record lists the services it runs; derive their runs_on edges from that list, so the
+  // host is the one the Registry records rather than one named in this seed data.
+  if (baseBrief.kind === "host" && Array.isArray(mergedPayload.services)) {
+    for (const svc of mergedPayload.services) {
+      const svcId = typeof svc === "string" ? svc : (svc as { id?: unknown } | null)?.id
+      if (typeof svcId !== "string" || !svcId.startsWith("service:")) continue
+      const key = `runs_on:${svcId}`
+      if (!inMap.has(key)) inMap.set(key, makeEdge(svcId, "runs_on", id))
     }
   }
   const operatorVal = typeof mergedPayload.operator === "string" ? mergedPayload.operator : undefined
