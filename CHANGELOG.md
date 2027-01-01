@@ -4,6 +4,9 @@
 
 ## [0.13.0] - 2027-01-01
 
+- Exercise retry boundaries with a controlled delivery clock. Match the runtime
+  journal mode for Scratch import tests and bound parallel disk-heavy suites.
+
 - Surface v0.42.0 exposes local save actions from selected modules. Notes and Drafts
   create documents, Scratch uses its add command and Frag refuses to replace an
   occupied draft when receiving a reference. Normal draft editing is unchanged.

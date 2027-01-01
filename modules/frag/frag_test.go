@@ -357,20 +357,23 @@ func TestRetryAndBackoff(t *testing.T) {
 	r := newRig(t, true)
 	c := r.capture("flaky")
 	r.fe.fail["accept"] = []int{503, 429}
-	before := time.Now().Unix()
+	// Database and HTTP latency must not consume the backoff under test.
+	frozen := time.Now()
+	r.m.w.clock = func() time.Time { return frozen }
+	before := frozen.Unix()
 	r.once()
 	got := r.get(c.Sequence)
-	if got.State != stateQueued || got.Code != "service_unavailable" || got.Attempts != 1 || got.NextAttempt < before+5 || got.NextAttempt > before+6 {
+	if got.State != stateQueued || got.Code != "service_unavailable" || got.Attempts != 1 || got.NextAttempt != before+5 {
 		t.Fatalf("after 503: %+v", got)
 	}
 	if r.once() {
 		t.Fatal("retried before the backoff")
 	}
-	r.due(c.Sequence)
-	before = time.Now().Unix()
+	frozen = frozen.Add(5 * time.Second)
+	before = frozen.Unix()
 	r.once()
 	got = r.get(c.Sequence)
-	if got.Code != "service_busy" || got.Attempts != 2 || got.NextAttempt < before+10 {
+	if got.Code != "service_busy" || got.Attempts != 2 || got.NextAttempt != before+10 {
 		t.Fatalf("after 429: %+v", got)
 	}
 	// Accepted, then the completion fails: the next attempt completes the same capture and

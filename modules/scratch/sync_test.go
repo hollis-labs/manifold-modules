@@ -28,7 +28,14 @@ func syncing(t *testing.T) (*moduletest.Host, *mod, *collabtest.Fake) {
 	t.Cleanup(func() { askEvery = 30 * time.Second })
 	fake := collabtest.NewFake()
 	m := &mod{link: fake}
-	h := moduletest.Start(t, m)
+	// Surface uses WAL so reads can proceed during the background import.
+	h := moduletest.New(t, m)
+	if _, err := h.Store().ExecContext(t.Context(), "PRAGMA journal_mode=WAL"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(t.Context(), h); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = m.Stop(t.Context()) })
 	return h, m, fake
 }

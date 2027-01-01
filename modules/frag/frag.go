@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hollis-labs/surface/module"
 )
@@ -117,7 +118,7 @@ func (m *Mod) Start(_ context.Context, h module.Host) error {
 	m.h = h
 	m.st = &store{db: h.Store()}
 	m.wake = make(chan struct{}, 1)
-	m.w = &worker{st: m.st, cl: newClient(m.Client),
+	m.w = &worker{clock: time.Now, st: m.st, cl: newClient(m.Client),
 		cfg: func() (string, string, bool) {
 			c := h.Config()
 			return c.String("fe_url"), c.String("fe_token_file"), c.Bool("delivery")
