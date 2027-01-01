@@ -7,8 +7,8 @@ import type {
   LocalRecordOverride,
   Overview,
   WikiSynthesizedData,
-} from "./types"
-import { getKindMeta } from "./types"
+} from "./types.ts"
+import { getKindMeta } from "./types.ts"
 
 const STORAGE_KEY = "surface.registry.overlay.v2"
 
@@ -237,7 +237,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     wiki: {
       overviewMd:
-        "**Tether** is the communication bus, durable mailbox, and MCP gateway connecting all Agent OS tools and agent sessions.",
+        "**Tether** is the communication bus, durable mailbox, and MCP gateway connecting all fleet tools and agent sessions.",
       architectureMd:
         "- **Daemon**: `tetherd` listening on `/var/lib/agents/tether/run/tetherd.sock`\n- **Gateway**: `mcp_server:tether-gateway`",
       runbookMd: "- **Check Status**: Inspect `mcp_server:tether-gateway` or run `tether status` on `host:ops-host`.",
@@ -288,7 +288,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       schema: "project/2",
       key: "cerberus",
       name: "Cerberus",
-      summary: "Fleet health monitor, host telemetry probe, and watchdog service across Agent OS nodes.",
+      summary: "Fleet health monitor, host telemetry probe, and watchdog service across fleet nodes.",
       owner: "agency:hollis-labs",
       lifecycle: "active",
       authority: "registry",
@@ -323,7 +323,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       schema: "agent/1",
       key: "surface-lead",
       name: "Surface Lead",
-      summary: "Lead engineering & architecture agent responsible for the Surface ADE framework and Surface Desk.",
+      summary: "Lead engineering & architecture agent responsible for the Surface ADE framework.",
       owner: "agency:hollis-labs",
       lifecycle: "active",
       authority: "registry",
@@ -341,9 +341,8 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     wiki: {
       overviewMd:
         "**Surface Lead** coordinates architecture, UI registry parity, and module integration for **Surface** (`project:surface`).",
-      architectureMd:
-        "- **Agency**: `agency:hollis-labs`\n- **Primary Scope**: `project:surface`, `service:surface-desk`",
-      runbookMd: "- **Context Slot**: Automatically receives focused window state from Surface Desk.",
+      architectureMd: "- **Agency**: `agency:hollis-labs`\n- **Primary Scope**: `project:surface`",
+      runbookMd: "- **Context Slot**: Receives the focused window state of the app it is working in.",
     },
     edges: [makeEdge("agent:surface-lead", "owned_by", "agency:hollis-labs")],
     correlations: [],
@@ -364,7 +363,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       updated_at: "2026-11-21T17:15:00Z",
       revision_id: "20569fc9471f05538929b84c0ee65733",
       version_token: "20569fc9471f05538929b84c0ee65733",
-      edges: 8,
+      edges: 7,
     },
     payload: {
       id: "surface",
@@ -377,11 +376,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       repo: "hollis-labs/surface",
       disposition: "continue",
       visibility: "private",
-      interfaces: [
-        { type: "lib" },
-        { type: "http", endpoint: "http://127.0.0.1:8190" },
-        { type: "cli", binary: "desk" },
-      ],
+      interfaces: [{ type: "lib" }],
       metadata: {
         torque_project_id: "PRJ-20261118-0001",
         ops_workstream: "ops:surface-ade",
@@ -396,16 +391,15 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     wiki: {
       overviewMd:
-        "**Surface** is the Agentic Desktop Environment (ADE) framework powering **Surface Desk** (`:8190`). It unifies real-time operations (`modules/ops`), system truth (`modules/registry`), durable notes (`modules/notes`), interactive decision cards (`surface.cards`), and multi-window agent collaboration into a single workspace.\n\n- **Primary Role**: Source-of-truth human-agent interface across Torque, Tether, Cerberus, Caster, and Tesseract.\n- **Design Language**: Evolved Blade Runner aesthetic — high-contrast technical line-art, semantic telemetry blocks, and zero-friction inline workflows.",
+        "**Surface** is the Agentic Desktop Environment (ADE) framework for Manifold apps. It unifies real-time operations (`modules/ops`), system truth (`modules/registry`), durable notes (`modules/notes`), interactive decision cards (`surface.cards`), and multi-window agent collaboration into a single workspace.\n\n- **Primary Role**: Source-of-truth human-agent interface across Torque, Tether, Cerberus, Caster, and Tesseract.\n- **Design Language**: Evolved Blade Runner aesthetic — high-contrast technical line-art, semantic telemetry blocks, and zero-friction inline workflows.",
       architectureMd:
         "### Runtime & Module Architecture\n- **Core Kernel (`core/internal/kernel`, `core/internal/desk`)**: Manages window state, agent turns, non-blocking `card_ask` holds, shared event bus, and cross-module `Cite` entity resolution.\n- **First-Party Modules**:\n  - `modules/ops`: Kanban workstreams, Tachyon event-bus activity pulse, Follow-ups, Fleet telemetry, Agent sessions, and Usage quota monitor.\n  - `modules/registry`: System wiki, knowledge graph, correlation linker, and schema ontology browser.\n- **UI Registry (`registry/ui/*`)**: Canonical component primitives synced via `node scripts/ui.mjs sync`.",
       runbookMd:
-        "### Operational Commands & Verification\n- **Local Desk Server**: `./bin/desk serve` on `http://127.0.0.1:8190`\n- **Design Preview Gallery**: `GALLERY_PORT=8435 npx vite --config web/vite.gallery.config.ts`\n- **Verification Gate**: `npx biome check --write web modules packages && npm run typecheck && npm run lint && make desk`",
+        "### Operational Commands & Verification\n- **Design Preview Gallery**: `GALLERY_PORT=8435 npx vite --config web/vite.gallery.config.ts`\n- **Verification Gate**: `npx biome check --write web modules packages && npm run typecheck && npm run lint && make desk`",
     },
     edges: [
       makeEdge("project:surface", "owned_by", "agency:hollis-labs"),
       makeEdge("project:surface", "operated_by", "agent:surface-lead"),
-      makeEdge("project:surface", "deployed_as", "service:surface-desk"),
       makeEdge("project:surface", "consumes", "project:tether"),
       makeEdge("project:surface", "consumes", "project:torque"),
       makeEdge("project:surface", "consumes", "project:cerberus"),
@@ -454,7 +448,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       schema: "agency/1",
       key: "hollis-labs",
       name: "Hollis Labs",
-      summary: "Primary engineering and autonomous operations agency owning the Agent OS and Surface portfolio.",
+      summary: "Primary engineering and autonomous operations agency owning the agent fabric and Surface portfolio.",
       owner: "user:chrispian",
       lifecycle: "active",
       authority: "registry",
@@ -476,7 +470,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     wiki: {
       overviewMd:
-        "**Hollis Labs** is the core engineering and autonomous operations agency. It governs the **Agent OS** control plane, **Surface** ADE, **Tether** communication & MCP gateway, **Torque** work tracker, **Cerberus** fleet monitor, **Caster** execution planner, and **Tesseract** institutional memory.",
+        "**Hollis Labs** is the core engineering and autonomous operations agency. It governs the **agent fabric** control plane, **Surface** ADE, **Tether** communication & MCP gateway, **Torque** work tracker, **Cerberus** fleet monitor, **Caster** execution planner, and **Tesseract** institutional memory.",
       architectureMd:
         "### Agency Governance & Cell Topology\n- **Principal Owner**: `user:chrispian`\n- **Architecture & Conventions Lead**: `agent:archie`\n- **Operations Manager**: `agent:agent-ops`\n- **Fleet & Watchdog Authority**: `agent:cerberus`",
       runbookMd:
@@ -497,7 +491,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
         authority: "ops",
         kind: "workstream",
         ref: "workstream:01M7WTS6GFK47R5B339NEGZ8T1",
-        label: "Agent OS: Ops Bootstrap Workstream",
+        label: "Agent fabric: Ops Bootstrap Workstream",
         role: "portfolio_workstream",
       },
     ],
@@ -518,7 +512,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       updated_at: "2026-11-21T17:30:00Z",
       revision_id: "c0ffee1234567890abcdef1234567890",
       version_token: "c0ffee1234567890abcdef1234567890",
-      edges: 5,
+      edges: 4,
     },
     payload: {
       schema: "correlation/1",
@@ -534,7 +528,6 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       links: {
         project: { authority: "registry", kind: "project", id: "project:surface" },
         workstream: { authority: "registry", kind: "workstream", id: "workstream:01M7Y3VPD7BEED7MYH4H1ZBAX5" },
-        service: { authority: "registry", kind: "service", id: "service:surface-desk" },
         host: { authority: "registry", kind: "host", id: "host:ops-host" },
       },
     },
@@ -542,14 +535,13 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       overviewMd:
         "This **Correlation Object** serves as the cross-system join key between the **Registry** (`project:surface`), **Operations Board** (`workstream:01M7Y3VPD7BEED7MYH4H1ZBAX5`), **Torque Backlog** (`PRJ-20261118-0001`), **Cerberus Fleet** (`host:ops-host`), and **Tether Agent Sessions**.",
       architectureMd:
-        "### Cross-System Resolution Rules\n- Matches Torque tasks tagged `surface` or under `PRJ-20261118-0001`.\n- Associates live agent sessions running in `~/dev/hollis-labs/apps/surface` with the Surface Desk service and Ops Kanban cards.",
+        "### Cross-System Resolution Rules\n- Matches Torque tasks tagged `surface` or under `PRJ-20261118-0001`.\n- Associates live agent sessions running in `~/dev/hollis-labs/apps/surface` with Ops Kanban cards.",
       runbookMd:
         "### Updating Correlation Links\nUse the **Relationship & Correlation Picker (`git-fork` icon)** in the Dossier header or click **`+ Link`** on any relationship card to attach additional workstreams, services, or agents.",
     },
     edges: [
       makeEdge("correlation:surface-ops-binding", "correlates_with", "project:surface"),
       makeEdge("correlation:surface-ops-binding", "correlates_with", "workstream:01M7Y3VPD7BEED7MYH4H1ZBAX5"),
-      makeEdge("correlation:surface-ops-binding", "correlates_with", "service:surface-desk"),
       makeEdge("correlation:surface-ops-binding", "correlates_with", "host:ops-host"),
       makeEdge("correlation:surface-ops-binding", "operated_by", "agent:agent-ops"),
     ],
@@ -580,60 +572,6 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       },
     ],
   },
-  "service:surface-desk": {
-    brief: {
-      id: "service:surface-desk",
-      kind: "service",
-      schema: "service/1",
-      key: "service:surface-desk",
-      name: "Surface Desk (:8190)",
-      summary:
-        "Local Surface ADE desktop server hosting Ops, Registry, Notes, Cards, and Agent Workspace on loopback 8190.",
-      owner: "agency:hollis-labs",
-      lifecycle: "active",
-      authority: "registry",
-      publication: "draft",
-      updated_at: "2026-11-21T17:20:00Z",
-      revision_id: "b02fd3d27c182b1f75bcafa65a2f572e",
-      version_token: "b02fd3d27c182b1f75bcafa65a2f572e",
-      edges: 4,
-    },
-    payload: {
-      id: "service:surface-desk",
-      name: "Surface Desk (:8190)",
-      schema: "service/1",
-      lifecycle: "active",
-      owner: "agency:hollis-labs",
-      host: "host:ops-host",
-      bind: "127.0.0.1:8190",
-      protocol: "http",
-      binary: "./bin/desk serve",
-    },
-    wiki: {
-      overviewMd:
-        "**Surface Desk** is the primary running instance of the Surface ADE framework on `http://127.0.0.1:8190`. It embeds the compiled module bundles and proxies read/write calls to Tether over stdio or HTTP.",
-      architectureMd:
-        "- **Listen Address**: `127.0.0.1:8190`\n- **Gateway Link**: Connects to `tetherd.sock` via `module/tetherlink`.\n- **State Store**: Local SQLite state in Nanite data directory.",
-      runbookMd:
-        "- **Build & Restart**: `make desk && ./bin/desk serve`\n- **Health Probe**: `curl -s http://127.0.0.1:8190/api/m/registry/overview`",
-    },
-    edges: [
-      makeEdge("project:surface", "deployed_as", "service:surface-desk"),
-      makeEdge("service:surface-desk", "runs_on", "host:ops-host"),
-      makeEdge("service:surface-desk", "owned_by", "agency:hollis-labs"),
-      makeEdge("service:surface-desk", "consumes", "mcp_server:tether-gateway"),
-    ],
-    correlations: [
-      {
-        id: "corr-sdesk-host",
-        authority: "cerberus",
-        kind: "host",
-        ref: "host:ops-host",
-        label: "Loopback :8190 on ops-host",
-        role: "runtime_host",
-      },
-    ],
-  },
   "host:ops-host": {
     brief: {
       id: "host:ops-host",
@@ -649,7 +587,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       updated_at: "2026-11-21T17:25:00Z",
       revision_id: "h057a1b9ce591e87f87481d8f16cd8fc",
       version_token: "h057a1b9ce591e87f87481d8f16cd8fc",
-      edges: 5,
+      edges: 4,
     },
     payload: {
       id: "ops-host",
@@ -663,7 +601,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     wiki: {
       overviewMd:
-        "**`host:ops-host`** is the primary compute node for the Agent OS fabric. Monitored continuously by **Cerberus Fleet**, it hosts the Tether MCP gateway daemon (`tetherd`), Registry database, Torque scheduler, and nightly backup configs.",
+        "**`host:ops-host`** is the primary compute node for the agent fabric. Monitored continuously by **Cerberus Fleet**, it hosts the Tether MCP gateway daemon (`tetherd`), Registry database, Torque scheduler, and nightly backup configs.",
       architectureMd:
         "- **Fabric Root**: `/var/lib/agents`\n- **Tether Socket**: `unix:/var/lib/agents/tether/run/tetherd.sock`\n- **Backup Policy**: Configured by `config:backup-ops-host-nightly`",
       runbookMd:
@@ -671,8 +609,6 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     edges: [
       makeEdge("host:ops-host", "owned_by", "agency:hollis-labs"),
-      makeEdge("service:surface-desk", "runs_on", "host:ops-host"),
-      makeEdge("service:audio-station", "runs_on", "host:ops-host"),
       makeEdge("mcp_server:tether-gateway", "runs_on", "host:ops-host"),
       makeEdge("config:backup-ops-host-nightly", "configures", "host:ops-host"),
     ],
@@ -703,7 +639,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
       updated_at: "2026-11-21T17:10:00Z",
       revision_id: "mcp1234567890abcdef1234567890abc",
       version_token: "mcp1234567890abcdef1234567890abc",
-      edges: 4,
+      edges: 3,
     },
     payload: {
       id: "tether-gateway",
@@ -717,7 +653,7 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     },
     wiki: {
       overviewMd:
-        "**Tether MCP Gateway** is the central tool and mailbox router across the Agent OS fabric. Every Surface module (`ops`, `registry`) communicates with backend authorities through `tetherlink`.",
+        "**Tether MCP Gateway** is the central tool and mailbox router across the agent fabric. Every Surface module (`ops`, `registry`) communicates with backend authorities through `tetherlink`.",
       architectureMd:
         "- **Discovery Modes**: `flat` and `mux_discover`\n- **Authorities Routed**: `registry_*`, `torque_*`, `cerberus_*`, `caster_*`, `tesseract_*`, `mail_*`",
       runbookMd:
@@ -726,7 +662,6 @@ export const SEED_KNOWLEDGE: Record<string, SeedKnowledgeEntry> = {
     edges: [
       makeEdge("mcp_server:tether-gateway", "owned_by", "agency:hollis-labs"),
       makeEdge("mcp_server:tether-gateway", "runs_on", "host:ops-host"),
-      makeEdge("service:surface-desk", "consumes", "mcp_server:tether-gateway"),
     ],
     correlations: [],
   },
@@ -953,6 +888,16 @@ export function buildEnrichedDetail(
     const key = `owned_by:${ownerId}`
     if (!outMap.has(key)) {
       outMap.set(key, makeEdge(id, "owned_by", ownerId))
+    }
+  }
+  // A host record lists the services it runs; derive their runs_on edges from that list, so the
+  // host is the one the Registry records rather than one named in this seed data.
+  if (baseBrief.kind === "host" && Array.isArray(mergedPayload.services)) {
+    for (const svc of mergedPayload.services) {
+      const svcId = typeof svc === "string" ? svc : (svc as { id?: unknown } | null)?.id
+      if (typeof svcId !== "string" || !svcId.startsWith("service:")) continue
+      const key = `runs_on:${svcId}`
+      if (!inMap.has(key)) inMap.set(key, makeEdge(svcId, "runs_on", id))
     }
   }
   const operatorVal = typeof mergedPayload.operator === "string" ? mergedPayload.operator : undefined

@@ -86,7 +86,7 @@ export function UsageSourcesView({
         <div className="flex items-center gap-2">
           <Icon name="database" size={14} className="text-primary" />
           <span className="font-semibold text-foreground">
-            Station Usage Monitor Sources ({sources.length}) &amp; Accounts ({accounts.length})
+            Usage Monitor Sources ({sources.length}) &amp; Accounts ({accounts.length})
           </span>
           <span className="text-muted-foreground">
             · Read-only collector health, freshness, and raw payload inspection
@@ -174,7 +174,7 @@ export function UsageSourcesView({
               Raw Collector Capture · {rawSource?.id} ({rawSource?.account_id})
             </DialogTitle>
             <DialogDescription className=" ">
-              Proxied server-side from /v1/sources/{rawSource?.id}/raw on Station Usage Monitor
+              Proxied server-side from /v1/sources/{rawSource?.id}/raw on the usage monitor
             </DialogDescription>
           </DialogHeader>
           {rawLoading ? (

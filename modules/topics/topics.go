@@ -36,8 +36,8 @@ func (m *mod) Manifest() module.Manifest {
 		About: "What each agent is working through with the owner: topics, their items, and the story so far.",
 		Store: &module.Store{Migrations: migrations, Dir: "migrations"},
 		Settings: []module.Setting{{
-			// Agent Chat reads this; with the module not selected it is undefined, and there is no panel.
-			Key: "in_chat", Title: "Show Topics in Agent Chat", About: "Adds the Topics button and panel to each conversation.",
+			// The chat module reads this; with the module not selected it is undefined, and there is no panel.
+			Key: "in_chat", Title: "Show Topics in Chat", About: "Adds the Topics button and panel to each conversation.",
 			Type: module.SettingBool, Default: true,
 		}},
 		Tools: m.tools(),
@@ -55,7 +55,7 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 	h.Handle("POST /topics/{topic}/reopen", http.HandlerFunc(m.reopen))
 	h.Handle("POST /topics/{topic}/items", http.HandlerFunc(m.items))
 	h.Handle("DELETE /topics/{topic}/items/{item}", http.HandlerFunc(m.removeItem))
-	// Agent Chat says when a session is archived or deleted. Subscribers must not block.
+	// The chat module says when a session is archived or deleted. Subscribers must not block.
 	m.stop = h.Events().Subscribe("chat.session.archived", func(e module.Event) { go m.sessionArchived(e) })
 	return nil
 }

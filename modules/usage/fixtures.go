@@ -434,7 +434,7 @@ func buildIntelligence(now time.Time, nowPayload UsageNowPayload) UsageIntellige
 				"resets_at":           u.ResetsAt,
 			},
 			Evidence: []string{
-				fmt.Sprintf("Ranked #%d in Station /v1/capacity use_it_or_lose_it", u.Rank),
+				fmt.Sprintf("Ranked #%d in usage-monitor /v1/capacity use_it_or_lose_it", u.Rank),
 				fmt.Sprintf("Reset kind: %s", u.ResetKind),
 			},
 		})
@@ -592,7 +592,7 @@ func buildIntelligence(now time.Time, nowPayload UsageNowPayload) UsageIntellige
 					Severity:     sev,
 					Title:        fmt.Sprintf("Refresh %s collector (%s)", a.Label, a.Health),
 					Summary:      fmt.Sprintf("Source %s for %s is marked %s (%s). Last observation: %s.", a.SourceID, a.Label, a.Health, reason, a.ObservedAt),
-					Action:       fmt.Sprintf("Verify Cerberus / Station collector timer for %s", a.SourceID),
+					Action:       fmt.Sprintf("Verify Cerberus / usage-monitor collector timer for %s", a.SourceID),
 					AccountID:    a.ID,
 					AccountLabel: a.Label,
 					Provider:     a.Provider,

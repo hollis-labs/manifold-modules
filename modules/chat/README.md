@@ -1,4 +1,4 @@
-# Agent Chat
+# Chat
 
 The roster shows agents provided by this app and the connected services you can access. Local agents work without a service connection. The roster has no dependency on a fleet directory.
 

@@ -1002,7 +1002,7 @@ export function Usage({ win, desk, api }: ViewProps) {
               <div className="flex flex-col gap-0.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className=" font-bold text-foreground uppercase tracking-wider">
-                    Station Usage Monitor · All Subscriptions, Quotas, Resets &amp; Spend Intelligence
+                    Usage Monitor · All Subscriptions, Quotas, Resets &amp; Spend Intelligence
                   </span>
                   <Badge variant="outline" size="xs">
                     Usage Monitor
@@ -1010,9 +1010,8 @@ export function Usage({ win, desk, api }: ViewProps) {
                 </div>
                 <p className="text-muted-foreground">
                   This Ops tab reads Tether tools and the Tether AI router only. Open the dedicated{" "}
-                  <strong className="text-foreground">Usage Monitor</strong> module for live Station usage-monitor v1
-                  windows, use-it-or-lose-it expiring capacity, reset countdowns, period trends, and subscription
-                  intelligence.
+                  <strong className="text-foreground">Usage Monitor</strong> module for live usage-monitor v1 windows,
+                  use-it-or-lose-it expiring capacity, reset countdowns, period trends, and subscription intelligence.
                 </p>
               </div>
             </div>
