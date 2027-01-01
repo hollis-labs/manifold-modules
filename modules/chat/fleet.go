@@ -36,6 +36,7 @@ type fleetAgent struct {
 	Runtimes []fleetRuntime `json:"runtimes"`
 }
 type fleetHost struct {
+	AuthOff bool                      `json:"auth_off"`
 	URL     string                    `json:"url"`
 	Key     string                    `json:"key_file"`
 	Native  bool                      `json:"native"`
@@ -56,6 +57,8 @@ type placement struct {
 	agents   []fleetAgent
 }
 
+// AuthOff is an explicit pairing option for a host that permits keyless
+// launches. A missing or unreadable configured key never selects this mode.
 func (m *mod) placements(ctx context.Context) []placement {
 	var f fleetConfig
 	if json.Unmarshal(machineFile(fleetPath()), &f) != nil || f.Consumer == "" || f.Consumer != m.consumer() {
@@ -64,7 +67,7 @@ func (m *mod) placements(ctx context.Context) []placement {
 	var result []placement
 	for _, p := range paired(ctx) {
 		h, ok := f.Hosts[p.Name]
-		if !ok || h.URL != p.URL+"/launch/v1" || h.Key == "" || h.Key == p.Session || h.Key == p.Install {
+		if !ok || h.URL != p.URL+"/launch/v1" || (h.Key == "") != h.AuthOff || (h.Key != "" && (h.Key == p.Session || h.Key == p.Install)) {
 			continue
 		}
 		dest := placement{p, h, f.Consumer, nil}
@@ -90,7 +93,7 @@ func (m *mod) placement(ctx context.Context, id string) (placement, bool) {
 
 func (p placement) launch(ctx context.Context, path, content string, data io.Reader, out any) bool {
 	key := strings.TrimSpace(string(machineFile(p.host.Key)))
-	if key == "" || key == strings.TrimSpace(string(machineFile(p.Session))) {
+	if !p.host.AuthOff && (key == "" || key == strings.TrimSpace(string(machineFile(p.Session)))) {
 		return false
 	}
 	method := "GET"
@@ -101,7 +104,9 @@ func (p placement) launch(ctx context.Context, path, content string, data io.Rea
 	if err != nil {
 		return false
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	if !p.host.AuthOff {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
 	stampConsumerHeader(req.Header, p.consumer)
 	if content != "" {
 		req.Header.Set("Content-Type", content)

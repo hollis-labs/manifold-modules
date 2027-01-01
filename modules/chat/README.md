@@ -144,3 +144,8 @@ Each agent gives seat, name, summary, digest (sha256 of adjacent SEAT.tar)
 and runtimes (id, label, adapter, model, models, effort, efforts). Use only
 clean, credential-free inputs. A staged session carries context.agent and
 the personal- seat prefix. The machine dropdown selects a placement.
+
+On explicitly auth-off machines the operator can set auth_off=true in place
+of key_file for launch calls only. A missing configured launch key always
+fails. Chat still needs its own session pairing. Do not enable this option
+for an authenticated host.

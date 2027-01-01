@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/hollis-labs/surface/module"
@@ -31,6 +32,7 @@ func TestFleetPlacement(t *testing.T) {
 	tar := "portable agent"
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(tar)))
 	put("helper.tar", tar)
+	var keyless atomic.Bool
 	const session = `{"id":"personal-helper.one","seat":"personal-helper","context":{"consumer":"desk","agent":"helper"},"state":"idle","facts":{"private":"hidden"}}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(headerConsumer) != "desk" || r.Header.Get("Cookie") != "" {
@@ -43,7 +45,11 @@ func TestFleetPlacement(t *testing.T) {
 			fmt.Fprint(w, "{}")
 			return
 		}
-		if r.Header.Get("Authorization") != "Bearer launch-key" {
+		if keyless.Load() {
+			if r.Header.Get("Authorization") != "" {
+				t.Error("unexpected authorization")
+			}
+		} else if r.Header.Get("Authorization") != "Bearer launch-key" {
 			t.Error("launch key")
 		}
 		switch r.Method + " " + r.URL.Path {
@@ -96,6 +102,20 @@ func TestFleetPlacement(t *testing.T) {
 		t.Fatal(rows)
 	}
 	call("POST", base+"/chat/v1/agents/personal-helper.one/conversation", "{}", 200)
+	var cfg fleetConfig
+	if err := json.Unmarshal(machineFile(fleetPath()), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	west := cfg.Hosts["west"]
+	put("launch", "")
+	call("POST", open, "{}", 502)
+	west.Key = ""
+	west.AuthOff = true
+	cfg.Hosts["west"] = west
+	data, _ := json.Marshal(cfg)
+	put("fleet", string(data))
+	keyless.Store(true)
+	call("POST", open, "{}", 201)
 	put("helper.tar", "changed")
 	call("POST", open, "{}", 502)
 }
