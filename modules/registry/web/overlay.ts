@@ -890,14 +890,16 @@ export function buildEnrichedDetail(
       outMap.set(key, makeEdge(id, "owned_by", ownerId))
     }
   }
-  // A host record lists the services it runs; derive their runs_on edges from that list, so the
-  // host is the one the Registry records rather than one named in this seed data.
-  if (baseBrief.kind === "host" && Array.isArray(mergedPayload.services)) {
-    for (const svc of mergedPayload.services) {
-      const svcId = typeof svc === "string" ? svc : (svc as { id?: unknown } | null)?.id
-      if (typeof svcId !== "string" || !svcId.startsWith("service:")) continue
-      const key = `runs_on:${svcId}`
-      if (!inMap.has(key)) inMap.set(key, makeEdge(svcId, "runs_on", id))
+  // An active service records the host it runs on in `payload.host` (a bare name or a qualified
+  // `host:<name>` ID). Derive the runs_on edge from it unless the Registry already recorded one to
+  // that host, or the owner unlinked it. A host's own service list is not used: it can lag behind.
+  if (baseBrief.kind === "service" && baseBrief.lifecycle === "active") {
+    const hostRef = typeof mergedPayload.host === "string" ? mergedPayload.host.trim() : ""
+    if (hostRef) {
+      const hostId = hostRef.startsWith("host:") ? hostRef : `host:${hostRef}`
+      const key = `runs_on:${hostId}`
+      const derived = makeEdge(id, "runs_on", hostId)
+      if (!outMap.has(key) && !GlobalRemovedIds.has(derived.id)) outMap.set(key, derived)
     }
   }
   const operatorVal = typeof mergedPayload.operator === "string" ? mergedPayload.operator : undefined
