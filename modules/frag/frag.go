@@ -215,9 +215,21 @@ func (m *Mod) capture(ctx context.Context, p Payload) (Capture, bool, error) {
 }
 
 // editDraft keeps the box's text. A draft that begins notes the moment.
-func (m *Mod) editDraft(ctx context.Context, content, tags string) (Draft, error) {
+func (m *Mod) editDraft(ctx context.Context, content, tags string, createOnly bool) (Draft, error) {
 	if len(content) > maxContent*2 || len(tags) > maxTags*(maxTag+2) {
 		return Draft{}, invalidf("the draft is too large")
+	}
+	if createOnly {
+		d := Draft{Content: content, Tags: tags, DraftAt: stamp()}
+		if d.empty() {
+			return Draft{}, invalidf("the draft is empty")
+		}
+		d.Context, _ = json.Marshal(Moment{Window: ownerWindow(ctx, m.h)})
+		if err := m.st.startDraft(ctx, d); err != nil {
+			return Draft{}, err
+		}
+		m.h.Events().Publish("frag.draft", map[string]any{"started": true})
+		return d, nil
 	}
 	d, err := m.st.draft(ctx)
 	if err != nil {
@@ -347,11 +359,14 @@ func (m *Mod) routes(h module.Host) {
 	handle("POST /check", func(r *http.Request) (int, any, error) { return ok(m.check(r.Context()), nil) })
 	handle("GET /draft", func(r *http.Request) (int, any, error) { return ok(m.st.draft(r.Context())) })
 	handle("PUT /draft", func(r *http.Request) (int, any, error) {
-		var in struct{ Content, Tags string }
+		var in struct {
+			Content, Tags string
+			CreateOnly    bool
+		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			return 0, nil, invalidf("the draft is not JSON")
 		}
-		return ok(m.editDraft(r.Context(), in.Content, in.Tags))
+		return ok(m.editDraft(r.Context(), in.Content, in.Tags, in.CreateOnly))
 	})
 	handle("DELETE /draft", func(r *http.Request) (int, any, error) {
 		err := m.st.clearDraft(r.Context())

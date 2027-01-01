@@ -1901,4 +1901,19 @@ function MarkNote({ mark }: { mark: Mark }) {
   )
 }
 
-export default { views: { "notes/main": Notes } } satisfies ModuleWeb
+export default {
+  saveAs: {
+    id: "send.notes",
+    label: "Save as Note",
+    icon: "notebook-pen",
+    when: (obj) => !obj.meta?.selection,
+    async save(obj, ref, ctx) {
+      const title = obj.title || obj.id
+      await ctx.runCommand("notes.new", {
+        title,
+        text: `# ${title}\n\nSource: ${ref}\n\n${obj.body || obj.subtitle || ""}\n`,
+      })
+    },
+  },
+  views: { "notes/main": Notes },
+} satisfies ModuleWeb

@@ -583,3 +583,19 @@ func TestTheLoopDelivers(t *testing.T) {
 	}
 	t.Fatal("the worker did not deliver")
 }
+
+func TestRouteDoesNotReplaceDraft(t *testing.T) {
+	r := newRig(t, false)
+	if code, out := r.h.Do("PUT", "/draft", `{"content":"first","createOnly":true}`); code != 200 {
+		t.Fatalf("new: %d %s", code, out)
+	}
+	if code, out := r.h.Do("PUT", "/draft", `{"content":"second","createOnly":true}`); code != 409 {
+		t.Fatalf("occupied: %d %s", code, out)
+	}
+	if code, out := r.h.Do("GET", "/draft", ""); code != 200 || !strings.Contains(out, `"content":"first"`) {
+		t.Fatalf("lost original: %d %s", code, out)
+	}
+	if code, out := r.h.Do("PUT", "/draft", `{"content":"edited"}`); code != 200 || !strings.Contains(out, "edited") {
+		t.Fatalf("edit: %d %s", code, out)
+	}
+}

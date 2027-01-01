@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [0.13.0] - 2027-01-01
+
+- Surface v0.42.0 exposes local save actions from selected modules. Notes and Drafts
+  create documents, Scratch uses its add command and Frag refuses to replace an
+  occupied draft when receiving a reference. Normal draft editing is unchanged.
+
 ## [0.12.0] - 2026-12-27
 
 - **Agent Chat: front desk shadow trial.** An opt-in, owner-only preview (`front_desk_trial`, off by default) of how one agent's incoming messages would be handled: it samples completed owner-facing replies or incoming mail after enrollment, splits separate asks, proposes ask me / request options / hold for digest per item and stores your corrections privately. It never sends, acknowledges, collects or marks anything read. Stop with **Stop shadow** or **Return to Direct**. New Chat store migrations 0006 and 0007.

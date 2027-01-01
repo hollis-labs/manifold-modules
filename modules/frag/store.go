@@ -400,6 +400,19 @@ func (s *store) draft(ctx context.Context) (Draft, error) {
 	return d, err
 }
 
+// startDraft reserves the single slot atomically. A routed object must never replace work in progress.
+func (s *store) startDraft(ctx context.Context, d Draft) error {
+	result, err := s.db.ExecContext(ctx, `INSERT INTO draft(id,content,tags,draft_at,capture_id,id_for,context,updated_at) VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, d.Content, d.Tags, d.DraftAt, d.CaptureID, d.idFor, string(d.Context), stamp())
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return conflictf("finish the current draft before sending another capture")
+	}
+	return err
+}
+
 func (s *store) saveDraft(ctx context.Context, d Draft) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO draft(id,content,tags,draft_at,capture_id,id_for,context,updated_at) VALUES(1,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET content=excluded.content,tags=excluded.tags,draft_at=excluded.draft_at,capture_id=excluded.capture_id,id_for=excluded.id_for,context=excluded.context,updated_at=excluded.updated_at`,
