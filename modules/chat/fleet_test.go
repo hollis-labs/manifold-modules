@@ -89,6 +89,15 @@ func TestFleetPlacement(t *testing.T) {
 	if json.Unmarshal([]byte(raw), &list) != nil || !list.Fleet || len(list.Sources) != 1 || strings.Contains(raw, dir) {
 		t.Fatal(raw)
 	}
+	if list.Sources[0].Primary {
+		t.Fatal("no primary connection is configured")
+	}
+	_ = h.Settings.Set(t.Context(), settingURL, srv.URL+"/")
+	raw = call("GET", "/sources", "", 200)
+	if json.Unmarshal([]byte(raw), &list) != nil || len(list.Sources) != 1 || !list.Sources[0].Primary {
+		t.Fatalf("the placement on the primary connection is the primary: %s", raw)
+	}
+	_ = h.Settings.Set(t.Context(), settingURL, "")
 	base := "/sources/" + list.Sources[0].ID + "/h"
 	sourceRequest(t, h, module.User{Kind: "user", ID: "other", Role: "owner"}, "GET", base+"/seats", "", 404)
 	call("POST", "/machines/west", "{}", 404)

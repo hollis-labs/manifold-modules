@@ -103,8 +103,14 @@ func (m *mod) listSources(w http.ResponseWriter, r *http.Request) {
 	owner := sourceOwner(r.Context())
 	sources := []source{}
 	if fleetPath() != "" {
+		// The placement on the configured primary connection is still the primary:
+		// its seats keep Topics, the organization and primary-only launch options.
+		primary := ""
+		if strings.TrimSpace(m.h.Config().String(settingURL)) != "" {
+			primary = m.primaryID()
+		}
 		for _, p := range m.placements(r.Context()) {
-			sources = append(sources, source{ID: p.sourceID(), Name: p.Name})
+			sources = append(sources, source{ID: p.sourceID(), Name: p.Name, Primary: p.sourceID() == primary})
 		}
 		writeJSON(w, 200, map[string]any{"sources": sources, "fleet": true, "canManage": false})
 		return
